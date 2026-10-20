@@ -9,6 +9,9 @@ payment means the same thing whoever started it (the agent, the chat's fixed ste
 
 **Guards that are code, not instructions to the model** (it reads third-party pages, and a page can carry instructions):
 - Every query and write carries the franchise and the person from `user`, never from what the model passes (it passes ids and words; the franchise comes from the turn).
+- **Questions about the data (document 07, step 3 of document 50)** use the query subgraph's own tools (`nodes/query_tools.py`: read-only role, row-level security, `MAX_ROWS`, each person's commissions only to them and the owner). A list of
+  operations, the card of one and the supplier directory are BUILT BY CODE (`compose_answer.render*`, Edgar's decision of 2026-10-03) and sent to the person as they are: the agent never rewrites them. The figures of everything else the agent reads
+  (totals, balances) are checked against what the tools returned before its answer is sent (`verify_figures`, CST-06): see `agent.run`.
 - After a page was opened in this turn (`read_link`) the tools that change or close something already registered (`change_operation`, `cancel_operation`, `log_payment`) refuse: a page can fill a draft, which the person reads and confirms,
   but it cannot be what moves money. The person says it in a message of their own.
 - `hand_off` (give the message to the chat's fixed steps) is refused once this turn changed anything: the same message would be processed twice.
@@ -25,7 +28,8 @@ from decimal import Decimal
 
 from staff_bot_v2 import alternatives, change_flow, confirm, drafts, links, payment_flow, permissions, register_flow, registration
 from staff_bot_v2.contracts import ClosureReason, User
-from staff_bot_v2.nodes import payment_tools
+from staff_bot_v2.nodes import payment_tools, query_tools
+from staff_bot_v2.nodes.compose_answer import render, render_detail
 from staff_bot_v2.nodes.change_tools import FIELDS, Change, can_change, load_operation, parse_value
 from staff_bot_v2.nodes.convert_operation import can_convert, load_quote
 from staff_bot_v2.nodes.interpret_payment import PaymentIntent
@@ -41,7 +45,7 @@ PARSED_AS = {"client_name": "client_name", "destination": "destination", "depart
              "hotel": "hotel", "operation_date": "operation_date", "adults": "adults", "payment_due_date": "payment_due_date", "currency": "currency"}
 CHANGEABLE = ["client_name", "client_phone", "destination", "departure_date", "return_date", "price", "commission", "payment_due_date", "supplier", "hotel", "adults", "notes"]
 REASONS = [r.value for r in ClosureReason if r != ClosureReason.DATA_ENTRY_ERROR]
-AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept), reminders, the supplier directory, reports and lists (sales, commissions, what is due), corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
+AREAS_FOR_THE_FIXED_STEPS = "documents (send or save a file, list what is kept, what a stored file says), reminders, changes to the supplier directory, general travel-sales advice, corrections of a payment, reopening an operation, attaching an operation to another client, files, photos, PDFs and exported chats"
 
 _DRAFT_FIELDS = {
     "client_name": {"type": "string", "description": "first name and last name"}, "destination": {"type": "string"},
@@ -52,8 +56,17 @@ _DRAFT_FIELDS = {
     "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline"}, "currency": {"type": "string", "description": "MXN, USD or EUR"}}
 
 TOOLS = [
-    {"name": "find_operations", "description": "Find quotes and sales of the franchise by words (a client, a destination, a reference number). With no words it returns the most recent open ones.",
-     "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}}},
+    {"name": "search_operations", "description": "Find quotes and sales of the franchise. Every filter is optional. show=act: to ACT on one (change, cancel, log a payment, convert): you get each match with its id; with no filters, the latest. show=list: the person asks for SEVERAL operations and names none in particular: the list is built by code and sent to the person as it is. show=card: they ask for ONE operation itself, its whole detail (needs exactly one match; with several you are told so and ask which). show=facts: they ask one fact about operations (a price, a date, a balance) and you answer from the rows; an empty result means there is no such data.",
+     "input_schema": {"type": "object", "properties": {
+         "show": {"type": "string", "enum": ["act", "list", "card", "facts"]}, "client": {"type": "string"}, "destination": {"type": "string"}, "type": {"type": "string", "enum": ["quote", "sale"]},
+         "status": {"type": "string", "enum": ["active", "cancelled", "lost"]}, "folio_number": {"type": "integer", "description": "the reference number"}, "booking_number": {"type": "string"},
+         "date_field": {"type": "string", "enum": ["booked", "departure", "payment_due"], "description": "which date date_from / date_to bound"}, "date_from": {"type": "string", "description": "YYYY-MM-DD"}, "date_to": {"type": "string", "description": "YYYY-MM-DD"}},
+         "required": ["show"]}},
+    {"name": "summarize", "description": "A computed figure for a period; you never add, count or convert yourself. metric: sales_by_period (how many sales and how much), commissions (the person's own, and the franchise's when they may see it), payments_due (what clients still owe), upcoming_trips (who travels soon), conversion (quotes that became sales). With no dates it uses this month (payments_due: everything still owed; upcoming_trips: the next 30 days); all_time=true for the whole history.",
+     "input_schema": {"type": "object", "properties": {"metric": {"type": "string", "enum": list(query_tools.METRICS)}, "date_from": {"type": "string", "description": "YYYY-MM-DD"}, "date_to": {"type": "string", "description": "YYYY-MM-DD"},
+                                                       "whose": {"type": "string", "enum": ["franchise"], "description": "only when they ask about the whole franchise's commissions"}, "all_time": {"type": "boolean"}}, "required": ["metric"]}},
+    {"name": "look_up_supplier", "description": "The directory: a supplier (or the supplier of a contact person) with its contacts. Built by code and sent to the person as it is.",
+     "input_schema": {"type": "object", "properties": {"supplier": {"type": "string"}, "person": {"type": "string", "description": "a contact's name"}}}},
     {"name": "get_operation", "description": "Read one operation: its data and, for a sale, what has been paid and what is still owed.",
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}}, "required": ["operation_id"]}},
     {"name": "save_draft", "description": "Create a draft (no draft_id) or update one (draft_id) of a quote or a sale. Returns the draft, what is still missing and what is wrong. Only pass fields you know.",
@@ -91,6 +104,9 @@ class AgentTools:
         self.handed_off = False
         self.read_a_page = False              # a third-party page entered this turn
         self.proposal_messages: list[dict] = []   # the last proposal's messages (summary + buttons): the node sends them as they are
+        self.verbatim: list[dict] = []        # texts BUILT BY CODE (a list, a card, the directory): sent as they are, before the proposal
+        self.read_results: list[dict] = []    # everything the read tools returned this turn: the figures of the agent's answer are checked against it
+        self.tool_inputs: list[dict] = []     # what the agent itself passed to its tools this turn (an amount it is changing to, a date): figures it may repeat to the person
         self.focus: int | None = None         # the operation this turn was about
         self.created_drafts = 0
 
@@ -118,6 +134,7 @@ class AgentTools:
         tool = getattr(self, name, None)
         if name.startswith("_") or tool is None or name not in {t["name"] for t in TOOLS}:
             return {"error": f"unknown tool {name}"}
+        self.tool_inputs.append(args or {})
         try:
             return tool(**(args or {}))
         except TypeError as error:
@@ -128,9 +145,62 @@ class AgentTools:
             return {"error": "that did not work; tell the person you could not do it"}
 
     # ------------------------------------------------------------- reading
-    def find_operations(self, query: str = "") -> dict:
-        found = payment_tools.find_operations(self.conn, self.tenant, query, only_person=self.only_person) if query.strip() else payment_tools.recent_operations(self.conn, self.tenant, only_person=self.only_person)
-        return {"operations": [{"id": m.id, "reference": m.folio, "client": m.client, "destination": m.destination, "type": m.type, "status": m.status} for m in found]}
+    def _parse_day(self, value: str | None):
+        return date.fromisoformat(value) if value else None
+
+    def _say_as_is(self, text: str) -> None:
+        from staff_bot_v2 import wording
+        self.verbatim.extend(m.model_dump() for m in wording.text_messages(text))
+
+    def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, folio_number: int | None = None,
+                          booking_number: str | None = None, date_field: str | None = None, date_from: str | None = None, date_to: str | None = None) -> dict:
+        try:
+            found = query_tools.search_operations(self.conn, self.user, client=client, destination=destination, type=type, status=status, folio_number=folio_number, booking_number=booking_number,
+                                                  date_field=date_field, date_from=self._parse_day(date_from), date_to=self._parse_day(date_to))
+        except ValueError:
+            return {"error": "a date was not YYYY-MM-DD"}
+        shown = {key: value for key, value in found.items() if key not in ("ids", "focus_id")}     # the database ids never go to the model (and are never «figures» the check would accept)
+        if found["ids"] and len(found["ids"]) == 1:
+            self.focus = found["ids"][0]
+        if show == "act":   # the ids are for the agent's next tool call (they are never in a figure the person is told: they stay out of `read_results`)
+            return {"total": found["total"], "operations": [{"id": op_id, "reference": op.get("folio"), "client": op["client"], "destination": op["destination"], "type": op["type"], "status": op["status"]}
+                                                           for op_id, op in zip(found["ids"], found["operations"])]}
+        if show == "list":
+            self._say_as_is(render(shown))
+            note = ("the person receives the message by itself, built by code (nothing matched and it says what was searched): write NOTHING more" if found["total"] == 0
+                    else "the person receives this list by itself, built by code: say nothing about its contents; at most one short line")
+            return {"sent_to_the_person": True, "total": found["total"], "note": note}
+        if show == "card":
+            if found["total"] == 0:
+                self.read_results.append(shown)
+                return {"total": 0, "searched": shown.get("searched")}
+            if found["total"] > 1:
+                self.read_results.append(shown)
+                return {"several": [{"reference": op.get("folio"), "client": op["client"], "destination": op["destination"], "type": op["type"], "status": op["status"]} for op in shown["operations"]],
+                        "note": "more than one operation matches: ask which (name the reference), or search again with the reference number"}
+            detail = query_tools.operation_detail(self.conn, self.user, found["ids"][0])
+            self._say_as_is(render_detail(detail["operations"][0]))
+            return {"sent_to_the_person": True, "note": "the person receives the card by itself, built by code: say nothing about its contents; at most one short line"}
+        self.read_results.append(shown)
+        return shown
+
+    def summarize(self, metric: str, date_from: str | None = None, date_to: str | None = None, whose: str | None = None, all_time: bool = False) -> dict:
+        if metric not in query_tools.METRICS:
+            return {"error": f"metric must be one of {list(query_tools.METRICS)}"}
+        try:
+            result = query_tools.aggregate_summary(self.conn, self.user, metric, date_from=self._parse_day(date_from), date_to=self._parse_day(date_to), today=self.today, whose=whose, all_time=bool(all_time))
+        except ValueError:
+            return {"error": "a date was not YYYY-MM-DD"}
+        if result.get("focus_id"):
+            self.focus = result["focus_id"]
+        shown = {key: value for key, value in result.items() if key != "focus_id"}
+        self.read_results.append(shown)
+        return shown
+
+    def look_up_supplier(self, supplier: str | None = None, person: str | None = None) -> dict:
+        result = query_tools.look_up_supplier(self.conn, self.user, supplier=supplier, person=person)
+        self._say_as_is(render(result))
+        return {"sent_to_the_person": True, "total": result["total"], "note": "the person receives the directory entry by itself, built by code; at most one short line"}
 
     def get_operation(self, operation_id: int) -> dict:
         operation = load_operation(self.conn, self.tenant, operation_id)
@@ -146,6 +216,7 @@ class AgentTools:
             if sale is not None:
                 out.update({"paid": str(sale.paid), "owed": str(sale.balance), "payments": [{"amount": str(p.amount), "date": str(p.date)} for p in payment_tools.active_payments(self.conn, self.tenant, operation_id)]})
         self.focus = operation.id
+        self.read_results.append(out)
         return out
 
     def read_link(self, url: str) -> dict:

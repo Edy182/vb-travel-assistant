@@ -95,7 +95,7 @@ def test_the_summary_is_not_repeated_the_person_gets_the_one_written_by_code_wit
 
 def test_an_answer_about_money_is_read_from_the_operation_never_from_memory(world):
     op = quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
-    world.agent.will(use("find_operations", query="Norma"), lambda m: use("get_operation", operation_id=last_result(m)["operations"][0]["id"]), lambda m: f"Norma debe {last_result(m)['owed']}.")
+    world.agent.will(use("search_operations", show="act", client="Norma"), lambda m: use("get_operation", operation_id=last_result(m)["operations"][0]["id"]), lambda m: f"Norma debe {last_result(m)['owed']}.")
     sent = world.say("¿Cuánto me debe Norma?")
     assert "50000.00" in bodies(sent)[0] and world.model.calls == 0 and op
 
@@ -170,7 +170,7 @@ def test_a_person_who_sees_only_their_own_cannot_find_or_read_anothers_operation
     other = make_salesperson(world.conn, world.tenant)
     op = quote(world.conn, world.tenant, other, "Marisol Ruiz", "Cancún", kind="sale", price="40000", commission="1000")
     mine = tools_of(world)
-    assert mine.run("find_operations", {"query": "Marisol"}) == {"operations": []}
+    assert mine.run("search_operations", {"show": "act", "client": "Marisol"}) == {"total": 0, "operations": []}
     assert mine.run("get_operation", {"operation_id": op}) == {"error": "no such operation"}
     grant_permissions(world.conn, world.person, see_all=True)
     seeing = tools_of(world)
@@ -239,3 +239,104 @@ def test_while_pesos_only_is_on_the_agent_is_told_and_the_tool_refuses_another_c
     assert saved["not_saved"] == {"currency": "pesos_only"} and saved["fields"]["currency"] == "MXN"
     monkeypatch.setenv("PESOS_ONLY", "0")
     assert "<currency>" not in agent.system_prompt()
+
+
+# ---- questions about the data (document 07, step 3 of document 50) ----
+
+def test_a_list_is_built_by_code_and_sent_as_it_is_the_agent_only_adds_a_line(world):
+    for client in ("Norma Beltrán", "Julián Rivas"):
+        quote(world.conn, world.tenant, world.person, client, "Cancún")
+    world.agent.will(use("search_operations", show="list", type="quote"), "Aquí están.")
+    sent = world.say("qué cotizaciones tengo")
+    text = bodies(sent)[0]
+    assert world.model.calls == 0 and "Aquí están." in text and "Norma Beltrán" in text and "Julián Rivas" in text and "Tienes 2 cotizaciones" in text
+
+
+def test_the_card_of_one_operation_is_built_by_code_and_several_matches_make_the_agent_ask(world):
+    quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    world.agent.will(use("search_operations", show="card", client="Norma"), "Ahí tienes el detalle.")
+    assert "Los Cabos" in bodies(world.say("dame el detalle de Norma"))[0]
+    quote(world.conn, world.tenant, world.person, "Norma Pérez", "Cancún")
+    seen = {}
+
+    def ask(messages):
+        seen.update(last_result(messages))
+        return "¿Cuál de las dos Norma?"
+    world.agent.will(use("search_operations", show="card", client="Norma"), ask)
+    sent = world.say("dame el detalle de Norma")
+    assert len(seen["several"]) == 2 and "ids" not in json.dumps(seen) and "¿Cuál de las dos Norma?" in bodies(sent)[0]
+
+
+def test_the_agent_never_receives_a_database_id_from_the_questions_it_answers(world):
+    quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    result = tools_of(world).run("search_operations", {"show": "facts", "client": "Norma"})
+    assert "ids" not in result and "focus_id" not in result and result["total"] == 1
+
+
+def test_a_figure_the_tools_did_not_return_is_not_sent_the_agent_gets_one_more_try(world):
+    quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    world.agent.will(use("summarize", metric="sales_by_period"), "Llevas 7 ventas por 999,999.", "Llevas 1 venta por $50,000.")
+    sent = world.say("cuánto he vendido este mes")
+    assert "<check>" in json.dumps(world.agent.seen[-1], ensure_ascii=False) and "50,000" in bodies(sent)[0] and "999" not in bodies(sent)[0] and world.model.calls == 0
+
+
+def test_an_invented_figure_twice_hands_the_question_to_the_fixed_steps_which_check_their_own(world):
+    quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    world.agent.will(use("summarize", metric="sales_by_period"), "Llevas 7 ventas por 999,999.", "Sí, 999,999 en 7 ventas.")
+    world.model.will(unclear())
+    sent = world.say("cuánto he vendido este mes")
+    assert "999" not in " ".join(bodies(sent)) and world.model.calls == 1
+
+
+def test_numbered_questions_and_todays_date_are_not_figures_to_check(world):
+    quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    world.agent.will(use("summarize", metric="sales_by_period"), "Hoy es 29 de septiembre y llevas 1 venta por 50,000. Dime:\n1. ¿Quieres el detalle?\n2. ¿O las comisiones?")
+    assert "llevas 1 venta" in bodies(world.say("cuánto he vendido este mes"))[0]
+
+
+def test_a_person_without_the_commissions_permission_gets_only_their_own_total_and_a_note_on_the_rest(world):
+    other = make_salesperson(world.conn, world.tenant)
+    quote(world.conn, world.tenant, other, "Marisol Ruiz", "Cancún", kind="sale", price="40000", commission="1000")
+    quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="500")
+    mine = tools_of(world).run("summarize", {"metric": "commissions"})
+    assert "franchise" not in mine and mine["yours"][0]["total"] == "500.00"
+    grant_permissions(world.conn, world.person, see_all=True)
+    listed = tools_of(world).run("search_operations", {"show": "facts", "client": "Marisol"})
+    assert "solo la ve" in listed["operations"][0]["commission"] and "1000" not in json.dumps(listed)
+
+
+def test_what_belongs_to_another_franchise_is_not_found(world, conn):
+    stranger_tenant = make_tenant(conn)
+    stranger = make_salesperson(conn, stranger_tenant, owner=True)
+    quote(conn, stranger_tenant, stranger, "Ajena Cliente", "Cancún", kind="sale", price="1000", commission="100")
+    assert tools_of(world, role="owner").run("search_operations", {"show": "facts", "client": "Ajena"})["total"] == 0
+
+
+def test_the_directory_entry_is_built_by_code_and_sent_as_it_is(world):
+    from staff_bot_v2.tests.test_register_flow import supplier
+    supplier(world, "Mayoreo Sol")
+    world.agent.will(use("look_up_supplier", supplier="Mayoreo"), "Listo.")
+    sent = world.say("quién es mayoreo sol en mi directorio")
+    assert "Mayoreo Sol" in bodies(sent)[0] and world.model.calls == 0
+
+
+def test_a_date_that_is_not_a_date_is_said_to_the_agent_and_nothing_is_searched(world):
+    assert tools_of(world).run("search_operations", {"show": "list", "date_field": "departure", "date_from": "pronto"}) == {"error": "a date was not YYYY-MM-DD"}
+    assert tools_of(world).run("summarize", {"metric": "nonsense"})["error"].startswith("metric must be one of")
+
+
+def test_a_figure_the_person_just_typed_is_repeated_not_refused(world):
+    """The ablation run of 2026-10-20 found it: after a price change («el precio es 52,000») the agent said the new price and the check refused it as «not in the results»; the person was told it failed."""
+    op = quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    world.agent.will(use("get_operation", operation_id=op), "Va: el precio pasa de 50,000 a 52,000. Revisa el resumen.")
+    sent = world.say("el precio de la venta de Norma es 52,000")
+    assert "52,000" in bodies(sent)[0] and agent.FAILED not in " ".join(bodies(sent)) and world.model.calls == 0
+
+
+def test_a_figure_that_is_nowhere_in_the_conversation_or_the_results_is_still_refused_even_the_second_time(world):
+    op = quote(world.conn, world.tenant, world.person, "Norma Beltrán Ríos", "Los Cabos", kind="sale", price="50000", commission="3000")
+    world.agent.will(use("get_operation", operation_id=op), "Debe 31,415.", "Sí, debe 31,415.")
+    world.model.will(unclear())
+    sent = world.say("¿cuánto debe Norma?")
+    assert "31,415" not in " ".join(bodies(sent)) and world.model.calls == 1
+
