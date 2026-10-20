@@ -365,9 +365,9 @@ def check_second_option(scene, baseline):
 
 
 SCENARIOS = [
-    Scenario("elia_nombre_y_enlace", ["Quiero subir estas cotizaciones de Elia Duarte", LINK_1], {"client": "Elia Duarte", "price_basis": "Es el total"},
+    Scenario("elia_nombre_y_enlace", ["Quiero subir estas cotizaciones de Elia Duarte", LINK_1], {"client": "Elia Duarte", "price_basis": "Es el total", "supplier": "Hotel Do"},
              check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do"), pages={LINK_1: PAGE_1}),
-    Scenario("segunda_opcion_mismo_cliente", [f"Sube esta otra para el mismo cliente Elia Duarte\n{LINK_2}"], {"client": "Elia Duarte", "price_basis": "Es el total", "same_trip": "Sí, mismo viaje"},
+    Scenario("segunda_opcion_mismo_cliente", [f"Sube esta otra para el mismo cliente Elia Duarte\n{LINK_2}"], {"client": "Elia Duarte", "price_basis": "Es el total", "same_trip": "Sí, mismo viaje", "supplier": "Hotel Do"},
              check_second_option, pages={LINK_2: PAGE_2}, setup=setup_elia_quote),
     Scenario("corregir_con_comentario", ["Registra la cotización de Diego Vaca a Campeche, del 19 al 21 de octubre de 2026, 2 adultos, $14,759 en total, hotel Costa Azul"],
              {"supplier": "Hotel Do", "on_proposal": ["corregir", "sí"], "fix": "este es el de hotel do, son dos cotizaciones para el mismo cliente", "commission": "mi comisión es de 1,000 pesos"},

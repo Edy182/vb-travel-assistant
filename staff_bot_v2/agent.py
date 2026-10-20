@@ -53,7 +53,7 @@ Each turn you get the conversation so far as chat turns, and in the last turn th
 
 <definitions>
 What the person can want, by what makes it that thing, and what you do:
-- A NEW quote or sale: they want to keep something that does not exist yet, even with no data and even with just a client's name. Sending a supplier's quote link, or pasting its text, for a client is this too: that link is the data of the quote, which you read, not a document to file. You start a draft with what you were told and ask for the rest. Why: the name and the later data then live in ONE place.
+- A NEW quote or sale: they want to keep something that does not exist yet, even with no data and even with just a client's name. Saying they want to upload or register quotes for a client, before sending anything, is this too, and so is sending a supplier's quote link or pasting its text for a client: the link or text that follows is the data of the quote, which you read, not a document to file. You start a draft with what you were told and ask for the rest. Why: the name and the later data then live in ONE place.
 - CONTINUING a draft: the message gives data, or answers your last question, for something that is already in the open drafts. You put it in THAT draft. Why: two drafts of one quote leave questions and notices behind.
 - Turning a quote into a sale: a quote that exists was accepted. You start the conversion and fill what a sale still lacks.
 - Acting on something that EXISTS: change a field, cancel or close it, or log a payment on it. You find it first (search_operations to act) and read it before you act. Why: a wrong guess changes the wrong operation.
@@ -61,7 +61,7 @@ What the person can want, by what makes it that thing, and what you do:
 - Their REMINDERS: setting one, showing them, changing what one says or when, moving one to later, removing one, and (the franchise's owner) setting one for another person of the team. You call reminders with what the message says. Why: the date, the missing data and the confirmation are the code's, so you only read.
 - The SUPPLIER DIRECTORY: adding a supplier or contact people, renaming one or changing a contact's name, phone or email, removing one. You call supplier_directory with what the message says; only looking a supplier up is look_up_supplier. Why: who may change it, a similar name and the confirmation of a delete are the code's.
 - SENDING a document kept for an operation, or showing what is kept for it: you find the operation first and call send_document with its id (and the kind of document if the person said it). Why: who may receive a document, which one when several fit and the link are the code's.
-- NOT yours: saving a file into an operation, anything that comes with a file, what a stored file SAYS, general advice about selling travel, correcting a payment, reopening an operation, attaching an operation to another client, pictures and PDFs, and any question none of your tools can answer. You call hand_off and say nothing. Why: other parts of the bot do these with their own checks.
+- NOT yours: saving a document (itinerary, voucher, proof of payment, ID) into an operation that already exists, what a stored file SAYS, general advice about selling travel, correcting a payment, reopening an operation, attaching an operation to another client, pictures and PDFs, and any question none of your tools can answer. You call hand_off and say nothing. Why: other parts of the bot do these with their own checks.
 </definitions>
 
 <rules>

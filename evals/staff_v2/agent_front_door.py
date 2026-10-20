@@ -46,6 +46,9 @@ NOT_THE_AGENTS = [
 ]
 
 
+USES_THE_FIXED_STEPS = {"corregir_con_comentario"}   # «Corregir» is answered by the fixed steps by design (its answer is read alone, sheet 3 of document 20)
+
+
 class MeteredAgent:
     """The agent's adapter with the run's meter: it adds up what each step costs and stops past the cap."""
 
@@ -86,7 +89,7 @@ def handoff(conn, tmp, meter, key, runs, only):
 def scenarios(conn, meter, key, runs, only):
     CR.make_turn_graph, original = (lambda *a, **k: original(*a, agent_adapter=MeteredAgent(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter), **k)), CR.make_turn_graph
     todo = [s for s in [*P.SCENARIOS, *P2.SCENARIOS2] if not only or any(part in s.name for part in only.split(","))]
-    results = {}
+    results, ceded = {}, []   # `ceded`: runs the router had to take. A scenario passed by the router is NOT the agent's pass (found 2026-10-20: «subir cotizaciones» was handed off and still counted ok)
     for scenario in todo:
         verdicts = []
         for run in range(runs):
@@ -105,12 +108,15 @@ def scenarios(conn, meter, key, runs, only):
             routed = scene.rows("SELECT count(*) FROM llm_traces WHERE tenant_id = %s AND node = 'classify_request'")[0][0]   # turns the agent did NOT take: the router had to classify them
             by_agent = scene.rows("SELECT count(DISTINCT date_trunc('milliseconds', created_at)) FROM llm_traces WHERE tenant_id = %s AND node = 'agent'")[0][0]
             print(f"[front] {scenario.name:30} run {run + 1}: {verdict:5} ${meter['spent'] - before:.3f} agent_calls={by_agent} router_turns={routed} {'; '.join(problems)}", flush=True)
+            if routed and scenario.name not in USES_THE_FIXED_STEPS:
+                ceded.append(f"{scenario.name} run {run + 1}")
             if verdict != "ok":
                 for who, text in transcript:
                     print(f"      {who:4}: {text[:240].replace(chr(10), ' / ')}", flush=True)
         results[scenario.name] = verdicts
     passed = sum(all(v == "ok" for v in vs) for vs in results.values())
     print(f"\nscenarios: {passed}/{len(todo)} with every run ok; single runs ok: {sum(v == 'ok' for vs in results.values() for v in vs)}/{len(todo) * runs}")
+    print(f"ceded to the router (not the agent's work, whatever the verdict): {len(ceded)}" + (f" -> {', '.join(ceded)}" if ceded else ""))
     CR.make_turn_graph = original
 
 
