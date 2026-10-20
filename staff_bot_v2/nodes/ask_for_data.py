@@ -280,7 +280,7 @@ def _first_line(kind: QuestionKind, subject: dict) -> str:
         return "¿A cuál venta le apunto el abono?"
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "which":
         return "Tengo varias ventas o cotizaciones que podrían ser. ¿De cuál hablas?"
-    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") in ("sale", "person"):   # the sale a reminder is about (REC-04), or the person it is for (an owner's reminder for the team): the question carries its own words
+    if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") in ("sale", "person", "contact_phone"):   # the sale a reminder is about (REC-04), the person it is for (an owner's reminder for the team), or the operation a shared contact's phone goes to: the question carries its own words
         return subject["ask"]
     if kind == QuestionKind.WHICH_OPERATION and subject.get("purpose") == "quote_kind":   # a quote file nobody owns: new quote or the document of one that exists (QUOTE_ALTERNATIVES)
         return f"Me llegó {subject.get('file_name', 'el archivo')}. ¿Es una cotización nueva para registrar, o es el documento de una que ya tienes?"

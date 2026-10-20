@@ -38,6 +38,7 @@ from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind
 from staff_bot_v2.nodes.classify_request import Classification, RouterContext, classify_request
 from staff_bot_v2.nodes.gate import decide
 from staff_bot_v2.nodes.read_context import PendingQuestionInfo, UnderstandContext, read_context
+from staff_bot_v2.nodes.shared_contact import only_contact_cards
 from staff_bot_v2.nodes.shortcuts import resolve_shortcut
 
 
@@ -108,7 +109,7 @@ def make_understand(get_conn, adapter):
         shortcut = resolve_shortcut(
             text=inp.get("text", ""), button_id=(inp.get("button") or {}).get("id"),
             pending=_pending_from_dict(ctx["pending"]), queue=queue, has_files=bool(inp.get("files")),
-            open_proposal=ctx.get("open_proposal_id"), drafts=ctx.get("drafts") or [])
+            open_proposal=ctx.get("open_proposal_id"), drafts=ctx.get("drafts") or [], contact_cards=only_contact_cards(inp.get("files")))
         if shortcut is None:
             return {}
         route, update = shortcut.route, {"classification": {"shortcut": shortcut.route}}

@@ -202,6 +202,23 @@ def change_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
     return done(_changed_data(written), already=False)
 
 
+def write_changes(conn, user: User, operation: OperationForChange, changes: list[Change], *, text: str, confirm_first: bool = False) -> dict:
+    """CHANGES ALREADY KNOWN (a code step read them, no model: the shared contact card, `contact_flow`) to the same ending as `change_step`: refused by CMB-05, proposed when they are risky or `confirm_first`
+    (the usual Confirmar / Corregir / Descartar), else written with its intent first and the version compared, and said. It skips the scope question of a rename (CMB-07): these callers never rename."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    why = refusal(operation, changes, salesperson_id=person, is_owner=user["role"] == "owner")
+    if why:
+        return _not_done(why, operation.id)
+    if confirm_first or is_risky(operation, changes):
+        return _propose_change(conn, user, operation, changes, None, text)
+    record_intent(conn, tenant_id, person, operation.id, changes)
+    try:
+        written = apply_changes(conn, tenant_id, person, user["role"] == "owner", operation_id=operation.id, changes=changes, scope=None, version_read=operation.version)
+    except ChangeConflict as error:
+        return _not_done(f"{error}.", operation.id)
+    return done(_changed_data(written), already=False)
+
+
 def _fill(checked, base: list[Change], asked: dict, text: str, scope: str | None, operation: OperationForChange):
     """(the changes, the scope, what is still asked, its field, the entries still to ask), from the reading of an ANSWER and what was already read; the changes are None when the answer says
     nothing usable. A value asked is filled only in the field the question was about; a correction replaces the fields it says and keeps the others; the entries that were waiting to be asked
@@ -494,4 +511,4 @@ def make_change(get_conn, adapter: llm.ProviderAdapter, agent_adapter: llm.Provi
     return graph
 
 
-__all__ = ["ACTIONS", "FLOW", "answer", "change_executor", "correct_proposal", "done", "make_change", "start_cancel"]
+__all__ = ["ACTIONS", "FLOW", "answer", "change_executor", "correct_proposal", "done", "make_change", "start_cancel", "write_changes"]
