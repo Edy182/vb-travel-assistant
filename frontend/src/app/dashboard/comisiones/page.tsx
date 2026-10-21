@@ -39,7 +39,8 @@ export default function ComisionesPage() {
   const { datos: respuesta, cargando } = useDatos<{ filas: Comision[]; sinComision: number }>(getComisionesConAviso, { filas: [], sinComision: 0 });
   const filas = respuesta.filas;
   const { hayEquipo } = useSesion();
-  const columnas = useMemo(() => columnasComisiones({ hayEquipo }), [hayEquipo]);
+  const conCobros = filas.some((f) => f.cobrada !== undefined);   // un servidor sin el seguimiento de cobros no manda `cobrada`: sin él no se inventa un «por cobrar»
+  const columnas = useMemo(() => columnasComisiones({ hayEquipo, conCobros }), [hayEquipo, conCobros]);
 
   // El filtro de año. Con doce meses no hace falta; con tres años de
   // historia, mirar el año en curso sin que estorbe el anterior sí.
@@ -64,6 +65,7 @@ export default function ComisionesPage() {
   const comisionMes = sumarPorMoneda(delMes, (f) => f.comision, (f) => f.moneda_comision);
   const vendidoMes = sumarPorMoneda(delMes, (f) => f.vendido, (f) => f.moneda);
   const viajesMes = delMes.reduce((s, f) => s + (f.viajes || 0), 0);
+  const porCobrar = sumarPorMoneda(visibles, (f) => Math.max(f.comision - (f.cobrada ?? 0), 0), (f) => f.moneda_comision);   // lo que falta es acumulado: no se reparte por mes
 
   if (!permisos.ver_comisiones) return <SinPermiso titulo="Comisiones" />;
 
@@ -119,13 +121,14 @@ anios.length > 1 || mesesDisponibles.length > 1) && (
           )}
 
           {!cargando && visibles.length > 0 && (
-            <FilaDeCifras className="md:grid-cols-3">
+            <FilaDeCifras className={conCobros ? "md:grid-cols-4" : "md:grid-cols-3"}>
               <Tarjeta etiqueta="Comisión" {...conEstimado(comisionMes, sumarEstimado(delMes, (f) => f.comision_mxn_estimado))} pie={mes(mesActual)} maestro />
               <Tarjeta etiqueta="Vendido" {...conEstimado(vendidoMes, sumarEstimado(delMes, (f) => f.vendido_mxn_estimado), sumarEstimado(delMes, (f) => f.vendido_mxn_exacto))} pie={mes(mesActual)} />
               <Tarjeta etiqueta="Viajes" valor={String(viajesMes)} pie={mes(mesActual)} />
+              {conCobros ? <Tarjeta etiqueta="Por cobrar" {...conEstimado(porCobrar, undefined)} pie={anio === TODOS ? "De todos los meses" : `Del ${anio}`} /> : null}
             </FilaDeCifras>
           )}
-          <DataTable data={visibles} columns={columnas} tarjeta={(f) => <TarjetaComision f={f} hayEquipo={hayEquipo} />} />
+          <DataTable data={visibles} columns={columnas} tarjeta={(f) => <TarjetaComision f={f} hayEquipo={hayEquipo} conCobros={conCobros} />} />
         </div>
       </Fondo>
     </PageTransition>

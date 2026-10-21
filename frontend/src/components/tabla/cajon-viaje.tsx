@@ -22,6 +22,7 @@ import { EditarViaje } from "@/components/tabla/editar-viaje";
 import { AgregarOpcion } from "@/components/tabla/agregar-opcion";
 import { ElegirOpcion } from "@/components/tabla/elegir-opcion";
 import { CompararOpciones } from "@/components/tabla/comparar-opciones";
+import { CobrosDeComision } from "@/components/tabla/cobros-comision";
 import { enlaceWhatsApp } from "@/components/inicio";
 import { CerrarViaje } from "@/components/tabla/cerrar-viaje";
 import {
@@ -403,6 +404,8 @@ export function CajonViaje({
               </>
             ) : null}
           </dl>
+
+          <CobrosDeComision viaje={viaje} puedeCambiar={puedeCambiar} onCambio={onGuardado} />
 
           {viaje.motivo_cancelacion ? (
             <>

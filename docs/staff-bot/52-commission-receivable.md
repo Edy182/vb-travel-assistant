@@ -19,7 +19,7 @@
 
 - Per sale: no statement reconciliation, no «unclaimed commission», no split between agents.
 - The commission is expected in the sale's own commission currency; there is no conversion of receipts.
-- **Not built in this change:** the panel's screens (a «Cobrada / Por cobrar» column on the commissions page and a «Cobré la comisión» button in the sale's drawer) and the WhatsApp tool («Hotel Do ya me pagó la comisión de Norma»). They need this server side deployed first.
+- **Built after the server side (separate PR, must merge after the deploy):** the panel's screens: «Cobrada» and «Por cobrar» columns and a «Por cobrar» card on the commissions page (the card is the running total of the window, not of the month chosen), and in the sale's drawer the expected, received and still-to-collect amounts, the list of receipts with «Anular» and «Cobré la comisión». A server without this feature does not send `cobrada` and the screen shows none of it (no invented «por cobrar»). Owners only in the drawer, like Editar; each seller recording their own is left for later. **Not built:** the WhatsApp tool («Hotel Do ya me pagó la comisión de Norma»).
 - No reminders to chase a wholesaler: the panel shows what is owed; whether and when to chase is the agency's.
 
 ## Measured
