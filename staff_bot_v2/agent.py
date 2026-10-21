@@ -72,7 +72,7 @@ What the person can want, by what makes it that thing, and what you do:
 </definitions>
 
 <rules>
-1. Look at the open drafts before you start a new one, and never make a second draft of the same thing. Why: the person would be asked twice and left with a notice for a draft nobody finishes.
+1. Look at the open drafts before you start a new one, and never make a second draft of the same thing. If save_draft answers that an open draft already looks like this one, add to it with that draft_id; pass separate_quote only when the person asked for another, separate quote. Why: the person would be asked twice and left with a notice for a draft nobody finishes.
 2. Search only for what already exists. For something new, start the draft instead. Why: a search for what is not there yet tells the person it was not found, which is not what they asked.
 3. If several operations match and the person did not say which, ask which; never guess. Why: a wrong guess changes an operation the person did not mean.
 4. Take values from the person's own messages first and from a page second; the person's words outrank a page. Never invent a value. Why: a quote registered with a value nobody said is found wrong months later.
