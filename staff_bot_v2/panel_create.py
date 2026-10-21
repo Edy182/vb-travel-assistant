@@ -19,11 +19,14 @@ from __future__ import annotations
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from staff_bot_v2 import alternatives
 from staff_bot_v2.nodes.change_tools import FIELDS, parse_value
+from staff_bot_v2.nodes.convert_operation import ConversionConflict, load_quote
 from staff_bot_v2.nodes.payment_tools import record_payment
 from staff_bot_v2.nodes.write_operation import NotReadyError, find_repeat, write_operation
 from staff_bot_v2.operation_data import CURRENCIES, Field, Kind, OperationData, missing, pesos_only, problems
 from staff_bot_v2.panel_edit import INVALID
+from staff_bot_v2.registration import convert_and_close_options
 
 # The values a form may send, by the names the panel already uses for them (`change_tools.FIELDS`).
 FORM_KEYS = ("client_name", "client_phone", "destination", "departure_date", "return_date", "price", "currency", "commission", "payment_due_date",
@@ -116,10 +119,32 @@ def build(body: dict, *, today: date) -> tuple[OperationData, dict]:
     return data, errors
 
 
-def create_operation(conn, tenant_id: int, salesperson_id: int, body: dict) -> dict:
-    """Registers what the form describes, under the person's own name. Returns `{id, folio, cliente_creado}`; raises `CreateProblem` (422 with `errores`, 409 with `repetida`)."""
+def _option_of(conn, tenant_id: int, root_id, only_person: int | None, data: OperationData) -> OperationData:
+    """«+ Agregar opción» (2026-10-21): the new quote is another option of the trip of quote `root_id` (any quote of that trip): same client, linked to the trip's ROOT, the answer on record as «alternative» like
+    the chat's question. A person who sees only their own operations can only add to a trip of their own."""
+    if not alternatives.enabled():
+        raise CreateProblem("Las opciones de un viaje no están activas.", 400)
+    if data.kind != Kind.QUOTE:
+        raise CreateProblem("Solo una cotización puede ser otra opción de un viaje.", 400)
+    with conn.cursor() as cur:
+        cur.execute("SELECT o.client_id, c.name, o.vendedor_id, o.type, o.destination, o.departure_date, o.return_date, o.adults, o.children, o.departure_city "
+                    "FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.id = %s AND o.tenant_id = %s", (root_id if isinstance(root_id, int) else -1, tenant_id))
+        row = cur.fetchone()
+    conn.rollback()
+    if row is None or row[3] != "quote" or (only_person is not None and row[2] != only_person):
+        raise CreateProblem("Esa cotización no existe.", 404)
+    inherited = {"destination": row[4] or None, "departure_date": row[5], "return_date": row[6], "adults": row[7] or None, "children": row[8] or None, "departure_city": row[9] or None}   # what the form does not say is the trip's own
+    return data.with_(client_id=row[0], primary_passenger=data.primary_passenger or row[1], alternative_of=root_id, alternative_answer="alternative",
+                      **{key: value for key, value in inherited.items() if getattr(data, key) in (None, "") and value is not None})
+
+
+def create_operation(conn, tenant_id: int, salesperson_id: int, body: dict, *, only_person: int | None = None) -> dict:
+    """Registers what the form describes, under the person's own name. Returns `{id, folio, cliente_creado}`; raises `CreateProblem` (422 with `errores`, 409 with `repetida`). With `opcion_de` (the id of a quote of
+    a trip) the quote is registered as another option of that trip."""
     today = _today(conn, tenant_id)
     data, errors = build(body, today=today)
+    if body.get("opcion_de") is not None and not errors:
+        data = _option_of(conn, tenant_id, body.get("opcion_de"), only_person, data)
     if not errors:
         for field in missing(data, today):
             errors.setdefault(FORM_KEY_OF.get(field, str(field.value)), _asked(FORM_KEY_OF.get(field, "")))
@@ -128,7 +153,12 @@ def create_operation(conn, tenant_id: int, salesperson_id: int, body: dict) -> d
     if errors:
         raise CreateProblem("Revisa los datos marcados.", 422, errores=errors)
     if body.get("confirmado") is not True:
-        again = find_repeat(conn, tenant_id, client_name=data.primary_passenger or "", client_phone=data.client_phone, destination=data.destination, departure_date=data.departure_date)
+        again = None
+        if data.alternative_of is not None:   # another option of the trip: the same client, destination and dates are EXPECTED; only a quote that is exactly one the trip already has is a repeat (as in the chat)
+            identical = alternatives.find_identical(conn, tenant_id, data, only_person=only_person)
+            again = None if identical is None else type("Again", (), {"operation_id": identical.operation_id, "folio_number": identical.folio_number, "client": identical.client, "destination": identical.destination, "kind": "quote", "status": "active"})()
+        else:
+            again = find_repeat(conn, tenant_id, client_name=data.primary_passenger or "", client_phone=data.client_phone, destination=data.destination, departure_date=data.departure_date)
         if again is not None:
             raise CreateProblem("Ya hay una igual: mismo cliente, destino y salida.", 409,
                                 repetida={"id": again.operation_id, "folio": again.folio_number, "cliente": again.client, "destino": again.destination, "tipo": again.kind, "estatus": again.status})
@@ -147,4 +177,42 @@ def create_operation(conn, tenant_id: int, salesperson_id: int, body: dict) -> d
     return {"id": written.operation_id, "folio": written.folio_number, "cliente_creado": written.created_client}
 
 
-__all__ = ["CreateProblem", "FORM_KEYS", "build", "create_operation"]
+def choose_option(conn, tenant_id: int, salesperson_id: int, is_owner: bool, operation_id: int, body: dict) -> dict:
+    """«Elegir esta opción» (2026-10-21): the quote becomes the sale, with what a sale still lacks typed in the form (the form IS the confirmation, P4), and the trip's other open options are closed as «Eligió otra
+    opción» in the same transaction: the chat's own write (`registration.convert_and_close_options`). The version the person was looking at travels back and is checked. Returns `{id, folio, cerradas, abiertas_de_otros}`."""
+    today = _today(conn, tenant_id)
+    loaded = load_quote(conn, tenant_id, operation_id)
+    if loaded is None:
+        raise CreateProblem("Esa cotización ya no está abierta.", 404)
+    values, errors = _parse(body)
+    currency = values.get("currency") or ("MXN" if pesos_only() else None)
+    if pesos_only() and values.get("currency") not in (None, "MXN"):
+        errors["currency"] = "Por ahora solo se manejan pesos (MXN)."
+    overrides = {"price": values.get("price"), "commission": values.get("commission"), "payment_due_date": values.get("payment_due_date"), "operation_date": values.get("operation_date") or today}
+    data = loaded.data.with_(**{k: v for k, v in overrides.items() if v is not None}, currency=currency if currency in CURRENCIES else None,
+                             commission_currency=currency if currency in CURRENCIES else loaded.data.commission_currency,
+                             supplier_name=values.get("supplier") or loaded.data.supplier_name, supplier_id=None if values.get("supplier") else loaded.data.supplier_id)
+    if not errors:
+        for field in missing(data, today):
+            errors.setdefault(FORM_KEY_OF.get(field, str(field.value)), _asked(FORM_KEY_OF.get(field, "")))
+        for problem in problems(data):
+            errors.setdefault(FORM_KEY_OF.get(problem.field, str(problem.field.value)), PROBLEM_TEXT.get(problem.code, "Un dato salió mal."))
+    if errors:
+        raise CreateProblem("Revisa los datos marcados.", 422, errores=errors)
+    version = body.get("version") if isinstance(body.get("version"), int) and not isinstance(body.get("version"), bool) else loaded.version
+    try:
+        done, closed, kept = convert_and_close_options(conn, tenant_id, salesperson_id, is_owner, data, operation_id=operation_id, version_read=version, today=today)
+        conn.commit()
+    except ConversionConflict as error:
+        conn.rollback()
+        raise CreateProblem(str(error), 409) from error
+    except NotReadyError as error:
+        conn.rollback()
+        raise CreateProblem(str(error), 422) from error
+    except Exception:
+        conn.rollback()
+        raise
+    return {"id": done.operation_id, "folio": done.folio_number, "cerradas": len(closed), "abiertas_de_otros": len(kept)}
+
+
+__all__ = ["CreateProblem", "FORM_KEYS", "build", "choose_option", "create_operation"]

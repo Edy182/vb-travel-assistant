@@ -365,6 +365,18 @@ export async function crearOperacion(cuerpo: Record<string, unknown>): Promise<R
   return { ok: false, error: datos.error || "No se pudo registrar.", errores: datos.errores, repetida: datos.repetida };
 }
 
+export type ResultadoElegir =
+  | { ok: true; operacion: { id: number; folio: number | null; cerradas: number; abiertas_de_otros: number } }
+  | { ok: false; error: string; errores?: Record<string, string> };
+
+/** Solo un dueño: la cotización pasa a venta y las otras opciones abiertas de su viaje se cierran («Eligió otra opción»), en una sola escritura: la del bot. */
+export async function elegirOpcion(id: number, cuerpo: Record<string, unknown>): Promise<ResultadoElegir> {
+  const res = await fetchAPI(`/api/crm/ventas/${id}/elegir`, { method: "POST", body: JSON.stringify(cuerpo) });
+  const datos = await res.json().catch(() => ({}));
+  if (res.ok) return { ok: true, operacion: datos.operacion };
+  return { ok: false, error: datos.error || "No se pudo elegir esa opción.", errores: datos.errores };
+}
+
 export async function getClientesSimilares(nombre: string, telefono: string): Promise<ClienteSimilar[]> {
   const params = new URLSearchParams({ nombre });
   if (telefono) params.set("telefono", telefono);

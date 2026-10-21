@@ -10,6 +10,7 @@
  * del servidor.
  */
 
+import { dinero, fecha } from "@/components/panel";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
 
 /** Las opciones del viaje de esta cotización (ella incluida), de la más vieja a la más nueva, con su número. */
@@ -29,6 +30,19 @@ export function esPrincipal(viaje: Viaje): boolean {
     .map((o) => o.viaje)
     .filter((v) => v.estatus === "cotizada");
   return abiertas.length > 1 && Math.max(...abiertas.map((v) => v.id)) === viaje.id;
+}
+
+/**
+ * El mensaje que la agente le manda al cliente con las opciones abiertas del viaje (en lugar de una vista del cliente, que Voyage no tiene): sale ya escrito, ella lo revisa y le da enviar.
+ * No lleva proveedor ni comisión (son datos de la agencia); con hotel dice el hotel. Sin dos opciones abiertas no hay nada que comparar y devuelve null.
+ */
+export function mensajeParaElCliente(viaje: Viaje): string | null {
+  const abiertas = opcionesDe(viaje).filter((o) => o.viaje.estatus === "cotizada");
+  if (abiertas.length < 2) return null;
+  const nombre = (viaje.cliente_nombre || "").split(" ")[0];
+  const fechas = viaje.fecha_ida ? ` (${fecha(viaje.fecha_ida)}${viaje.fecha_vuelta ? ` al ${fecha(viaje.fecha_vuelta)}` : ""})` : "";
+  const lineas = abiertas.map(({ viaje: o, numero }) => `Opción ${numero}: ${dinero(o.precio_venta, o.moneda)}${o.hotel ? ` · ${o.hotel}` : ""}`);
+  return `Hola ${nombre}, te comparto las opciones para tu viaje a ${viaje.destino}${fechas}:\n${lineas.join("\n")}\n¿Cuál prefieres?`;
 }
 
 type DeUnViaje = { id: number; estatus: string; grupo_viaje?: number | null };
