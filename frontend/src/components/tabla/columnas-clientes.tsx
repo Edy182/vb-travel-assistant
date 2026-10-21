@@ -8,10 +8,11 @@ import { MessageCircle } from "lucide-react";
 import { Avatar } from "@/components/identidad";
 
 /** La etapa del cliente, de sus ventas activas: el ciclo de vida de las guías de CRM de agencias de viajes. */
-export type Etapa = "prospecto" | "primera_compra" | "recurrente" | "inactivo";
+export type Etapa = "prospecto" | "prospecto_perdido" | "primera_compra" | "recurrente" | "inactivo";
 
 export const ETAPAS: Record<Etapa, { etiqueta: string; color: string; punto: string; relleno: string; regla: string }> = {
-  prospecto: { etiqueta: "Prospecto", color: "bg-amber-400/15 text-amber-700", punto: "bg-amber-400", relleno: "bg-amber-300", regla: "Tiene cotizaciones y ninguna venta" },
+  prospecto: { etiqueta: "Prospecto", color: "bg-amber-400/15 text-amber-700", punto: "bg-amber-400", relleno: "bg-amber-300", regla: "Ninguna venta y alguna cotización abierta" },
+  prospecto_perdido: { etiqueta: "Prospecto perdido", color: "bg-red-500/10 text-red-700", punto: "bg-red-400", relleno: "bg-red-300", regla: "Ninguna venta y todo lo que tenía está perdido; si le abres una cotización vuelve a prospecto" },
   primera_compra: { etiqueta: "Primera compra", color: "bg-sky-500/10 text-sky-700", punto: "bg-sky-500", relleno: "bg-sky-300", regla: "Tiene una venta" },
   recurrente: { etiqueta: "Recurrente", color: "bg-emerald-500/10 text-emerald-700", punto: "bg-emerald-500", relleno: "bg-emerald-300", regla: "Tiene dos o más ventas" },
   inactivo: { etiqueta: "Inactivo", color: "bg-gray-400/15 text-gray-600", punto: "bg-gray-400", relleno: "bg-slate-300", regla: "Su última compra fue hace más de un año" },

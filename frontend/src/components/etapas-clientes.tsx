@@ -23,7 +23,7 @@ import { RiArrowRightLine } from "@remixicon/react";
 import { dinero } from "@/components/panel";
 import { ETAPAS, type Cliente, type Etapa } from "@/components/tabla/columnas-clientes";
 
-const ORDEN: Etapa[] = ["prospecto", "primera_compra", "recurrente", "inactivo"];
+const ORDEN: Etapa[] = ["prospecto", "prospecto_perdido", "primera_compra", "recurrente", "inactivo"];
 const MUESTRA = 3;   // los primeros de cada grupo; los demás están en Clientes
 
 function dias(iso: string | null): number | null {
@@ -66,6 +66,8 @@ function detalle(c: Cliente): string {
   switch (c.etapa) {
     case "prospecto":
       return `cotizó ${haceCuanto(c.ultimo)}`;
+    case "prospecto_perdido":
+      return `su última cotización fue ${haceCuanto(c.ultimo)}`;
     case "primera_compra":
       return `compró ${haceCuanto(c.ultima_compra)}`;
     case "recurrente":
@@ -78,6 +80,7 @@ function detalle(c: Cliente): string {
 /** Cómo se ordena cada grupo: a quién mirar primero. */
 const ORDENAR: Record<Etapa, (a: Cliente, b: Cliente) => number> = {
   prospecto: (a, b) => (b.ultimo ?? "").localeCompare(a.ultimo ?? ""),                 // el que cotizó más reciente: aún está tibio
+  prospecto_perdido: (a, b) => (b.ultimo ?? "").localeCompare(a.ultimo ?? ""),         // el que se perdió más reciente: el más fácil de retomar
   primera_compra: (a, b) => (b.ultima_compra ?? "").localeCompare(a.ultima_compra ?? ""),
   recurrente: (a, b) => b.vendidos - a.vendidos || (b.comision_mxn_estimado ?? 0) - (a.comision_mxn_estimado ?? 0),
   inactivo: (a, b) => (b.comision_mxn_estimado ?? 0) - (a.comision_mxn_estimado ?? 0),    // los que más comisión dejaron: los que vale la pena recuperar
@@ -99,6 +102,8 @@ function lineas(etapa: Etapa, grupo: Cliente[]): string[] {
         ...(repetidos > 0 ? [`${repetidos === 1 ? "1 ya cotizó" : `${repetidos} ya cotizaron`} más de una vez sin comprar`] : []),
       ];
     }
+    case "prospecto_perdido":
+      return [];   // sin cuentas propias: no hay comisión ni cotización abierta de qué hablar
     case "primera_compra":
       return [...(conComision.length > 0 ? [`Comisión promedio: ${pesos(comision / conComision.length)}`] : []), ...aviso];
     case "recurrente": {
