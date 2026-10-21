@@ -129,3 +129,22 @@ def test_a_sale_said_to_be_paid_says_only_liquidado_in_the_summary():
     sale = QUOTE.with_(kind=Kind.SALE, currency="MXN", commission=Decimal("250"), paid_in_full=True)
     text = operation_summary(sale, today=TODAY)
     assert "• Pago: Liquidado ($48,000 MXN)" in text.splitlines() and "propongo" not in text
+
+
+# ---- the age of the quote at the moment of selling it (2026-10-21: quotes have no validity date, the price can change at any moment) ----
+
+def sale_from_quote(quote_date):
+    data = OperationData(kind=Kind.SALE, primary_passenger="Norma Beltrán Ríos", destination="Los Cabos", departure_date=date(2026, 12, 20), return_date=date(2026, 12, 27), price=Decimal("50000"), currency="MXN",
+                         commission=Decimal("3000"), commission_currency="MXN", supplier_name="Mayoreo Sol", payment_due_date=date(2026, 11, 20), adults=2, operation_date=date(2026, 10, 21))
+    return operation_summary(data, today=date(2026, 10, 21), conversion={"folio_number": 9, "quoted_price": None, "closing": [], "staying": [], "quote_date": quote_date})
+
+
+@pytest.mark.parametrize("quote_date, said", [("2026-10-18", "Cotizada hace 3 días: confirma con el proveedor que el precio sigue igual."), ("2026-10-20", "Cotizada hace 1 día: confirma con el proveedor que el precio sigue igual.")])
+def test_converting_a_quote_made_a_day_or_more_ago_says_how_old_it_is(quote_date, said):
+    text = sale_from_quote(quote_date)
+    assert said in text and text.rstrip().endswith("¿La convierto así?")                              # the warning comes before the question
+
+
+@pytest.mark.parametrize("quote_date", ["2026-10-21", None])
+def test_a_quote_made_today_or_with_no_date_gets_no_age_line(quote_date):
+    assert "Cotizada hace" not in sale_from_quote(quote_date)

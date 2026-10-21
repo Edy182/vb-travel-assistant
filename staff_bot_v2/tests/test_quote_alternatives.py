@@ -391,3 +391,18 @@ def test_find_identical_needs_the_same_supplier_price_and_departure(conn):
     assert alternatives.find_identical(conn, tenant, data_for(price="49000")) is None
     assert alternatives.find_identical(conn, tenant, data_for(supplier="Otro Mayorista")) is None
     assert alternatives.find_identical(conn, tenant, data_for(departure=date(2026, 12, 21))) is None
+
+
+def test_the_summary_of_a_conversion_says_how_old_the_stored_quote_is(conn):
+    tenant = make_tenant(conn)
+    person = make_salesperson(conn, tenant, owner=True)
+    old = quote(conn, tenant, person, CLIENT, "Cancún", supplier_name="Mayoreo Sol", price="48000")           # the factory's quote date is 2026-09-01
+    summary, _ = convert(conn, tenant, person, old, is_owner=True)
+    assert "Cotizada hace 41 días: confirma con el proveedor que el precio sigue igual." in summary
+    conn.execute("UPDATE operations SET quote_date = %s WHERE id = %s", (TODAY, old))                      # a quote made today: nothing to say
+    conn.commit()
+    fresh = quote(conn, tenant, person, "Marisol Ruiz Torres", "Cancún", supplier_name="Mayoreo Sol", price="30000")
+    conn.execute("UPDATE operations SET quote_date = %s WHERE id = %s", (TODAY, fresh))
+    conn.commit()
+    summary_fresh, _ = convert(conn, tenant, person, fresh, is_owner=True)
+    assert "Cotizada hace" not in summary_fresh

@@ -55,7 +55,7 @@ def propose_conversion(conn, tenant_id: int, salesperson_id: int, data: Operatio
     quoted = quote.snapshot.get("quoted_price")
     closing, staying = alternatives.other_options(conn, tenant_id, quote.id, salesperson_id, is_owner) if alternatives.enabled() else ([], [])   # the other options of the trip, closed by this conversion (QUOTE_ALTERNATIVES)
     summary = summaries.operation_summary(data, today=today, doubts=doubts, conversion={
-        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted), "closing": closing, "staying": staying})
+        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted), "closing": closing, "staying": staying, "quote_date": quote.snapshot.get("quote_date")})
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 

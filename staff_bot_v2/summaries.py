@@ -62,6 +62,9 @@ def _folios(folios: list[int]) -> str:
     return "referencia " + str(folios[0]) if len(folios) == 1 else "referencias " + ", ".join(str(f) for f in folios[:-1]) + " y " + str(folios[-1])
 
 
+PRICE_MAY_HAVE_CHANGED_DAYS = 1   # a heuristic (Edgar, 2026-10-21: «1 día»), unmeasured: quotes have no validity date, so the age is the only signal; Gisela decides whether it should be higher
+
+
 def operation_summary(data: OperationData, *, today: date, repeat: dict | None = None, doubts: dict | None = None, conversion: dict | None = None, alternative: dict | None = None) -> str:
     """`repeat` is what `find_repeat` found (`client`, `destination`, `folio_number`, `kind`, `departure`): shown once, as a warning. `alternative` (`folio_number` of the root quote): the person said this quote is another OPTION of
     that trip. A conversion carries `closing` and `staying` (the folios of the other options of the trip that this conversion closes, and the ones that belong to someone else and stay open).
@@ -115,6 +118,10 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
         lines.append(f"Al convertirla se cierran las otras opciones del viaje ({_folios(conversion['closing'])}): se eligió esta.")
     if conversion and conversion.get("staying"):
         lines.append(f"Quedan abiertas {_folios(conversion['staying'])}: son de otra persona.")
+    if conversion and conversion.get("quote_date"):   # the price of a supplier's quote can change at any moment (Gisela, 2026-10-21): say how old it is so the person reconfirms it before selling
+        age = (today - date.fromisoformat(conversion["quote_date"])).days
+        if age >= PRICE_MAY_HAVE_CHANGED_DAYS:
+            lines.append(f"Cotizada hace {age} {'día' if age == 1 else 'días'}: confirma con el proveedor que el precio sigue igual.")
     lines.append("¿La convierto así?" if conversion else "¿La registro así?")
     text = "\n".join(lines)
     if len(text) > MAX_SUMMARY_CHARS:  # cannot happen with the caps; if it does it is a bug to see, not to hide
