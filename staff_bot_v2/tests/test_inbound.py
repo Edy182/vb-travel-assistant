@@ -537,3 +537,20 @@ def test_two_workers_never_run_two_turns_of_the_same_person_at_once(conn, tenant
     spans.sort()
     assert [s[2] for s in spans] == [["first"], ["second"]]   # both handled, in order
     assert spans[0][1] <= spans[1][0]   # and the second began after the first ended
+
+
+def test_the_status_of_a_message_says_what_happened_to_it(conn, tenant_id):
+    salesperson_id = _new_salesperson(conn, tenant_id, "5211000077")
+    done = inbound.receive_message(conn, tenant_id, salesperson_id, sid="ST-1", text="x", window_seconds=-1)["id"]
+    dead = inbound.receive_message(conn, tenant_id, salesperson_id, sid="ST-2", text="y", window_seconds=-1)["id"]
+
+    def status(message_id):
+        with conn.cursor() as cur:
+            cur.execute("SELECT status FROM inbox WHERE id = %s", (message_id,))
+            return cur.fetchone()[0]
+    assert status(done) == "pending"
+    inbound.mark_processed(conn, [done])
+    for _ in range(inbound.MAX_ATTEMPTS):
+        inbound.mark_failed(conn, dead, "boom")
+    assert status(done) == "processed" and status(dead) == "failed"
+    inbound.claim_expired_bursts(conn)  # don't leave an expired, unclaimed burst for the next test

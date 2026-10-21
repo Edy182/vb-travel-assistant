@@ -21,14 +21,14 @@ from typing import Callable, Optional, Protocol
 import psycopg
 from psycopg.types.json import Jsonb
 
-from staff_bot_v2 import twilio_content
+from staff_bot_v2 import alerts, twilio_content
 
 log = logging.getLogger("staff_bot_v2.outbound")
 
 NOTIFY_CHANNEL = "outbound_ready"
 POLL_FALLBACK_SECONDS = 5
-MAX_ATTEMPTS = 3
-BACKOFF_CAP_SECONDS = 60  # cap on the backoff between send retries
+MAX_ATTEMPTS = 8          # 2, 4, 8 ... 128 seconds between tries: about four minutes before a message is given up (it was three tries in six seconds, which a provider blip of ten seconds exhausted; audit of 2026-10-21)
+BACKOFF_CAP_SECONDS = 300  # cap on the backoff between send retries
 
 
 class SendProvider(Protocol):
@@ -142,7 +142,7 @@ def mark_sent(conn, message_id: int, provider_sid: str) -> None:
 
 def mark_send_failed(
     conn, message_id: int, error: str,
-    max_attempts: int = MAX_ATTEMPTS, backoff_cap_seconds: int = BACKOFF_CAP_SECONDS,
+    max_attempts: int = MAX_ATTEMPTS, backoff_cap_seconds: int = BACKOFF_CAP_SECONDS, tenant_id: int | None = None,
 ) -> None:
     """Dead-letter queue, with backoff (document 16: "retries with a growing
     delay, up to three times"). Before the cap: goes back to 'pending' with
@@ -157,8 +157,12 @@ def mark_send_failed(
                 available_at = CASE WHEN attempts + 1 >= %s THEN available_at
                     ELSE now() + (LEAST(%s, power(2, attempts + 1)) || ' seconds')::interval END
             WHERE id = %s
+            RETURNING status
         """, (error, max_attempts, max_attempts, backoff_cap_seconds, message_id))
+        row = cur.fetchone()
     conn.commit()
+    if row is not None and row[0] == "failed":   # given up for good: somebody has to know, the person got no answer (document 43)
+        alerts.notify("outbound_failed", conn, tenant_id, scope=(error or "")[:80])
 
 
 def _return_to_pending(conn, ids: list[int]) -> None:
@@ -186,7 +190,7 @@ def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict
         try:
             sid = provider.send(message)
         except Exception as e:
-            mark_send_failed(conn, message["id"], str(e))
+            mark_send_failed(conn, message["id"], str(e), tenant_id=tenant_id)
             _return_to_pending(conn, [m["id"] for m in batch[index + 1:]])
             return
         else:

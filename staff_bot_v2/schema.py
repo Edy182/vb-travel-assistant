@@ -562,6 +562,8 @@ def _create_conversation_and_control(cur) -> None:
     """)
     # For a database created before the lease existed (CREATE TABLE IF NOT EXISTS leaves it alone).
     cur.execute("ALTER TABLE inbox ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ")
+    cur.execute("UPDATE inbox SET status = 'processed' WHERE processed_at IS NOT NULL AND status = 'pending'")   # the column said «pending» for every message ever handled: it tells the truth from now on (idempotent)
+    cur.execute("UPDATE inbox SET status = 'failed' WHERE failed_at IS NOT NULL AND status = 'pending'")
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_sid
         ON inbox (tenant_id, sid) WHERE sid IS NOT NULL
