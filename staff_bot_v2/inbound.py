@@ -195,7 +195,7 @@ def mark_processed(conn, message_ids: list[int]) -> None:
     """The turn for these messages is over (answered, or failed and answered with the brief message).
     Idempotent: a message already processed keeps its first time."""
     with conn.cursor() as cur:
-        cur.execute("UPDATE inbox SET processed_at = now() WHERE id = ANY(%s) AND processed_at IS NULL",
+        cur.execute("UPDATE inbox SET processed_at = now(), status = 'processed' WHERE id = ANY(%s) AND processed_at IS NULL",
                     (list(message_ids),))
     conn.commit()
 
@@ -218,7 +218,8 @@ def requeue_stale_claims(conn, lease_seconds: int = LEASE_SECONDS, max_attempts:
             SET attempts = i.attempts + 1,
                 claimed_at = NULL,
                 error = 'claimed but never finished: the process handling it died or hung',
-                failed_at = CASE WHEN i.attempts + 1 >= %(max)s THEN now() END
+                failed_at = CASE WHEN i.attempts + 1 >= %(max)s THEN now() END,
+                status = CASE WHEN i.attempts + 1 >= %(max)s THEN 'failed' ELSE i.status END
             FROM stale
             WHERE i.id = stale.id
             RETURNING i.tenant_id, i.vendedor_id, i.failed_at IS NOT NULL
@@ -248,10 +249,11 @@ def mark_failed(conn, message_id: int, error: str, max_attempts: int = MAX_ATTEM
             UPDATE inbox
             SET attempts = attempts + 1,
                 error = %s,
-                failed_at = CASE WHEN attempts + 1 >= %s THEN now() ELSE failed_at END
+                failed_at = CASE WHEN attempts + 1 >= %s THEN now() ELSE failed_at END,
+                status = CASE WHEN attempts + 1 >= %s THEN 'failed' ELSE status END
             WHERE id = %s
             RETURNING failed_at IS NOT NULL
-        """, (error, max_attempts, message_id))
+        """, (error, max_attempts, max_attempts, message_id))
         row = cur.fetchone()
     conn.commit()
     return bool(row and row[0])

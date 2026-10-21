@@ -170,3 +170,10 @@ def test_a_web_error_says_the_route_the_class_and_the_place_and_nothing_of_the_r
     assert alert.notify("web_error", franchise="Polaris", tenant_id=1, error=failure("Julián Rivas 5512345678"), scope="PATCH /api/crm/ventas/<int:operation_id>")
     [text] = outbox.texts
     assert "PATCH /api/crm/ventas/<int:operation_id>" in text and "ValueError" in text and "Julián" not in text and "5512345678" not in text
+
+
+def test_an_outbound_failure_alert_says_the_person_got_no_message_and_where_it_waits(rig):
+    alert, outbox, _ = rig
+    assert alert.notify("outbound_failed", franchise="Polaris", tenant_id=1, scope="HTTP 503")
+    assert "no salió" in outbox.texts[0] and "HTTP 503" in outbox.texts[0] and "outbox" in outbox.texts[0]
+    assert alert.notify("outbound_failed", franchise="Polaris", tenant_id=1, scope="HTTP 503") is False   # one alert per half hour for the same reason

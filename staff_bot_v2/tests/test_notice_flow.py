@@ -359,3 +359,27 @@ def test_a_lone_quote_and_an_overdue_sale_keep_the_single_closing(scene):
     scene.say(button=f"notice:{notice}:fell_through")
     scene.model.will(answers(), reason(reason="Sin respuesta"))
     assert "¿La cancelo así?" in text_of(scene.say("2"))
+
+
+# ---- an old notice's buttons on a quote that is no longer an open quote (audit of 2026-10-21) ----
+
+def lost(scene, operation):
+    scene.conn.execute("UPDATE operations SET status = 'lost', closure_reason = 'Desistió', version = version + 1 WHERE id = %s", (operation,))
+    scene.conn.commit()
+
+
+@pytest.mark.parametrize("action", ["still_interested", "accepted", "fell_through"])
+def test_the_buttons_of_a_delivered_follow_up_do_nothing_once_the_quote_is_closed(scene, action):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup", status="sent")
+    lost(scene, operation)
+    said = text_of(scene.say(button=f"notice:{notice}:{action}"))
+    assert "esa cotización ya está perdida" in said and "Anotado" not in said
+    assert reply_rows(scene, operation) == [] and status_of(scene, notice) == "dismissed"            # nothing written on a closed quote, and the notice is gone
+    assert "ya no está vigente" in text_of(scene.say(button=f"notice:{notice}:{action}"))            # a second tap says so
+
+
+def test_the_buttons_of_a_follow_up_say_when_the_quote_became_a_sale(scene):
+    operation = a_sale(scene)                                                                              # a converted quote is a sale that is still active
+    notice = a_notice(scene, operation, kind="quote_followup", status="sent")
+    assert "ya es una venta" in text_of(scene.say(button=f"notice:{notice}:still_interested")) and reply_rows(scene, operation) == []

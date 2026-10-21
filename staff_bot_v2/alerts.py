@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 WINDOW_SECONDS = 600
 BURST = 3
-QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600,
+QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "outbound_failed": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600,
                  "web_error": 1800, "voice_failures": 1800, "voice_key": 6 * 3600}
 
 
@@ -130,6 +130,9 @@ class Alerts:
                     "Esto ya no es un tropiezo aislado: hay que mirarlo.")
         if kind == "dead_letter":
             return (f"📥 *Un mensaje pasó a revisión manual* · {franchise}\nNo se perdió: sigue en la cola (`inbox`, `failed_at`). Se agotaron los reintentos y la persona no tuvo respuesta completa.")
+        if kind == "outbound_failed":
+            return (f"📤 *Un mensaje no salió y se agotaron los reintentos* · {franchise}\nMotivo: {scope or 'desconocido'}.\n"
+                    "La persona no recibió esa respuesta o ese aviso; sigue en la cola (`outbox`, estado `failed`) para revisarlo.")
         if kind == "provider_cap":
             return ("🛑 *Anthropic rechazó llamadas por su tope de gasto*\nEl bot contesta «no disponible» en TODAS las franquicias hasta que se suba el tope o llegue el día 1 del mes.")
         if kind == "web_error":

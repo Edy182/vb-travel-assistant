@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from staff_bot_v2 import change_flow, notify, payment_flow, register_flow
+from staff_bot_v2 import change_flow, notify, payment_flow, register_flow, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import with_focus
 
@@ -55,6 +55,18 @@ def get_notice(conn, tenant_id: int, salesperson_id: int, notice_id: int) -> tup
         row = cur.fetchone()
     conn.commit()
     return row
+
+
+def _closed_quote_reason(conn, tenant_id: int, operation_id: int) -> str | None:
+    """Why a quote's follow-up no longer applies, or None while the quote is still an OPEN quote (a quote that became a sale keeps `status = active`, so the type is checked too)."""
+    operation = change_flow.load_operation(conn, tenant_id, operation_id)
+    if operation is None:
+        return GONE
+    if operation.type != "quote":
+        return "esa cotización ya es una venta, así que ese aviso ya no aplica."
+    if not operation.open:
+        return f"esa cotización ya está {wording.closed_word(operation.type)}, así que ese aviso ya no aplica."
+    return None
 
 
 def _answer_followup(conn, user: User, notice_id: int, operation_id: int, reply: str) -> None:
@@ -100,6 +112,11 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
         return _result(ResultType.NOT_DONE, reason=GONE)
     if kind == "draft_no_response":
         return _draft_button(conn, user, notice_id, draft_id, action, today=today, storage=storage)
+    if kind == "quote_followup" and (closed := _closed_quote_reason(conn, tenant_id, operation_id)) is not None:   # the notice was delivered while the quote was open and it is not any more: its buttons answer nothing (found 2026-10-21: «Sigue interesado» on a lost quote said it would ask again in three days and wrote a reply)
+        with conn.cursor() as cur:
+            cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (notice_id, tenant_id, person))
+        conn.commit()
+        return _result(ResultType.NOT_DONE, reason=closed)
     if action == "understood":
         with conn.cursor() as cur:
             cur.execute("UPDATE notifications SET status = 'done' WHERE id = %s AND tenant_id = %s AND vendedor_id = %s", (notice_id, tenant_id, person))

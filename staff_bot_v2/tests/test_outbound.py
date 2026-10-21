@@ -229,3 +229,25 @@ def test_a_failed_send_is_retried_and_reaches_the_provider_exactly_once(conn, te
     with conn.cursor() as cur:
         cur.execute("SELECT status FROM outbox WHERE id=%s", (r["id"],))
         assert cur.fetchone()[0] == "sent"
+
+
+def test_a_message_is_retried_for_minutes_and_only_the_last_failure_raises_the_alert(conn, tenant_id, monkeypatch):
+    heard = []
+
+    class Fake:
+        def notify(self, kind, *, franchise, tenant_id=None, error=None, scope="", urgent=False):
+            heard.append((kind, scope))
+
+    from staff_bot_v2 import alerts
+    monkeypatch.setattr(alerts, "_alerts", Fake())
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000091")
+    message_id = outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "x"}, idempotency_key="F-ALERT")["id"]
+    assert outbound.MAX_ATTEMPTS >= 6 and outbound.BACKOFF_CAP_SECONDS >= 120                       # minutes of trying, not seconds
+    for _ in range(outbound.MAX_ATTEMPTS - 1):
+        outbound.mark_send_failed(conn, message_id, "HTTP 503", tenant_id=tenant_id)
+    assert heard == []                                                                              # still retrying: nobody is woken
+    outbound.mark_send_failed(conn, message_id, "HTTP 503", tenant_id=tenant_id)
+    assert heard == [("outbound_failed", "HTTP 503")]
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM outbox WHERE id = %s", (message_id,))
+        assert cur.fetchone()[0] == "failed"
