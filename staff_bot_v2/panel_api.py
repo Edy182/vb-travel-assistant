@@ -35,6 +35,7 @@ from staff_bot_v2.contracts import ALTERNATIVE_CHOSEN_REASON
 from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.panel_create import CreateProblem, choose_option, create_operation
+from staff_bot_v2 import panel_commission
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
 from staff_bot_v2.panel_reminders import reminders_set_by
 from staff_bot_v2.rates import Rates
@@ -78,7 +79,8 @@ def _sales_rows(conn, tenant_id: int, limit: int = MAX_SALES, person: int | None
                    (o.type = 'sale' AND o.status = 'active' AND o.commission IS NULL) AS falta_comision,
                    (o.type = 'sale' AND o.status = 'active' AND o.supplier_id IS NULL AND COALESCE(o.supplier_name, '') = '') AS falta_proveedor,
                    (COALESCE(o.closure_reason, '') = '{ALTERNATIVE_CHOSEN_REASON}' OR {alternatives.HIDDEN_ALTERNATIVE}) AS opcion_oculta,
-                   COALESCE(o.alternative_of, o.id) AS grupo_viaje
+                   COALESCE(o.alternative_of, o.id) AS grupo_viaje,
+                   COALESCE((SELECT sum(r.amount) FROM active_commission_receipts r WHERE r.operation_id = o.id AND r.tenant_id = o.tenant_id), 0) AS comision_cobrada
             FROM operations o
             JOIN clients c ON c.id = o.client_id AND c.tenant_id = o.tenant_id
             LEFT JOIN vendedores v ON v.id = o.vendedor_id AND v.tenant_id = o.tenant_id
@@ -118,7 +120,8 @@ def _commission_rows(conn, tenant_id: int, months: int = 12) -> list[dict]:
     with conn.cursor() as cur:
         cur.execute("""
             SELECT to_char(date_trunc('month', COALESCE(o.sale_date, o.created_at::date)), 'YYYY-MM') AS mes, COALESCE(s.nombre, 'Sin asignar') AS staff,
-                   o.currency AS moneda, COALESCE(o.commission_currency, o.currency) AS moneda_comision, count(*) AS viajes, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision
+                   o.currency AS moneda, COALESCE(o.commission_currency, o.currency) AS moneda_comision, count(*) AS viajes, COALESCE(sum(o.sale_price), 0) AS vendido, COALESCE(sum(o.commission), 0) AS comision,
+                   COALESCE(sum((SELECT COALESCE(sum(r.amount), 0) FROM active_commission_receipts r WHERE r.operation_id = o.id AND r.tenant_id = o.tenant_id)), 0) AS cobrada
             FROM operations o
             LEFT JOIN vendedores s ON s.id = o.vendedor_id AND s.tenant_id = o.tenant_id
             WHERE o.tenant_id = %s AND o.type = 'sale' AND o.status = 'active'
@@ -591,7 +594,7 @@ def mask_commissions(rows: list[dict], who: Access) -> list[dict]:
         return rows
     for row in rows:
         if row.get("vendedor_id") != who.person:
-            for key in ("comision", "moneda_comision", "costo", "tipo_cambio_comision"):
+            for key in ("comision", "moneda_comision", "costo", "tipo_cambio_comision", "comision_cobrada"):
                 if key in row:
                     row[key] = None
             row["falta_comision"] = False
@@ -678,7 +681,7 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
         rows = commissions(db(), tenant_id, rates=Rates(db(), rates_fetch))
         if not who.see_commissions:
             for row in rows:
-                row["comision"], row["comision_mxn_estimado"] = 0, 0
+                row["comision"], row["comision_mxn_estimado"], row["cobrada"] = 0, 0, 0
             return jsonify({"comisiones": rows, "ventas_sin_comision": 0, "comisiones_ocultas": True})
         return jsonify({"comisiones": rows, "ventas_sin_comision": sales_without_commission(db(), tenant_id)})
 
@@ -815,6 +818,33 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
         """The client's phone, by the operation's own salesperson or an owner (document 08, CMB-05): the rest of the edit is owners-only, a phone is not (the follow-up's WhatsApp button needs it)."""
         try:
             return jsonify(set_client_phone(db(), tenant_id, session.get("vendedor_id"), bool(session.get("es_dueno")), operation_id, request.get_json(silent=True) or {}))
+        except EditProblem as problem:
+            return _edit_failed(problem)
+
+    @app.get("/api/crm/ventas/<int:operation_id>/comisiones-cobradas")
+    @needs_session
+    def crm_commission_receipts(tenant_id, operation_id):
+        """The commission receipts of a sale (document 52): whoever registered it sees them, and so does whoever may see the franchise's commissions."""
+        who = access(db(), tenant_id)
+        try:
+            return jsonify({"cobros": panel_commission.listing(db(), tenant_id, session.get("vendedor_id"), who.see_commissions, operation_id)})
+        except EditProblem as problem:
+            return _edit_failed(problem)
+
+    @app.post("/api/crm/ventas/<int:operation_id>/comisiones-cobradas")
+    @needs_session
+    def crm_record_commission_receipt(tenant_id, operation_id):
+        """«El mayorista ya me pagó esta comisión» (document 52): who registered the sale or an owner; the form is the confirmation."""
+        try:
+            return jsonify({"cobro": panel_commission.record(db(), tenant_id, session.get("vendedor_id"), bool(session.get("es_dueno")), operation_id, request.get_json(silent=True) or {})}), 201
+        except EditProblem as problem:
+            return _edit_failed(problem)
+
+    @app.delete("/api/crm/comisiones-cobradas/<int:receipt_id>")
+    @needs_session
+    def crm_void_commission_receipt(tenant_id, receipt_id):
+        try:
+            return jsonify({"cobro": panel_commission.void(db(), tenant_id, session.get("vendedor_id"), bool(session.get("es_dueno")), receipt_id)})
         except EditProblem as problem:
             return _edit_failed(problem)
 

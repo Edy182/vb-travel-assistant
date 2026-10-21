@@ -329,6 +329,28 @@ def _create_core(cur) -> None:
     # regression point found).
     cur.execute("CREATE OR REPLACE VIEW active_payments AS SELECT * FROM payments WHERE status = 'active'")
 
+    # commission_receipts: what a wholesaler already paid the agency for a sale (document 52). Append-only like the payments: a mistaken receipt is voided, never edited, and everything that sums
+    # receipts reads `active_commission_receipts`. What is still to collect is NOT a column: the sale's commission minus the active receipts.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS commission_receipts (
+            id              SERIAL PRIMARY KEY,
+            tenant_id       INTEGER NOT NULL REFERENCES tenants(id),
+            operation_id    INTEGER NOT NULL REFERENCES operations(id),
+            amount          NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+            currency        TEXT NOT NULL DEFAULT 'MXN',
+            received_on     DATE NOT NULL,
+            status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'voided')),
+            note            TEXT DEFAULT '',
+            recorded_by     INTEGER REFERENCES vendedores(id),
+            idempotency_key TEXT,
+            created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+            voided_at       TIMESTAMPTZ
+        )
+    """)
+    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_commission_receipts_idempotency_key ON commission_receipts (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_commission_receipts_operation ON commission_receipts (operation_id)")
+    cur.execute("CREATE OR REPLACE VIEW active_commission_receipts AS SELECT * FROM commission_receipts WHERE status = 'active'")
+
     # documents: `operation_id` allows null (unlike the old bot) so a file
     # with no owner yet can exist (document 09, decision 2).
     cur.execute("""
