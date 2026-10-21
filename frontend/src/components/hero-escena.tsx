@@ -9,9 +9,9 @@ const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
 
-/** El rosa de Voyage (`rose-600`, el mismo del tema rosa de la página) en las burbujas de la persona y en el botón Confirmar. El cian de la marca se perdía sobre el mar y el cielo, y el azul marino se veía demasiado oscuro (Edgar, 2026-10-20). Se probaron también el violeta (#6558f5) y el blanco de cristal. Para cambiarlo: estas dos líneas. */
-const TONO_BURBUJA = "bg-rose-600/95";
-const TONO_BOTON = "bg-rose-600";
+/** El color de la marca (`cyan-600`) en las burbujas de la persona y en el botón Confirmar. Sigue al tema de la página: azul por defecto y rosa en el tema rosa (`globals.css` reemplaza la escala cian), así que nunca queda un rosa fijo sobre una página azul (Edgar, 2026-10-21). Se probaron también el azul marino, que se veía demasiado oscuro, el violeta y el blanco de cristal. Para cambiarlo: estas dos líneas. */
+const TONO_BURBUJA = "bg-cyan-600/95";
+const TONO_BOTON = "bg-cyan-600";
 
 /** Cuándo (en segundos del clip) entra y sale cada pieza de la conversación. Las burbujas salen en la misma escena, como en las películas: no hay una maqueta aparte. */
 const MOMENTO = { archivo: 0.7, nota: 1.5, leyendo: 2.5, tarjeta: 4.0, confirmar: 5.6, guardada: 6.0, panel: 6.9, fila: 7.6, fin: 9.6 } as const;
