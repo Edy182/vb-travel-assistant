@@ -182,6 +182,19 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
             inbound.receive_message(conn, tenant_id, salesperson_id, sid, body)
         return _empty()
 
+    @app.post("/webhook/whatsapp/status")
+    def message_status():
+        """Twilio's report on a message WE sent (queued, sent, delivered, read, undelivered, failed): signed like every call, recorded, and an alert when it did not arrive (document 27, addendum 2026-10-21)."""
+        if not validator.validate(signed_url(), request.form, request.headers.get("X-Twilio-Signature", "")):
+            log.warning("webhook: status report refused, invalid Twilio signature")
+            abort(403)
+        sid, status = request.form.get("MessageSid", "").strip(), request.form.get("MessageStatus", "").strip().lower()
+        code = request.form.get("ErrorCode", "").strip()
+        failed_for = outbound.record_delivery(db(), sid, status, int(code) if code.isdigit() else None) if sid and status else None
+        if failed_for is not None:
+            alerts.notify("undelivered", db(), failed_for, scope=f"código {code}" if code else status)
+        return ("", 204)
+
     @app.get("/d/<token>")
     @app.get("/d/<token>/<path:_name>")  # the name is cosmetic (see `download_links.download_url`): the token decides
     def download(token: str, _name: str = ""):

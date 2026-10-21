@@ -251,3 +251,36 @@ def test_a_message_is_retried_for_minutes_and_only_the_last_failure_raises_the_a
     with conn.cursor() as cur:
         cur.execute("SELECT status FROM outbox WHERE id = %s", (message_id,))
         assert cur.fetchone()[0] == "failed"
+
+
+def _sent_message(conn, tenant_id, sid, key):
+    salesperson_id = _new_salesperson(conn, tenant_id, f"52120{abs(hash(key)) % 10**7:07d}")
+    message_id = outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "x"}, idempotency_key=key)["id"]
+    outbound.mark_sent(conn, message_id, sid)
+    return message_id
+
+
+def _delivery(conn, message_id):
+    with conn.cursor() as cur:
+        cur.execute("SELECT delivery_status, delivery_error FROM outbox WHERE id = %s", (message_id,))
+        return cur.fetchone()
+
+
+def test_a_delivery_report_is_recorded_and_an_older_one_never_replaces_a_more_advanced_one(conn, tenant_id):
+    message_id = _sent_message(conn, tenant_id, "SMdlv1", "DLV1")
+    assert outbound.record_delivery(conn, "SMdlv1", "sent") is None and _delivery(conn, message_id) == ("sent", None)
+    assert outbound.record_delivery(conn, "SMdlv1", "delivered") is None and _delivery(conn, message_id) == ("delivered", None)
+    assert outbound.record_delivery(conn, "SMdlv1", "sent") is None and _delivery(conn, message_id) == ("delivered", None)       # the late «sent» does not bring it back
+    assert outbound.record_delivery(conn, "SMdlv1", "read") is None and _delivery(conn, message_id) == ("read", None)
+
+
+def test_a_message_that_did_not_arrive_returns_its_franchise_once_with_the_error_code(conn, tenant_id):
+    message_id = _sent_message(conn, tenant_id, "SMdlv2", "DLV2")
+    assert outbound.record_delivery(conn, "SMdlv2", "undelivered", 63016) == tenant_id and _delivery(conn, message_id) == ("undelivered", 63016)
+    assert outbound.record_delivery(conn, "SMdlv2", "undelivered", 63016) is None                       # the same report again does not raise a second alert
+
+
+def test_an_unknown_message_and_an_unknown_status_are_ignored(conn, tenant_id):
+    message_id = _sent_message(conn, tenant_id, "SMdlv3", "DLV3")
+    assert outbound.record_delivery(conn, "SMnobody", "failed", 1) is None
+    assert outbound.record_delivery(conn, "SMdlv3", "teleported") is None and _delivery(conn, message_id) == (None, None)

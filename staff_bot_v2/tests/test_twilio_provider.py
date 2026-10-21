@@ -84,3 +84,19 @@ def test_a_template_the_worker_was_not_given_is_refused_not_sent_as_text():
 def test_a_non_interactive_message_is_not_a_channel_fallback_case():
     with pytest.raises(ValueError):
         outbound.text_for_channel("text", {"body": "x"})
+
+
+def test_every_kind_of_send_asks_twilio_to_report_back_when_an_address_is_given():
+    client = FakeClient()
+    provider = outbound.TwilioSendProvider("AC1", "token", "+14155238886", client=client, template_sids={"recordatorio_v1": "HX" + "a" * 32}, status_callback="https://bot.example/webhook/whatsapp/status")
+    provider.send({"type": "text", "destination": "+5215500000000", "body": {"text": "hola"}})
+    provider.send({"type": "attachment", "destination": "+5215500000000", "body": {"url": "https://bot.example/d/abc"}})
+    provider.send({"type": "buttons", "destination": "+5215500000000", "body": {"body": "¿Así?", "buttons": [{"id": "c:1:ok", "label": "Confirmar"}]}})
+    provider.send({"type": "template", "destination": "+5215500000000", "template": "recordatorio_v1", "variables": {"1": "x"}, "body": {}})
+    assert len(client.sent) == 4 and all(call["status_callback"] == "https://bot.example/webhook/whatsapp/status" for call in client.sent)
+
+
+def test_without_an_address_nothing_is_added_to_the_send():
+    provider, client = _provider()
+    _send(provider, TextMessage(body="hola"))
+    assert "status_callback" not in client.sent[0]

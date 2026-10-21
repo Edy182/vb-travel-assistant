@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 WINDOW_SECONDS = 600
 BURST = 3
-QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "outbound_failed": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600,
+QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "outbound_failed": 1800, "undelivered": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600,
                  "web_error": 1800, "voice_failures": 1800, "voice_key": 6 * 3600}
 
 
@@ -133,6 +133,9 @@ class Alerts:
         if kind == "outbound_failed":
             return (f"📤 *Un mensaje no salió y se agotaron los reintentos* · {franchise}\nMotivo: {scope or 'desconocido'}.\n"
                     "La persona no recibió esa respuesta o ese aviso; sigue en la cola (`outbox`, estado `failed`) para revisarlo.")
+        if kind == "undelivered":
+            return (f"📭 *Twilio aceptó un mensaje pero no llegó* · {franchise}\nMotivo: {scope or 'desconocido'} (el código 63016 suele ser que la ventana de 24 horas estaba cerrada).\n"
+                    "La persona no lo recibió; el estado queda en `outbox.delivery_status`.")
         if kind == "provider_cap":
             return ("🛑 *Anthropic rechazó llamadas por su tope de gasto*\nEl bot contesta «no disponible» en TODAS las franquicias hasta que se suba el tope o llegue el día 1 del mes.")
         if kind == "web_error":

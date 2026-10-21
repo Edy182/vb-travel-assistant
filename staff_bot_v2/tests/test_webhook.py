@@ -527,3 +527,57 @@ def test_the_built_address_ends_with_a_safe_name_and_the_old_form_still_works():
     assert download_links.download_url("TOKEN", "https://x.test") == "https://x.test/d/TOKEN"
     assert download_links.download_url("TOKEN", "https://x.test", "../../etc/passwd").endswith("/etc_passwd") or \
         "/../" not in download_links.download_url("TOKEN", "https://x.test", "../../etc/passwd")
+
+
+# --- Twilio's report on a message WE sent (document 27, addendum of 2026-10-21) ---
+
+def post_status(site, fields, *, sign=True, signature=None):
+    headers = {}
+    if sign:
+        headers["X-Twilio-Signature"] = signature or RequestValidator(TOKEN).compute_signature(f"{BASE}/webhook/whatsapp/status", fields)
+    return site.client.post("/webhook/whatsapp/status", data=fields, headers=headers)
+
+
+def a_sent_message(site, sid):
+    from staff_bot_v2 import outbound
+    message_id = outbound.enqueue_message(site.conn, site.tenant, site.person, f"+{site.number}", "text", {"text": "hola"}, idempotency_key=f"status-{sid}")["id"]
+    outbound.mark_sent(site.conn, message_id, sid)
+    return message_id
+
+
+def delivery_of(site, message_id):
+    with site.conn.cursor() as cur:
+        cur.execute("SELECT delivery_status, delivery_error FROM outbox WHERE id = %s", (message_id,))
+        return cur.fetchone()
+
+
+def test_a_signed_delivery_report_is_recorded_and_answered_with_no_content(site):
+    message_id = a_sent_message(site, "SMstat1")
+    response = post_status(site, {"MessageSid": "SMstat1", "MessageStatus": "delivered"})
+    assert response.status_code == 204 and delivery_of(site, message_id) == ("delivered", None)
+
+
+def test_a_report_without_a_valid_signature_is_refused_and_records_nothing(site):
+    message_id = a_sent_message(site, "SMstat2")
+    assert post_status(site, {"MessageSid": "SMstat2", "MessageStatus": "failed"}, sign=False).status_code == 403
+    assert post_status(site, {"MessageSid": "SMstat2", "MessageStatus": "failed"}, signature="AAAA").status_code == 403
+    assert delivery_of(site, message_id) == (None, None)
+
+
+def test_a_message_that_did_not_arrive_raises_one_alert_with_its_code(site, monkeypatch):
+    heard = []
+
+    class Fake:
+        def notify(self, kind, *, franchise, tenant_id=None, error=None, scope="", urgent=False):
+            heard.append((kind, tenant_id, scope))
+
+    from staff_bot_v2 import alerts
+    monkeypatch.setattr(alerts, "_alerts", Fake())
+    message_id = a_sent_message(site, "SMstat3")
+    fields = {"MessageSid": "SMstat3", "MessageStatus": "undelivered", "ErrorCode": "63016"}
+    assert post_status(site, fields).status_code == 204 and post_status(site, fields).status_code == 204
+    assert delivery_of(site, message_id) == ("undelivered", 63016) and heard == [("undelivered", site.tenant, "código 63016")]
+
+
+def test_a_report_of_a_message_we_do_not_know_is_answered_and_ignored(site):
+    assert post_status(site, {"MessageSid": "SMnobody", "MessageStatus": "delivered"}).status_code == 204
