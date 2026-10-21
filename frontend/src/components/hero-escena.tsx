@@ -9,9 +9,9 @@ const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
 
-/** El azul marino de las burbujas de la persona y del botón Confirmar: sobre el mar y el cielo, que son claros y fríos, el cian de la marca se perdía (Edgar, 2026-10-20). Se probaron el verde oscuro de WhatsApp (#075e54, también se lee bien) y el coral (se lava sobre el cielo y el texto blanco pierde contraste). Para cambiarlo: estas dos líneas. */
-const TONO_BURBUJA = "bg-[#0b2545]/95";
-const TONO_BOTON = "bg-[#0b2545]";
+/** El rosa de Voyage (`rose-600`, el mismo del tema rosa de la página) en las burbujas de la persona y en el botón Confirmar. El cian de la marca se perdía sobre el mar y el cielo, y el azul marino se veía demasiado oscuro (Edgar, 2026-10-20). Se probaron también el violeta (#6558f5) y el blanco de cristal. Para cambiarlo: estas dos líneas. */
+const TONO_BURBUJA = "bg-rose-600/95";
+const TONO_BOTON = "bg-rose-600";
 
 /** Cuándo (en segundos del clip) entra y sale cada pieza de la conversación. Las burbujas salen en la misma escena, como en las películas: no hay una maqueta aparte. */
 const MOMENTO = { archivo: 0.7, nota: 1.5, leyendo: 2.5, tarjeta: 4.0, confirmar: 5.6, guardada: 6.0, panel: 6.9, fila: 7.6, fin: 9.6 } as const;
