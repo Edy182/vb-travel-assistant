@@ -436,7 +436,7 @@ export function TarjetaSeguimiento({ cotizaciones, total, alGuardar }: { cotizac
                     rel="noopener noreferrer"
                     aria-label={`Escribirle a ${c.cliente} por WhatsApp con el mensaje de seguimiento ya escrito`}
                     title="Abre WhatsApp con el mensaje ya escrito; tú le das enviar"
-                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-emerald-700 px-3 text-[11px] font-medium text-white shadow-sm transition hover:-translate-y-px hover:bg-emerald-800"
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-cyan-700 px-3 text-[11px] font-medium text-white shadow-sm transition hover:-translate-y-px hover:bg-cyan-800"
                   >
                     <MessageCircle className="size-3.5" aria-hidden />
                     Escribir
@@ -556,7 +556,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={f.whatsapp.titulo}
-                      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition active:scale-95"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-700 transition active:scale-95"
                     >
                       <MessageCircle className="size-5" aria-hidden />
                     </a>
@@ -612,7 +612,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                         onClick={(e) => e.stopPropagation()}
                         aria-label={f.whatsapp.titulo}
                         title={f.whatsapp.titulo}
-                        className="inline-flex size-8 items-center justify-center rounded-md border border-slate-200/80 text-emerald-700 transition hover:bg-emerald-50"
+                        className="inline-flex size-8 items-center justify-center rounded-md border border-slate-200/80 text-cyan-700 transition hover:bg-cyan-50"
                       >
                         <MessageCircle className="size-3.5" aria-hidden />
                       </a>

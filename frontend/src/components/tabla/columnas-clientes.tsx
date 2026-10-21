@@ -144,7 +144,7 @@ export function TarjetaCliente({ c }: { c: Cliente }) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`Escribirle a ${c.nombre} por WhatsApp`}
-          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition active:scale-95"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-700 transition active:scale-95"
         >
           <MessageCircle className="size-5" aria-hidden />
         </a>

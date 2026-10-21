@@ -336,7 +336,7 @@ export default function ViajesPage() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 aria-label={`Escribirle a ${v.cliente_nombre} por WhatsApp`}
-                                className="flex size-11 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 transition active:scale-95"
+                                className="flex size-11 items-center justify-center rounded-full bg-cyan-50 text-cyan-700 transition active:scale-95"
                               >
                                 <RiWhatsappLine className="size-5" aria-hidden />
                               </a>

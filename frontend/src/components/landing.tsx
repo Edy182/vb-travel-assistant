@@ -95,7 +95,7 @@ function MiniSeguimientos() {
               <span className="block truncate font-medium text-slate-900">{nombre}</span>
               <span className="block truncate text-xs text-slate-500">{destino} · {hace}</span>
             </span>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700" aria-hidden>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-700" aria-hidden>
               <MessageCircle className="size-4" />
             </span>
           </li>
@@ -204,7 +204,7 @@ export function Landing() {
             </div>
             <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Voyage es el asistente inteligente que convierte tus chats en un panel ordenado de cotizaciones, ventas y comisiones, sin registros manuales.
+                Voyage es el asistente inteligente que convierte tus chats en un CRM ordenado de cotizaciones, ventas y comisiones, sin registros manuales.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
