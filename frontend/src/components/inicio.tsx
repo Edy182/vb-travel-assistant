@@ -464,7 +464,6 @@ export interface FilaOperativa {
   fecha: string;
   pastilla: { texto: string; punto: string };
   total: React.ReactNode;
-  whatsapp?: { href: string; titulo: string };   // el atajo de un clic al final de la fila: escribirle al cliente con el mensaje ya escrito
 }
 
 export interface PestanaOperativa {
@@ -550,17 +549,6 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                       <span className="block text-xs text-slate-500">{f.pastilla.texto}</span>
                     </span>
                   </button>
-                  {f.whatsapp ? (
-                    <a
-                      href={f.whatsapp.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={f.whatsapp.titulo}
-                      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-700 transition active:scale-95"
-                    >
-                      <MessageCircle className="size-5" aria-hidden />
-                    </a>
-                  ) : null}
                 </li>
               ))}
             </ul>
@@ -572,7 +560,6 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                 <th className="px-3 py-3 font-normal">{actual.titulos?.fecha ?? "Salida"}</th>
                 <th className="px-3 py-3 font-normal">Estatus</th>
                 <th className="px-3 py-3 text-right font-normal">{actual.titulos?.total ?? "Total"}</th>
-                <th className="w-12 px-3 py-3 font-normal"><span className="sr-only">Escribirle</span></th>
               </tr>
             </thead>
             <tbody>
@@ -603,21 +590,6 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                     </Badge>
                   </td>
                   <td className="px-3 py-3 text-right font-mono text-xs font-semibold text-slate-950">{f.total}</td>
-                  <td className="px-3 py-3 text-right">
-                    {f.whatsapp ? (
-                      <a
-                        href={f.whatsapp.href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={f.whatsapp.titulo}
-                        title={f.whatsapp.titulo}
-                        className="inline-flex size-8 items-center justify-center rounded-md border border-slate-200/80 text-cyan-700 transition hover:bg-cyan-50"
-                      >
-                        <MessageCircle className="size-3.5" aria-hidden />
-                      </a>
-                    ) : null}
-                  </td>
                 </tr>
               ))}
             </tbody>
