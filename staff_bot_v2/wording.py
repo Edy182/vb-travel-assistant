@@ -326,7 +326,8 @@ def result_messages(result: Result) -> list[OutputMessage]:
         changes = data["changes"]
         if len(changes) == 1:
             only = changes[0]
-            return _text(f"Hecho: en {what} de {where}, {only['label']} pasó de {only['before']} a {only['after']}.")
+            also = f" También {'pasó la otra opción' if len(data['also_moved']) == 1 else 'pasaron las otras opciones'} del viaje (referencia{'' if len(data['also_moved']) == 1 else 's'} {' y '.join(str(f) for f in data['also_moved'])})." if data.get("also_moved") else ""
+            return _text(f"Hecho: en {what} de {where}, {only['label']} pasó de {only['before']} a {only['after']}.{also}")
         listed = "\n".join(f"• {c['label'][0].upper() + c['label'][1:]}: de {c['before']} a {c['after']}" for c in changes)
         return _text(f"Hecho: en {what} de {where}:\n{listed}")
     if kind == ResultType.CANCELLED and data.get("items"):   # several operations closed with one confirmation (document 50, step 11)
