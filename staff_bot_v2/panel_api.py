@@ -34,7 +34,7 @@ from staff_bot_v2 import alternatives, permissions
 from staff_bot_v2.contracts import ALTERNATIVE_CHOSEN_REASON
 from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.nodes.write_operation import similar_clients
-from staff_bot_v2.panel_create import CreateProblem, create_operation
+from staff_bot_v2.panel_create import CreateProblem, choose_option, create_operation
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
 from staff_bot_v2.panel_reminders import reminders_set_by
 from staff_bot_v2.rates import Rates
@@ -777,7 +777,7 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
         if not person:
             return jsonify({"error": "Entra con tu usuario de persona para registrar: una operación siempre es de alguien."}), 403
         try:
-            return jsonify({"operacion": create_operation(db(), tenant_id, person, request.get_json(silent=True) or {})}), 201
+            return jsonify({"operacion": create_operation(db(), tenant_id, person, request.get_json(silent=True) or {}, only_person=access(db(), tenant_id).only_person)}), 201
         except CreateProblem as problem:
             return jsonify({"error": str(problem), **problem.extra}), problem.status
 
@@ -817,6 +817,19 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
             return jsonify(set_client_phone(db(), tenant_id, session.get("vendedor_id"), bool(session.get("es_dueno")), operation_id, request.get_json(silent=True) or {}))
         except EditProblem as problem:
             return _edit_failed(problem)
+
+    @app.post("/api/crm/ventas/<int:operation_id>/elegir")
+    @needs_session
+    @owners_only
+    def crm_choose_option(tenant_id, operation_id):
+        """«Elegir esta opción»: the quote becomes the sale and the trip's other open options are closed, in one transaction (the chat's own conversion; `panel_create.choose_option`). Owners only, like editing and closing."""
+        person = session.get("vendedor_id")
+        if not person:
+            return jsonify({"error": "Entra con tu usuario de persona: una venta siempre es de alguien."}), 403
+        try:
+            return jsonify({"operacion": choose_option(db(), tenant_id, person, bool(session.get("es_dueno")), operation_id, request.get_json(silent=True) or {})})
+        except CreateProblem as problem:
+            return jsonify({"error": str(problem), **problem.extra}), problem.status
 
     @app.post("/api/crm/ventas/<int:operation_id>/cerrar")
     @needs_session

@@ -59,24 +59,32 @@ def propose_conversion(conn, tenant_id: int, salesperson_id: int, data: Operatio
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 
+def convert_and_close_options(conn, tenant_id: int, salesperson_id: int, is_owner: bool, data: OperationData, *, operation_id: int, version_read: int, today: date, proposal_id: int | None = None) -> tuple:
+    """The write of a conversion, WITHOUT committing: the quote becomes the sale `data` describes and, with the options of a trip on, the trip's other open quotes this person may close become `lost` («Eligió otra
+    opción») in the same transaction. Shared by the chat's confirmation (`registration_executor`) and the panel's «Elegir esta opción» (`panel_create.choose_option`), so the two cannot disagree about what choosing an
+    option does. Returns (what `convert_quote` wrote, the folios closed, the folios that stayed open because they are somebody else's); raises `ConversionConflict` / `NotReadyError` as `convert_quote` does."""
+    done = convert_quote(conn, tenant_id, salesperson_id, is_owner, data, operation_id=operation_id, version_read=version_read, today=today, proposal_id=proposal_id, commit=False)
+    closed, kept = [], []
+    if alternatives.enabled():
+        with conn.cursor() as cur:
+            closed, kept = alternatives.close_other_options(cur, tenant_id, salesperson_id, is_owner, chosen_id=done.operation_id, chosen_folio=done.folio_number, proposal_id=proposal_id)
+    return done, closed, kept
+
+
 def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, is_owner: bool = False):
     """The `execute` for `confirm.confirm`: writes WITHOUT committing (`confirm` commits together with marking the proposal executed)."""
     def execute(conn, proposal: confirm.Proposal) -> dict:
         if proposal.action == ACTION_CONVERT:
             try:
                 data = OperationData.from_dict(proposal.data)
-                done = convert_quote(conn, tenant_id, salesperson_id, is_owner, data, operation_id=int(proposal.before["operation_id"]),
-                                     version_read=int(proposal.version_read), today=today, proposal_id=proposal.id, commit=False)
+                done, closed, kept = convert_and_close_options(conn, tenant_id, salesperson_id, is_owner, data, operation_id=int(proposal.before["operation_id"]),
+                                                               version_read=int(proposal.version_read), today=today, proposal_id=proposal.id)
             except ConversionConflict as error:
                 raise confirm.ConflictError(str(error), say=f"{error}. Dime otra vez cuál cotización y la preparo de nuevo.") from error
             except NotReadyError as error:
                 raise confirm.ConflictError(str(error), say="No pude convertirla: solo quien la registró o el dueño de la franquicia puede hacerlo.") from error
             if proposal.draft_id is not None:
                 drafts.close_draft(conn, tenant_id, salesperson_id, proposal.draft_id, "confirmed", operation_id=done.operation_id, commit=False)
-            closed, kept = [], []
-            if alternatives.enabled():   # the other options of the trip are closed in the SAME transaction (QUOTE_ALTERNATIVES)
-                with conn.cursor() as cur:
-                    closed, kept = alternatives.close_other_options(cur, tenant_id, salesperson_id, is_owner, chosen_id=done.operation_id, chosen_folio=done.folio_number, proposal_id=proposal.id)
             paid = _record_settlement(conn, tenant_id, salesperson_id, data, done.operation_id, proposal.id, today)
             return {"operation_id": done.operation_id, "folio_number": done.folio_number, "kind": "sale", "converted": True,
                     "client": done.client, "destination": done.destination, "paid": paid, "closed_options": closed, "kept_options": kept}
