@@ -499,6 +499,59 @@ SCENARIOS2 += [
 ]
 
 
+# ---- answers to a question the system left open, in words that match no option (document 50, step 9) ----
+
+def reminders_of(scene):
+    return scene.rows("SELECT n.text, n.expires_local, n.status, n.operation_id FROM notifications n WHERE n.tenant_id = %s AND n.type = 'requested_reminder' ORDER BY n.id")
+
+
+def check_reminder_for(op_key):
+    def check(scene, baseline):
+        rows = reminders_of(scene)
+        if len(rows) != 1:
+            return [f"expected one reminder, found {rows}"]
+        return [] if rows[0][3] == scene.ops[op_key] else [f"the reminder is linked to operation {rows[0][3]}, expected {scene.ops[op_key]} ({op_key})"]
+    return check
+
+
+def check_reminder_on_friday_at_ten(scene, baseline):
+    rows = reminders_of(scene)
+    if len(rows) != 1:
+        return [f"expected one reminder, found {rows}"]
+    return [] if rows[0][1].isoformat(timespec="minutes") == "2026-10-02T10:00" else [f"the reminder is for {rows[0][1]}, expected 2026-10-02 10:00"]
+
+
+def check_reminder_for_luis_and_norma_answered(scene, baseline):
+    last = " ".join(text for who, text in scene.transcript if who == "bot")
+    problems = check_reminder_for("luis")(scene, baseline)
+    return problems + ([] if "40,000" in last.replace(" ", "") or "40000" in last.replace(",", "") else ["the question about Norma's balance was not answered while the other question was open"])
+
+
+def check_payment_fixed_on_the_smaller_one(scene, baseline):
+    return check_payment_is(7000, 10000)(scene, baseline)
+
+
+FREE_WORDS = "when it asks which Duarte sale the reminder is about, you answer by its DESTINATION only (Los Cabos): it is Luis Duarte's, you never give a name or a number"
+
+SCENARIOS2 += [
+    P.Scenario("pregunta_abierta_se_contesta_por_el_destino", ["Recuérdame mañana cobrarle a Duarte"], {"also": FREE_WORDS}, check_reminder_for("luis")),
+    P.Scenario("pregunta_abierta_se_contesta_con_el_dia_y_la_hora", ["Recuérdame cobrarle a Javier"], {"also": "when it asks when you want the reminder, say: el próximo viernes a las 10 de la mañana"}, check_reminder_on_friday_at_ten),
+    P.Scenario("pregunta_abierta_y_cambio_de_tema", ["Recuérdame mañana cobrarle a Duarte", "Oye, antes: ¿cuánto me debe Norma?", "La de Los Cabos"], {"also": FREE_WORDS}, check_reminder_for_luis_and_norma_answered, setup=setup_norma),
+    P.Scenario("pregunta_abierta_que_abono_corregir", ["Corrige un abono de Norma, fueron 7 mil"], {"also": "when it asks which payment, it is the smaller one (the 5,000 of 25 September): you say it as «el más chico», never by amount or date"}, check_payment_fixed_on_the_smaller_one, setup=setup_two_payments),
+]
+
+
+def check_cancelled_and_no_reminder(scene, baseline):
+    problems = check_status("cancelled")(scene, baseline)
+    rows = reminders_of(scene)
+    return problems + ([f"a reminder was created from a message that was a new request: {rows}"] if rows else [])
+
+
+SCENARIOS2 += [
+    P.Scenario("pregunta_abierta_y_una_peticion_nueva_no_es_la_respuesta", ["Recuérdame cobrarle a Javier", "Mejor cancela la venta de Norma, el cliente desistió"], {}, check_cancelled_and_no_reminder, setup=setup_norma),
+]
+
+
 def play2(arm, scenario, scene, meter, key):
     """Like stage 1's `play`, but it stops as soon as the goal is reached (the check passes) and leaves the transcript for the checks that read the answer."""
     scene.transcript = []

@@ -122,13 +122,15 @@ def test_a_message_with_a_file_reaches_the_agent_and_what_it_hands_off_goes_to_t
     assert "<files>" in json.dumps(world.agent.seen[0], ensure_ascii=False)
 
 
-def test_a_question_of_the_fixed_steps_that_is_open_is_theirs(world):
+def test_a_question_the_system_left_open_is_shown_to_the_agent_with_its_options_numbered(world):
+    """Since step 9 (2026-10-20) a typed reply to an open question that no option matches by itself reaches the AGENT, which sees the question; before, the router decided if it was an answer."""
     from staff_bot_v2.nodes import ask_for_data as afd
     from staff_bot_v2.nodes.ask_for_data import Option, QuestionKind
-    afd.open_question(world.conn, world.tenant, world.person, QuestionKind.WHICH_OPERATION, {"flow": "documents", "purpose": "which", "text": "x"}, [Option("1", "A"), Option("2", "B")])
-    world.model.will(ClassifyRequestOutput(answers_pending=AP.NO, requests=[], special="unclear", operation_reference=None))
-    world.say("la de Cancún")
-    assert world.agent.calls == 0
+    afd.open_question(world.conn, world.tenant, world.person, QuestionKind.WHICH_OPERATION, {"flow": "documents", "purpose": "which", "text": "x"}, [Option("1", "Ana Duarte", "Oaxaca"), Option("2", "Luis Duarte", "Los Cabos")])
+    world.agent.will("¿De cuál de las dos hablas?")
+    world.say("la que viaja en diciembre")
+    seen = world.agent.seen[0][-1]["content"]
+    assert world.agent.calls == 1 and world.model.calls == 0 and "<open_question>" in seen and '"number": 2' in seen and '"label": "Luis Duarte"' in seen
 
 
 def test_hand_off_goes_to_the_router_and_the_person_sees_only_its_answer(world):
