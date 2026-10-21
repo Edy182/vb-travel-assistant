@@ -108,20 +108,26 @@ def folio_of(conn, tenant_id: int, operation_id: int) -> int | None:
     return row[0] if row else None
 
 
-def other_options(conn, tenant_id: int, operation_id: int, salesperson_id: int, is_owner: bool) -> tuple[list[int], list[int]]:
-    """The folios of the OTHER open quotes of this operation's group: (the ones this person may close, the ones that belong to somebody else and stay open). For the conversion summary."""
+def open_options(conn, tenant_id: int, operation_id: int) -> list[tuple[int, int | None, int | None]]:
+    """(id, folio, owner) of the OTHER open quotes of this operation's trip, oldest first."""
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT o.folio_number, o.vendedor_id FROM operations o
+            SELECT o.id, o.folio_number, o.vendedor_id FROM operations o
             WHERE o.tenant_id = %(t)s AND o.type = 'quote' AND o.status = 'active' AND o.id <> %(id)s
               AND COALESCE(o.alternative_of, o.id) = (SELECT COALESCE(x.alternative_of, x.id) FROM operations x WHERE x.id = %(id)s AND x.tenant_id = %(t)s)
             ORDER BY o.id
             """, {"t": tenant_id, "id": operation_id})
         rows = cur.fetchall()
     conn.commit()
-    closable = [folio for folio, owner in rows if is_owner or owner == salesperson_id]
-    staying = [folio for folio, owner in rows if not (is_owner or owner == salesperson_id)]
+    return rows
+
+
+def other_options(conn, tenant_id: int, operation_id: int, salesperson_id: int, is_owner: bool) -> tuple[list[int], list[int]]:
+    """The folios of the OTHER open quotes of this operation's group: (the ones this person may close, the ones that belong to somebody else and stay open). For the conversion summary."""
+    rows = open_options(conn, tenant_id, operation_id)
+    closable = [folio for _id, folio, owner in rows if is_owner or owner == salesperson_id]
+    staying = [folio for _id, folio, owner in rows if not (is_owner or owner == salesperson_id)]
     return closable, staying
 
 

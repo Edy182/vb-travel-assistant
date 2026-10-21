@@ -118,7 +118,7 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
         return with_focus(_result(ResultType.GENERAL_ANSWER, text="Va, la dejo abierta. Ya no te aviso más de esta cotización."), operation_id)
     if action == "accepted":
         return with_focus(register_flow.start_conversion(conn, adapter, user, operation_id, "", today=today), operation_id)
-    return change_flow.start_cancel(conn, user, operation_id)   # fell_through and close_quote: the reason is asked and the quote is closed as lost on the confirmation
+    return change_flow.start_cancel(conn, user, operation_id, trip=True)   # fell_through and close_quote: the reason is asked and the trip's open options are closed as lost on the confirmation
 
 
 def make_notices(get_conn, adapter, storage=None):
