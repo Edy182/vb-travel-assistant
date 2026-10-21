@@ -21,6 +21,7 @@ import { useSesion } from "@/hooks/useSesion";
 import { EditarViaje } from "@/components/tabla/editar-viaje";
 import { AgregarOpcion } from "@/components/tabla/agregar-opcion";
 import { ElegirOpcion } from "@/components/tabla/elegir-opcion";
+import { CompararOpciones } from "@/components/tabla/comparar-opciones";
 import { enlaceWhatsApp } from "@/components/inicio";
 import { CerrarViaje } from "@/components/tabla/cerrar-viaje";
 import {
@@ -180,6 +181,7 @@ export function CajonViaje({
   const [reactivando, setReactivando] = useState(false);
   const [agregando, setAgregando] = useState(false);
   const [eligiendo, setEligiendo] = useState(false);
+  const [comparando, setComparando] = useState(false);
   const idDelViaje = viaje?.id;
 
   // Al cerrar el cajón, o al abrir otra venta, se vuelve a la vista de lectura.
@@ -189,6 +191,9 @@ export function CajonViaje({
     setAgregando(false);
     setEligiendo(false);
   }, [abierto, idDelViaje]);
+  useEffect(() => {
+    if (!abierto) setComparando(false);   // al cambiar de opción desde la comparación se vuelve a la lectura: «onVer» lo apaga a mano
+  }, [abierto]);
 
   if (!viaje) return null;
   const puedeCambiar = esDueno && !verComo;
@@ -249,7 +254,7 @@ export function CajonViaje({
             {opciones.length > 1 ? ` · Opción ${numeroDeOpcion(viaje)}` : ""}
             {esPrincipal(viaje) ? <Badge variant="neutral" className="ml-2">Principal</Badge> : null}
           </DrawerDescription>
-          {!editando && !cerrando && !agregando && !eligiendo && (opciones.length > 1 || puedeAgregar) ? (
+          {!editando && !cerrando && !agregando && !eligiendo && !comparando && (opciones.length > 1 || puedeAgregar) ? (
             <div className="-mb-2 mt-3 flex flex-wrap items-center gap-1">
               {opciones.length > 1 ? (
                 <div role="tablist" aria-label="Opciones de este viaje" className="flex flex-wrap items-center gap-1">
@@ -270,16 +275,32 @@ export function CajonViaje({
                   ))}
                 </div>
               ) : null}
-              {puedeAgregar ? (
-                <button type="button" onClick={() => setAgregando(true)} className="ml-auto inline-flex min-h-11 items-center px-2 text-sm font-semibold text-cyan-700 hover:text-cyan-900">
-                  + Agregar opción
-                </button>
-              ) : null}
+              <span className="ml-auto flex items-center gap-1">
+                {opciones.length > 1 ? (
+                  <button type="button" onClick={() => setComparando(true)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                    Comparar
+                  </button>
+                ) : null}
+                {puedeAgregar ? (
+                  <button type="button" onClick={() => setAgregando(true)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                    + Agregar opción
+                  </button>
+                ) : null}
+              </span>
             </div>
           ) : null}
         </DrawerHeader>
 
-        {agregando ? (
+        {comparando ? (
+          <CompararOpciones
+            viaje={viaje}
+            onVolver={() => setComparando(false)}
+            onVer={(o) => {
+              setComparando(false);
+              if (o.id !== viaje.id) onElegirOtra?.(o);
+            }}
+          />
+        ) : agregando ? (
           <AgregarOpcion
             viaje={viaje}
             onCancelar={() => setAgregando(false)}
