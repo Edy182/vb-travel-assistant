@@ -44,6 +44,7 @@ import {
   TableRow,
 } from "@/components/tremor/Table";
 import { CajonViaje } from "@/components/tabla/cajon-viaje";
+import { IconoOpcion, numeroDeOpcion } from "@/components/opciones-viaje";
 import { exportarViajes } from "@/lib/exportar-viajes";
 import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
 import { cx } from "@/lib/tremor";
@@ -301,9 +302,9 @@ export default function ViajesPage() {
                             className="min-w-0 flex-1 p-3.5 text-left transition active:scale-[.99]"
                           >
                             <span className="flex items-center gap-2.5">
-                              <Avatar nombre={v.cliente_nombre} />
+                              {hija ? <IconoOpcion estatus={v.estatus} className="size-6 shrink-0" /> : <Avatar nombre={v.cliente_nombre} />}
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate text-sm font-medium text-slate-950">{v.cliente_nombre}</span>
+                                <span className="block truncate text-sm font-medium text-slate-950">{hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}</span>
                                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                                   <PaisDestino destino={v.destino} />
                                   <span className="truncate">
@@ -415,9 +416,9 @@ export default function ViajesPage() {
                             <TableCell className="font-medium text-gray-900 dark:text-gray-50">
                               <div className="flex items-center gap-2.5">
                                 {hija ? <span className="text-gray-400">↳</span> : null}
-                                <Avatar nombre={v.cliente_nombre} />
+                                {hija ? <IconoOpcion estatus={v.estatus} /> : <Avatar nombre={v.cliente_nombre} />}
                                 <div>
-                                  {v.cliente_nombre}
+                                  {hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}
                                   {v.falta_proveedor ? (
                                     <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
                                   ) : null}
@@ -529,7 +530,7 @@ export default function ViajesPage() {
           </section>
         </div>
 
-        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} onGuardado={recargar} onElegirOtra={setElegido} />
+        <CajonViaje viaje={elegido} abierto={abierto} onCambio={setAbierto} onGuardado={recargar} onElegirOtra={(otra) => setElegido(viajes.find((x) => x.id === otra.id) ?? otra)} />
       </Fondo>
     </PageTransition>
   );
