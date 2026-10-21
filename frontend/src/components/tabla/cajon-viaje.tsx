@@ -36,6 +36,7 @@ import { Divider } from "@/components/tremor/Divider";
 import { cuando, dinero, equivalente, equivalentePrecio, fecha, mes } from "@/components/panel";
 import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
+import { IconoOpcion, esPrincipal, numeroDeOpcion, opcionesDe } from "@/components/opciones-viaje";
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
@@ -52,45 +53,6 @@ const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
  */
 function costoDe(v: Viaje): string | null {
   return v.costo !== null && v.costo !== undefined ? dinero(v.costo, v.moneda) : null;
-}
-
-/** Las otras cotizaciones del mismo viaje, para saltar de una a otra. Con varias abiertas, solo la más reciente cuenta en los reportes. */
-function OpcionesDelViaje({ viaje, onAbrir }: { viaje: Viaje; onAbrir?: (v: Viaje) => void }) {
-  const hermanas = viaje.hermanas ?? [];
-  if (!hermanas.length) return null;
-  const abiertas = [viaje, ...hermanas].filter((v) => v.estatus === "cotizada");
-  const cuenta = abiertas.length > 1 ? Math.max(...abiertas.map((v) => v.id)) : null;
-  return (
-    <>
-      <Divider />
-      <p className="text-sm text-gray-500 dark:text-gray-500">Otras opciones de este viaje</p>
-      {cuenta === viaje.id ? (
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">Esta es la que cuenta en los reportes.</p>
-      ) : null}
-      <ul className="mt-2 divide-y divide-gray-200 dark:divide-gray-800">
-        {hermanas.map((h) => (
-          <li key={h.id}>
-            <button
-              type="button"
-              onClick={() => onAbrir?.(h)}
-              className="flex w-full items-center justify-between gap-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-gray-900"
-            >
-              <span className="min-w-0">
-                <span className="block truncate text-gray-900 dark:text-gray-50">
-                  {h.folio ? `Referencia ${h.folio} · ` : ""}
-                  {h.proveedor || "Sin proveedor"}
-                </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-500">
-                  {[dinero(h.precio_venta, h.moneda), h.motivo_cancelacion, h.id === cuenta ? "cuenta en los reportes" : ""].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-              <Badge variant={VARIANTE[h.estatus] || "neutral"}>{h.estatus}</Badge>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </>
-  );
 }
 
 function Dato({ etiqueta, valor }: { etiqueta: string; valor?: string | null }) {
@@ -223,6 +185,7 @@ export function CajonViaje({
 
   if (!viaje) return null;
   const puedeCambiar = esDueno && !verComo;
+  const opciones = opcionesDe(viaje);
   const abierta = viaje.estatus === "vendida" || viaje.estatus === "cotizada";
   const cerrada = viaje.estatus === "perdida" || viaje.estatus === "cancelada";
 
@@ -272,8 +235,28 @@ export function CajonViaje({
           </DrawerTitle>
           <DrawerDescription className="mt-1 text-sm">
             {viaje.destino}
-            {viaje.folio ? ` · Referencia ${viaje.folio}` : ""}
+            {opciones.length > 1 ? ` · Opción ${numeroDeOpcion(viaje)}` : ""}
+            {esPrincipal(viaje) ? <Badge variant="neutral" className="ml-2">Principal</Badge> : null}
           </DrawerDescription>
+          {!editando && !cerrando && opciones.length > 1 ? (
+            <div role="tablist" aria-label="Opciones de este viaje" className="-mb-2 mt-3 flex flex-wrap items-center gap-1">
+              {opciones.map(({ viaje: o, numero }) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={o.id === viaje.id}
+                  onClick={() => (o.id !== viaje.id ? onElegirOtra?.(o) : undefined)}
+                  className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm ${
+                    o.id === viaje.id ? "border-cyan-600 font-semibold text-cyan-700" : "border-transparent text-gray-600 hover:text-gray-900"
+                  }`}
+                >
+                  <IconoOpcion estatus={o.estatus} />
+                  Opción {numero}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </DrawerHeader>
 
         {cerrando ? (
@@ -367,8 +350,6 @@ export function CajonViaje({
               </dl>
             </>
           ) : null}
-
-          <OpcionesDelViaje viaje={viaje} onAbrir={onElegirOtra} />
 
           <Documentos ventaId={viaje.id} />
 

@@ -22,6 +22,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
+import { unoPorViaje } from "@/components/opciones-viaje";
 import { AvisoError, EncabezadoInicio, EsqueletoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaReactivar, TarjetaSeguimiento, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine } from "@remixicon/react";
 import { FilaDeCifras } from "@/components/fila-de-cifras";
@@ -50,6 +51,7 @@ interface Viaje {
   tipo_cambio?: number | null;
   tipo_cambio_comision?: number | null;
   opcion_oculta?: boolean;   // otra opción del mismo viaje que no cuenta aparte
+  grupo_viaje?: number;      // el viaje al que pertenece: las opciones de un mismo viaje lo comparten
 }
 
 interface PorLiquidar {
@@ -288,16 +290,18 @@ export default function ResumenPage() {
 
   // La tabla de operación: una pestaña por cada cosa que el dueño mira. «Por cobrar» y «Por salir» son las dos que el diseño llamaba «pendiente de pago» y «por vencer».
   const PUNTO: Record<string, string> = { vendida: "bg-emerald-500", cotizada: "bg-amber-500", perdida: "bg-red-500", cancelada: "bg-red-500" };
+  const { filas: unoPorCadaViaje, opciones: opcionesDelViaje } = unoPorViaje(viajes);   // un viaje con varias opciones es UNA fila (2026-10-21: el segundo Diego parecía un duplicado)
   const filaDe = (v: Viaje): FilaOperativa => ({
     id: v.id,
     cliente: v.cliente_nombre,
+    opciones: v.grupo_viaje == null ? undefined : opcionesDelViaje.get(v.grupo_viaje),
     destino: v.destino,
     fecha: fecha(v.fecha_ida) || "—",
     pastilla: { texto: v.estatus, punto: PUNTO[v.estatus] ?? "bg-slate-400" },
     total: dinero(v.precio_venta, v.moneda),
   });
   const pestanas: PestanaOperativa[] = [
-    { id: "todos", etiqueta: "Todos", filas: viajes.slice(0, 40).map(filaDe), vacio: { titulo: "Todavía no hay viajes", texto: "Registra uno desde WhatsApp y aparece aquí." } },
+    { id: "todos", etiqueta: "Todos", filas: unoPorCadaViaje.slice(0, 40).map(filaDe), vacio: { titulo: "Todavía no hay viajes", texto: "Registra uno desde WhatsApp y aparece aquí." } },
     { id: "cotizados", etiqueta: "Cotizados", filas: viajes.filter((v) => v.estatus === "cotizada" && !v.opcion_oculta).slice(0, 40).map(filaDe), vacio: { titulo: "Sin cotizaciones abiertas. ¡Buen trabajo!", texto: "Las nuevas aparecen aquí cuando las registras por WhatsApp." } },
     {
       id: "cobrar",

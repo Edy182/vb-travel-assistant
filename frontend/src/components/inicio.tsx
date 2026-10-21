@@ -460,6 +460,7 @@ export function TarjetaSeguimiento({ cotizaciones, total, alGuardar }: { cotizac
 export interface FilaOperativa {
   id: number | string;
   cliente: string;
+  opciones?: number;   // cuántas opciones tiene el viaje de esta fila (solo si son más de una)
   destino: string;
   fecha: string;
   pastilla: { texto: string; punto: string };
@@ -536,7 +537,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                       <AvatarFallback className="bg-slate-100 text-xs">{iniciales(f.cliente)}</AvatarFallback>
                     </Avatar>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-slate-950">{f.cliente}</span>
+                      <span className="block truncate text-sm font-medium text-slate-950">{f.cliente}{f.opciones ? <span className="ml-1.5 text-xs font-normal text-slate-500">· {f.opciones} opciones</span> : null}</span>
                       <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                         <PuntoVivo tono={f.pastilla.punto} />
                         <span className="truncate">
@@ -575,7 +576,7 @@ export function TablaOperativa({ titulo, pestanas }: { titulo: string; pestanas:
                         <AvatarFallback className="bg-slate-100 text-[10px]">{iniciales(f.cliente)}</AvatarFallback>
                       </Avatar>
                       <div>
-                        <p className="text-xs font-medium text-slate-950">{f.cliente}</p>
+                        <p className="text-xs font-medium text-slate-950">{f.cliente}{f.opciones ? <span className="ml-1.5 font-normal text-slate-500">· {f.opciones} opciones</span> : null}</p>
                       </div>
                     </div>
                   </td>

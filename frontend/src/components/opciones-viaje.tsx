@@ -1,0 +1,84 @@
+/**
+ * Las opciones de un viaje: varias cotizaciones del mismo viaje de un cliente.
+ *
+ * Así se llaman y se ven (Edgar, 2026-10-21, después de mirar cómo lo hacen los CRM de agencias de viajes): el viaje es
+ * el contenedor, cada cotización es «Opción 1», «Opción 2»… en el orden en que se registraron, con un ícono de estado
+ * (abierta, elegida, cerrada) y sin números internos a la vista. TripLoft las llama pestañas de propuestas con un
+ * círculo vacío, una palomita verde y un círculo tachado; Travefy, propuestas lado a lado.
+ *
+ * Todo sale de los datos que el panel ya tiene (`grupo_viaje`, `hermanas`, `estatus`): nada de esto es una regla nueva
+ * del servidor.
+ */
+
+import type { Viaje } from "@/components/tabla/columnas-viajes";
+
+/** Las opciones del viaje de esta cotización (ella incluida), de la más vieja a la más nueva, con su número. */
+export function opcionesDe(viaje: Viaje): { viaje: Viaje; numero: number }[] {
+  return [viaje, ...(viaje.hermanas ?? [])]
+    .sort((a, b) => a.id - b.id)
+    .map((v, i) => ({ viaje: v, numero: i + 1 }));
+}
+
+export function numeroDeOpcion(viaje: Viaje): number {
+  return opcionesDe(viaje).find((o) => o.viaje.id === viaje.id)?.numero ?? 1;
+}
+
+/** La que define el monto del viaje cuando hay varias abiertas: la más reciente (la regla de los reportes). */
+export function esPrincipal(viaje: Viaje): boolean {
+  const abiertas = opcionesDe(viaje)
+    .map((o) => o.viaje)
+    .filter((v) => v.estatus === "cotizada");
+  return abiertas.length > 1 && Math.max(...abiertas.map((v) => v.id)) === viaje.id;
+}
+
+type DeUnViaje = { id: number; estatus: string; grupo_viaje?: number | null };
+
+/** Quién representa al viaje en una lista de una fila por viaje: la venta si ya hay, si no la cotización abierta más reciente, si no la más reciente. */
+export function representanteDe<T extends DeUnViaje>(grupo: T[]): T {
+  return (
+    grupo.find((v) => v.estatus === "vendida") ??
+    [...grupo].filter((v) => v.estatus === "cotizada").sort((a, b) => b.id - a.id)[0] ??
+    [...grupo].sort((a, b) => b.id - a.id)[0]
+  );
+}
+
+/** La lista con una sola fila por viaje (el orden de entrada se conserva) y cuántas opciones tiene cada viaje que tiene más de una. */
+export function unoPorViaje<T extends DeUnViaje>(viajes: T[]): { filas: T[]; opciones: Map<number, number> } {
+  const grupos = new Map<number, T[]>();
+  for (const v of viajes) {
+    if (v.grupo_viaje == null) continue;
+    grupos.set(v.grupo_viaje, [...(grupos.get(v.grupo_viaje) ?? []), v]);
+  }
+  const representantes = new Set<number>();
+  const opciones = new Map<number, number>();
+  for (const [clave, grupo] of grupos) {
+    representantes.add(representanteDe(grupo).id);
+    if (grupo.length > 1) opciones.set(clave, grupo.length);
+  }
+  return { filas: viajes.filter((v) => v.grupo_viaje == null || representantes.has(v.id)), opciones };
+}
+
+/** El ícono de estado de una opción: círculo vacío (abierta), palomita verde (elegida: ya es venta) o círculo tachado (cerrada). */
+export function IconoOpcion({ estatus, className = "size-4" }: { estatus: string; className?: string }) {
+  if (estatus === "vendida") {
+    return (
+      <svg viewBox="0 0 18 18" role="img" aria-label="Elegida" className={className}>
+        <circle cx="9" cy="9" r="8" fill="#10b981" />
+        <path d="M5.2 9.3l2.5 2.5 5-5.2" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (estatus === "perdida" || estatus === "cancelada") {
+    return (
+      <svg viewBox="0 0 18 18" role="img" aria-label="Cerrada" className={className}>
+        <circle cx="9" cy="9" r="7" fill="#fff" stroke="#dc2626" strokeWidth="1.6" />
+        <path d="M4.5 13.5l9-9" stroke="#dc2626" strokeWidth="1.6" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 18 18" role="img" aria-label="Abierta" className={className}>
+      <circle cx="9" cy="9" r="7" fill="#fff" stroke="#64748b" strokeWidth="1.6" />
+    </svg>
+  );
+}
