@@ -329,6 +329,17 @@ def result_messages(result: Result) -> list[OutputMessage]:
             return _text(f"Hecho: en {what} de {where}, {only['label']} pasó de {only['before']} a {only['after']}.")
         listed = "\n".join(f"• {c['label'][0].upper() + c['label'][1:]}: de {c['before']} a {c['after']}" for c in changes)
         return _text(f"Hecho: en {what} de {where}:\n{listed}")
+    if kind == ResultType.CANCELLED and data.get("items"):   # several operations closed with one confirmation (document 50, step 11)
+        items = data["items"]
+        kinds = {item["kind"] for item in items}
+        opening = (f"Marqué como perdidas las {len(items)} cotizaciones:" if kinds == {"quote"} else f"Cancelé las {len(items)} ventas:" if kinds == {"sale"} else f"Cerré {len(items)} operaciones:")
+        lines = []
+        for item in items:
+            count = item.get("payments_count") or 0
+            paid = (f" Tenía {count} abono{'s' if count != 1 else ''} por {format_money(Decimal(item['payments_total']), item['currency'])}: quedan registrados, no calculo reembolsos." if count else "")
+            lines.append(f"• {describe_operation(item.get('client') or '', item.get('destination') or '')}" + (f" (referencia {item['folio']})" if item.get("folio") else "") + paid)
+        mistake = " Como es un error de captura, no cuentan en los reportes." if data.get("reason") == "Error de captura" else ""
+        return _text(opening + "\n" + "\n".join(lines) + f"\nMotivo: {data['reason']}.{mistake}")
     if kind == ResultType.CANCELLED:
         where = describe_operation(data.get("client") or "", data.get("destination") or "")
         opening = f"Cancelé la venta de {where}." if data.get("kind") == "sale" else f"Marqué como perdida la cotización de {where}."

@@ -188,6 +188,29 @@ def cancel_summary(*, kind: str, client: str, destination: str, folio: int | Non
     return text
 
 
+def cancel_many_summary(*, rows: list[tuple[str, str, str, int | None, str | None]], reason: str, detail: str | None = None) -> str:
+    """The summary of closing SEVERAL operations with one confirmation (document 50, step 11): one line per operation WITH its reference (two quotes to the same place are told apart only by it),
+    the reason once. `rows` are (kind, client, destination, folio, payments note)."""
+    kinds = {kind for kind, *_ in rows}
+    if kinds == {"quote"}:
+        what = f"cerrar las {len(rows)} cotizaciones (se marcan como perdidas)"
+    elif kinds == {"sale"}:
+        what = f"cancelar las {len(rows)} ventas"
+    else:
+        what = f"cerrar {len(rows)} operaciones (las ventas se cancelan, las cotizaciones se marcan como perdidas)"
+    lines = [f"Esto entendí: {what}:"]
+    for kind, client, destination, folio, payments in rows:
+        lines.append(f"• {'Venta' if kind == 'sale' else 'Cotización'}: {_where(client, destination, folio)}" + (f". {payments}" if payments else ""))
+    lines.append(f"• Motivo: {reason}")
+    if detail:
+        lines.append(f"• Detalle: {_cut(detail, CAPS['notes'])}")
+    lines.append("¿Las cierro así?")
+    text = "\n".join(lines)
+    if len(text) > MAX_SUMMARY_CHARS:
+        raise ValueError(f"the summary has {len(text)} characters; the limit is {MAX_SUMMARY_CHARS}")
+    return text
+
+
 WEEKDAYS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 
 

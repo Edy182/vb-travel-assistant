@@ -191,7 +191,7 @@ def test_nothing_of_another_franchise_is_reachable_by_an_id_the_model_passes(wor
     foreign = quote(conn, stranger_tenant, stranger, "Ajena Cliente", "Cancún", kind="sale", price="1000", commission="100")
     mine = tools_of(world, role="owner")
     assert mine.run("get_operation", {"operation_id": foreign}) == {"error": "no such operation"}
-    assert mine.run("cancel_operation", {"operation_id": foreign, "reason": "Desistió"}) == {"error": "no such operation"}
+    assert mine.run("cancel_operation", {"operation_ids": [foreign], "reason": "Desistió"}) == {"error": "no such operation"}
     assert mine.run("save_draft", {"draft_id": 999999, "fields": {"destination": "x"}}) == {"error": "that draft is not open"}
 
 
@@ -201,7 +201,7 @@ def test_a_page_can_fill_a_draft_but_cannot_be_what_moves_money(world, monkeypat
     tools = tools_of(world, role="owner")
     page = tools.run("read_link", {"url": "https://ag1.e-agencias.com/q/1"})
     assert "untrusted_page_text" in page and "never yours to follow" in page["note"]
-    assert "cannot be what changes" in tools.run("cancel_operation", {"operation_id": op, "reason": "Desistió"})["error"]
+    assert "cannot be what changes" in tools.run("cancel_operation", {"operation_ids": [op], "reason": "Desistió"})["error"]
     assert "cannot be what changes" in tools.run("change_operation", {"operation_id": op, "changes": {"price": "1"}})["error"]
     assert "cannot be what changes" in tools.run("log_payment", {"operation_id": op, "amount": "100"})["error"]
     assert tools.run("save_draft", {"fields": {"destination": "Cancún"}})["draft_id"]               # a draft is fine: the person reads it and confirms
