@@ -209,11 +209,13 @@ _PROPOSAL_ROUTE = {ProposalReply.YES: "confirm_proposal", ProposalReply.FIX: "co
 
 
 def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuestionInfo | None,
-                     queue: list[dict], has_files: bool, open_proposal: int | None = None, drafts: list[dict] | None = None, contact_cards: bool = False) -> Shortcut | None:
-    """A shortcut, or None: then the model decides. `contact_cards`: every file of the message is a contact card (`shared_contact.only_contact_cards`) and the message has no words of its own."""
+                     queue: list[dict], has_files: bool, open_proposal: int | None = None, drafts: list[dict] | None = None, contact_cards: bool = False, agent_takes_over: bool = False) -> Shortcut | None:
+    """A shortcut, or None: then the model decides. `contact_cards`: every file of the message is a contact card (`shared_contact.only_contact_cards`) and the message has no words of its own. `agent_takes_over` (document 50, step 10): the front-door agent
+    decides a greeting and a contact card itself (it sees the conversation), so those two are not shortcuts; the buttons, a typed yes and an exact option still are. If the agent hands them off or fails, `understand.fallback_for`
+    gives them back their deterministic answer."""
     if button_id:
         return _button(button_id, pending, queue)
-    if contact_cards and not text.strip():
+    if contact_cards and not text.strip() and not agent_takes_over:
         return Shortcut("shared_contact")
     if not has_files and (looks_like_an_exported_chat_name(text) or asks_for_the_upload_link(text)):
         return Shortcut("upload_link")
@@ -237,7 +239,7 @@ def resolve_shortcut(*, text: str, button_id: str | None, pending: PendingQuesti
         resume = resume_shortcut(text, drafts or [])
         if resume:
             return resume
-    if not has_files and is_greeting(text):
+    if not has_files and is_greeting(text) and not agent_takes_over:
         # With a question open the greeting is not an answer to it (a hello never is): it says hello and shows the question again, with no model (document 13, declared addition PED-12). Before this
         # it went to the router, which said "no estoy seguro de lo que necesitas" to a hello (found in a real chat, 2026-10-03).
         return Shortcut("greeting" if pending is None else "greeting_pending")

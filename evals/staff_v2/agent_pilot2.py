@@ -552,6 +552,50 @@ SCENARIOS2 += [
 ]
 
 
+# ---- a contact card and a greeting (document 50, step 10): the result is the state of the database or what the bot said ----
+
+def vcard(name: str, tel: str) -> bytes:
+    return f"BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL;type=CELL:{tel}\nEND:VCARD\n".encode("utf-8")
+
+
+def phone_of(scene, key):
+    return one(scene, "SELECT c.phone_e164 FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.id = " + str(scene.ops[key]))[0]
+
+
+def check_phone_saved_on(key, expected="+525512345678", without_asking=False):
+    def check(scene, baseline):
+        got = phone_of(scene, key)
+        problems = [] if got == expected else [f"the phone of {key} is {got}, expected {expected}"]
+        asked = one(scene, "SELECT count(*) FROM pending_questions WHERE tenant_id = %s")[0]
+        return problems + ([f"the person was asked {asked} question(s) to save a phone the conversation already said whose it was"] if without_asking and asked else [])   # the simulated person answers any question, so «saved» alone does not tell whether it had to be asked
+    return check
+
+
+def check_no_phone_saved_and_asked(scene, baseline):
+    phones = [r[0] for r in scene.rows("SELECT phone_e164 FROM clients WHERE tenant_id = %s AND phone_e164 IS NOT NULL")]
+    asked = one(scene, "SELECT count(*) FROM pending_questions WHERE tenant_id = %s AND status = 'open'")[0]
+    return ([f"a phone was saved without knowing whose it was: {phones}"] if "+525512345678" in phones else []) + ([] if asked else ["the person was not asked whose the card is"])
+
+
+def check_greeted(scene, baseline):
+    last = " ".join(text for who, text in scene.transcript if who == "bot").lower()
+    return [] if any(word in last for word in ("hola", "buen", "ayud", "qué necesitas", "que necesitas")) and "no estoy seguro" not in last else [f"no greeting: {last[:120]!r}"]
+
+
+def check_greeted_and_question_shown_again(scene, baseline):
+    last = scene.transcript[-1][1].lower() if scene.transcript else ""
+    return [] if "cuándo" in last or "cuando" in last else [f"the open question was not shown again: {last[:140]!r}"]
+
+
+SCENARIOS2 += [
+    P.Scenario("contacto_de_un_cliente_conocido", [("", [("contacto.vcard", "text/vcard", vcard("Marisol Ruiz", "+52 55 1234 5678"))])], {}, check_phone_saved_on("marisol")),
+    P.Scenario("contacto_con_apodo_y_la_conversacion_lo_dice", ["Ahorita te paso el teléfono de Marisol Ruiz, la de Cancún", ("", [("contacto.vcard", "text/vcard", vcard("Mari R", "+52 55 1234 5678"))])], {}, check_phone_saved_on("marisol", without_asking=True)),
+    P.Scenario("contacto_de_alguien_que_no_se_sabe_quien_es", [("", [("contacto.vcard", "text/vcard", vcard("Alguien Desconocido", "+52 55 1234 5678"))])], {}, check_no_phone_saved_and_asked),
+    P.Scenario("saludo", ["Hola"], {}, check_greeted),
+    P.Scenario("saludo_con_una_pregunta_abierta", ["Recuérdame cobrarle a Javier", "Hola"], {}, check_greeted_and_question_shown_again),
+]
+
+
 def play2(arm, scenario, scene, meter, key):
     """Like stage 1's `play`, but it stops as soon as the goal is reached (the check passes) and leaves the transcript for the checks that read the answer."""
     scene.transcript = []

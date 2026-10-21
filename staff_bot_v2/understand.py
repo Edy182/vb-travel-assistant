@@ -39,7 +39,7 @@ from staff_bot_v2.nodes.classify_request import Classification, RouterContext, c
 from staff_bot_v2.nodes.gate import decide
 from staff_bot_v2.nodes.read_context import PendingQuestionInfo, UnderstandContext, read_context
 from staff_bot_v2.nodes.shared_contact import only_contact_cards
-from staff_bot_v2.nodes.shortcuts import resolve_shortcut
+from staff_bot_v2.nodes.shortcuts import is_greeting, resolve_shortcut
 
 
 def _result(kind: ResultType, **data) -> dict:
@@ -83,6 +83,21 @@ def _classification_from_dict(d: dict) -> Classification:
                           d["operation_reference"], d["special"], tuple(d["notes"]))
 
 
+def fallback_for(state: State) -> dict:
+    """What the shortcuts did before the agent took the greeting and the contact card (document 50, step 10): the answer for a message the agent did NOT take (it handed it off, it failed, the budget or the provider's cap).
+    Deterministic and with no model, so a hello is never answered «no estoy seguro de lo que necesitas» (PED-12) and a shared contact still reaches its own flow. `{}` when it is neither."""
+    inp, ctx = state["input"], state.get("context") or {}
+    text = inp.get("text", "")
+    if only_contact_cards(inp.get("files")) and not text.strip():
+        return {"route": "shared_contact", "classification": {"shortcut": "shared_contact"}}
+    if not inp.get("files") and is_greeting(text):
+        pending = ctx.get("pending")
+        if pending is None:
+            return {"route": "respond", "result": _result(ResultType.GREETING), "classification": {"shortcut": "greeting"}}
+        return {"route": "respond", "result": _result(ResultType.GREETING, pending_text=pending["text"]), "classification": {"shortcut": "greeting_pending"}}
+    return {}
+
+
 def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", storage=None, reader_adapter=None):
     """The uncompiled `StateGraph`. `get_conn` gives a database connection when a node needs
     one; `adapter` is the model provider (Sonnet 5.5, document 13)."""
@@ -109,7 +124,7 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
         shortcut = resolve_shortcut(
             text=inp.get("text", ""), button_id=(inp.get("button") or {}).get("id"),
             pending=_pending_from_dict(ctx["pending"]), queue=queue, has_files=bool(inp.get("files")),
-            open_proposal=ctx.get("open_proposal_id"), drafts=ctx.get("drafts") or [], contact_cards=only_contact_cards(inp.get("files")))
+            open_proposal=ctx.get("open_proposal_id"), drafts=ctx.get("drafts") or [], contact_cards=only_contact_cards(inp.get("files")), agent_takes_over=agent_adapter is not None)
         if shortcut is None:
             return {}
         route, update = shortcut.route, {"classification": {"shortcut": shortcut.route}}
@@ -189,7 +204,7 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
     graph.add_edge("read_context", "shortcuts")
     if agent_adapter is not None:
         from staff_bot_v2.agent import make_agent_node
-        graph.add_node("agent", make_agent_node(get_conn, agent_adapter, base_url, storage, reader_adapter))   # document 50: the front-door agent decides first; what it does not take goes on to the router
+        graph.add_node("agent", make_agent_node(get_conn, agent_adapter, base_url, storage, reader_adapter, fallback_for))   # document 50: the front-door agent decides first; what it does not take goes on to the router
         graph.add_conditional_edges("shortcuts", after_shortcuts, ["agent", END])
         graph.add_conditional_edges("agent", after_agent, ["classify", END])
     else:
