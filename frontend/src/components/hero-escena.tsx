@@ -95,6 +95,8 @@ export function HeroEscena() {
     v.muted = !v.muted;   // el estado es el del propio video, no una copia: si estaba sonando se silencia y si no, suena (un toque de la persona es lo que el navegador exige para dejar sonar un video)
     v.volume = 0.7;
     setSonido(!v.muted);
+    // En el teléfono el video puede no haber arrancado solo (ahorro de batería o de datos lo impiden): el toque que activa el sonido también lo arranca, y si el navegador no lo deja, el botón vuelve a mostrar que sigue en silencio.
+    if (!v.muted && v.paused) v.play().catch(() => { v.muted = true; setSonido(false); });
   };
 
   const t = useTiempoDelClip(video, reducido);
