@@ -616,6 +616,16 @@ SCENARIOS2 += [
 ]
 
 
+# ---- a quote started in two messages leaves no orphan draft (the 16 October chain of document 06: three drafts left open next to the two quotes, which then sent «sin terminar» notices for days).
+# `check_one_quote` already fails when a draft stays open next to the registered quote. These two vary the ORDER of the messages; the turns are sequential here (two messages processed at the same instant are not covered).
+SCENARIOS2 += [
+    P.Scenario("borrador_enlace_y_luego_el_nombre", [P.LINK_1, "Es para Elia Duarte"], {"client": "Elia Duarte", "price_basis": "Es el total", "supplier": "Hotel Do", "commission": "mi comisión es de 1,500 pesos"},
+               P.check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do"), pages={P.LINK_1: P.PAGE_1}),
+    P.Scenario("borrador_nombre_y_luego_los_datos_escritos", ["Voy a cotizar para Elia Duarte", "Es a Puerto Escondido, del 17 al 21 de diciembre de 2026, 2 adultos, Hotel Aldea del Bazar, 25,732 en total, proveedor Hotel Do, mi comisión es de 1,500 pesos"],
+               {"price_basis": "Es el total", "supplier": "Hotel Do", "commission": "mi comisión es de 1,500 pesos"}, P.check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do")),
+]
+
+
 def play2(arm, scenario, scene, meter, key):
     """Like stage 1's `play`, but it stops as soon as the goal is reached (the check passes) and leaves the transcript for the checks that read the answer."""
     scene.transcript = []
