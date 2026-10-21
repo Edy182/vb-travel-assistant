@@ -117,7 +117,7 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
             """
             SELECT o.id, o.folio_number, o.vendedor_id, o.version, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category,
                    o.departure_date, o.return_date, o.payment_due_date, o.adults, o.children, o.children_ages, o.quoted_price, o.commission,
-                   o.supplier_id, o.supplier_name, o.booking_number, o.notes, o.currency, o.commission_currency
+                   o.supplier_id, o.supplier_name, o.booking_number, o.notes, o.currency, o.commission_currency, o.quote_date
             FROM operations o JOIN clients c ON c.id = o.client_id
             WHERE o.id = %s AND o.tenant_id = %s AND o.type = 'quote' AND o.status = 'active'
             """, (operation_id, tenant_id))
@@ -126,13 +126,13 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
     if row is None:
         return None
     (op_id, folio, owner, version, client, phone, destination, city, hotel, category, departure, return_date, due, adults, children, ages, quoted, commission,
-     supplier_id, supplier_name, booking, notes, currency, commission_currency) = row
+     supplier_id, supplier_name, booking, notes, currency, commission_currency, quote_date) = row
     data = OperationData(
         kind=Kind.SALE, primary_passenger=client, client_phone=phone, destination=destination, departure_date=departure, return_date=return_date,
         price=quoted, currency=None,  # asked: the stored currency cannot be told from the column's default
         commission=commission, commission_currency=commission_currency, supplier_id=supplier_id, supplier_name=supplier_name or None, payment_due_date=due, adults=adults or None, children=children or None,
         children_ages=tuple(ages or ()), hotel=hotel or None, hotel_category=category or None, departure_city=city or None, booking_number=booking or None, notes=notes or None)
-    snapshot = {"operation_id": op_id, "type": "quote", "quoted_price": None if quoted is None else str(quoted), "currency": currency,
+    snapshot = {"operation_id": op_id, "type": "quote", "quoted_price": None if quoted is None else str(quoted), "currency": currency, "quote_date": None if quote_date is None else quote_date.isoformat(),
                 "commission": None if commission is None else str(commission), "supplier_id": supplier_id,
                 "payment_due_date": due.isoformat() if due else None}
     return QuoteToConvert(op_id, folio, owner, version, data, snapshot)
