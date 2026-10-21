@@ -45,10 +45,10 @@ def test_a_missing_day_is_asked_by_the_code_and_the_answer_is_read_alone_with_th
     world.agent.will(use("reminders", action="create", text="cobrarle a Javier"), "")
     asked = world.say("recuérdame cobrarle a Javier")
     assert "¿Para cuándo" in text_of(asked)
-    calls = world.agent.calls
-    world.model.will(answers(), reading(text=None, literal_when="el viernes", proposed_when="2026-10-02"))   # the fixed steps read the ANSWER (a question of theirs is open); the agent is not asked again
+    world.agent.will(use("answer_open_question"))      # since step 9 the AGENT sees the open question and says that «el viernes» answers it; the fixed steps still read the answer ALONE, with the question in front
+    world.model.will(reading(text=None, literal_when="el viernes", proposed_when="2026-10-02"))
     sent = world.say("el viernes")
-    assert world.agent.calls == calls and "cobrarle a Javier" in text_of(sent) and "vie 2 oct" in text_of(sent)
+    assert world.agent.calls == 3 and world.model.calls == 1 and "cobrarle a Javier" in text_of(sent) and "vie 2 oct" in text_of(sent)
 
 
 def test_view_lists_the_reminders_as_the_code_writes_them(world, duck):

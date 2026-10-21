@@ -100,13 +100,13 @@ TOOLS = [
     {"name": "reminders", "description": "Everything about the person's reminders: set one (action create; an owner may set one for another person of the team with for_person), show them (view), change what one says or when (change), move one to later (postpone) or remove one (remove). You only pass what the message SAYS: the code settles the date with its own parser, asks for what is missing (the day, which reminder, which sale), proposes a new reminder for the person to confirm and applies the rest; the person receives all of that by themselves, so write nothing more. Leave a field out when the message does not say it.",
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["create", "view", "change", "postpone", "remove"]},
-         "text": {"type": "string", "description": "create and change: what to remind, short, in the person's words, without the time and without the name of who it is for"},
+         "text": {"type": "string", "description": "create and change: what to remind, as an action in the infinitive («cobrarle a Javier», «llamar a Valerie»), without the time and without the name of who it is for. Keep every name and object the person said and add no word they did not say (never «cobrar pago» for «cobrarle a Javier»): the reminder is found later by those words"},
          "literal_when": {"type": "string", "description": "the words that say WHEN, copied exactly as they are in the new message; leave out if the new message does not say when"},
          "day": {"type": "string", "description": "YYYY-MM-DD: the day those words mean, counted from <now>; leave out if no day is said"},
          "time": {"type": "string", "description": "HH:MM in 24 hours: the time of day those words mean (an afternoon hour is 12 to 23); leave out if no time is said"},
-         "operation_ref": {"type": "string", "description": "the words that name the client or destination of the sale this is about, as written"},
+         "operation_ref": {"type": "string", "description": "the words that name the sale or quote the reminder is about: the client or the destination, as written. The name of who to call or to charge is one («hablarle a Tomás»: operation_ref Tomás); the system looks for the sale and asks which one when several fit"},
          "which": {"type": "string", "description": "change, postpone and remove: the words that say WHICH reminder is meant, as written: a client's name, an ordinal or a pointer such as \"ese\". Never the verb itself: for a bare verb with no object such as \"quítalo\" or \"reprográmalo\" there is no which, so leave it out; the system asks if there are several"},
-         "scope": {"type": "string", "enum": ["mine", "assigned", "all"], "description": "view: which list is asked for. all is both lists and the default: a person who asks what they have, or what is pending, wants everything they are responsible for, so \"I have\" alone does not narrow it. mine is only what the person themselves has to do, and only when the words EXCLUDE the others (only mine, without the team's). assigned is only what was given to OTHER people of the team, said in words about giving or assigning to others"},
+         "scope": {"type": "string", "enum": ["mine", "assigned", "all"], "description": "view: LEAVE IT OUT unless the words say otherwise: the default is both lists, and a person who asks what they have, or what is pending, wants everything they are responsible for, so «I have» alone does not narrow it. mine only when the words EXCLUDE the others (only mine, without the team's). assigned only for what was given to OTHER people of the team, said in words about giving or assigning to others"},
          "for_person": {"type": "string", "description": "create: the words that name ANOTHER person of the team the reminder is for, as written; leave out when it is for the person who writes"}},
          "required": ["action"]}},
     {"name": "supplier_directory", "description": "CHANGE the supplier directory: add a supplier or contact people for one (action add), rename a supplier or change a contact's name, phone or email (change), or remove a supplier or a contact (delete). To only LOOK UP a supplier use look_up_supplier. You only pass what the message SAYS, copied exactly as written; the code checks who may do it (change and delete are the franchise owner's), finds the supplier, asks about a similar name or a missing datum, asks to confirm a delete and writes; the person receives all of that by themselves, so write nothing more. Leave a field out when the message does not say it.",
@@ -141,6 +141,8 @@ TOOLS = [
                                                        "document_id": {"type": "integer", "description": "a file that was already waiting (from <pending_files>); leave out for the file of this message"}}, "required": ["document_type"]}},
     {"name": "read_stored_document", "description": "ANSWER a question about what a document already kept for an operation SAYS (an itinerary, a voucher, a quote file): the code reads that file and answers only from its text, and never reads identity documents. Pass the operation's id and the question; document_type only if the person said which kind. The person receives the answer by themselves, so write nothing more.",
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "question": {"type": "string"}, "document_type": {"type": "string", "enum": [d.value for d in DocumentType]}}, "required": ["operation_id", "question"]}},
+    {"name": "answer_open_question", "description": "ANSWER the question the system left open (shown in <open_question>): call it when the new message answers it. If the question has numbered options and the message picks one (by its number, its name or a part of it), pass option_number; for a question that asks for a value (a day, a name, a phone) pass nothing: the person's own words are the answer and the system reads them with the question in front. The system applies the answer and goes on by itself, so write nothing more. If the message is something else, do NOT call it: handle the message as usual and the question stays open.",
+     "input_schema": {"type": "object", "properties": {"option_number": {"type": "integer", "description": "the number of the option the message picks, as listed in <open_question>"}}}},
     {"name": "hand_off", "description": f"Give this message to the chat's fixed steps, which handle: {AREAS_FOR_THE_FIXED_STEPS}. Use it, and nothing else, when the message is about any of that or about nothing you can do. Not allowed after you changed something in this turn.",
      "input_schema": {"type": "object", "properties": {"why": {"type": "string"}}}},
 ]
@@ -149,12 +151,14 @@ TOOLS = [
 class AgentTools:
     """The tools of ONE turn of ONE person. `user` is the franchise, the person, the role and the permissions as the database has them (the model never chooses them)."""
 
-    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = "", base_url: str = "", adapter=None, files: list | None = None, storage=None, reader=None):
+    def __init__(self, conn, user: User, *, today: date, turn_key: str, now: datetime | None = None, message: str = "", known: str = "", base_url: str = "", adapter=None, files: list | None = None, storage=None, reader=None, pending: dict | None = None):
         self.conn, self.user, self.today, self.turn_key = conn, user, today, turn_key
         self.adapter = adapter   # the agent's own provider, for the one tool that calls another model (general_advice)
         self.files, self.storage, self.reader = files or [], storage, reader   # the files of this message (paths on disk, put there by intake), the bucket, and the model that transcribes a picture
         self.files_read: list = []            # the files whose content was read this turn: with the draft they become its source files
         self.files_kept = False
+        self.pending = pending                # the question the system left open (id, kind, subject, options, text), or None
+        self.reply: dict | None = None        # set by `answer_open_question`: {"text", "button_id"}, applied by the graph's own `resume_pending`
         self.now, self.message, self.known, self.base_url = now, message, known, base_url   # the person's wall clock, the new message (the words of a reminder must be in it) and what the bot said before (a referent may be copied from there)
         self.tenant, self.person = user["tenant_id"], user["salesperson_id"]
         self.only_person = permissions.only_person(user)
@@ -658,6 +662,25 @@ class AgentTools:
         out = query_flow._read_document_of(self.conn, self.adapter, self.reader or self.adapter, self.storage, self.user, (question or "")[:500], operation_id, document_type)
         self.focus = operation_id
         return self._emit(out, changes=False)
+
+    def answer_open_question(self, option_number: int | None = None) -> dict:
+        """The agent decides THAT the message answers the open question (and which option, when it has numbered ones); the graph's own `resume_pending` applies it: a tap-like reply for an option (`p:<question>:<n>`, the id the
+        buttons carry, so nothing is read again), the person's own words for a value (read alone with the question in front, sheet 3 of document 20). Never a value the agent wrote: only the message and an option number the CODE
+        checks against the stored options."""
+        question = self.pending
+        if not question:
+            return {"error": "there is no open question"}
+        options = question.get("options") or []
+        if option_number is not None:
+            if not 1 <= option_number <= len(options):
+                return {"error": "option_number is not one of the options of the open question"}
+            self.reply = {"text": self.message, "button_id": f"p:{question['id']}:{option_number - 1}"}
+        else:
+            if options and not (question.get("subject") or {}).get("free_text_ok"):
+                return {"error": "this question has options: pass the option_number it picks, or do not answer it"}
+            self.reply = {"text": self.message, "button_id": None}
+        self.changed = True
+        return {"done": "the system applies the answer and goes on by itself: write nothing more"}
 
     def hand_off(self, why: str = "") -> dict:
         if self.changed:
