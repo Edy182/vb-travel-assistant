@@ -2,15 +2,15 @@
 """The front-door agent (document 50, 2026-10-19, Edgar): ONE model that reads the whole conversation and the open drafts and decides what to do with the message, using the bot's own functions as tools (`agent_tools.py`).
 
 Why (document 50): four failures of a real chat were all at the seams between the router and the fixed steps. Here understanding the message and acting on it are one step, with the whole conversation in view. The result of the
-pilot that justified it (5 + 7 scenarios, `evals/staff_v2/agent_pilot*.py`): the agent on Haiku 5.5 answered 29 of 31 runs right and the bot's fixed steps 23 of 31, at a fiftieth of the cost per run; NOT measured: documents, reminders,
-suppliers, real people, several franchises (document 50 lists what the pilot does not show).
+pilot that justified it (5 + 7 scenarios, `evals/staff_v2/agent_pilot*.py`): the agent on Haiku 5.5 answered 29 of 31 runs right and the bot's fixed steps 23 of 31, at a fiftieth of the cost per run. The pilot did not measure documents, reminders,
+suppliers or real people: steps 3 to 10 of document 50 moved them one at a time, each with its own measurement, and document 50 lists what none of them shows (real chats first of all).
 
-**Where it sits.** In the `understand` subgraph, AFTER the shortcuts (a tapped button, a typed yes, a greeting, a contact card keep working exactly as before, with no model) and BEFORE the router. The agent either HANDLES the message
+**Where it sits.** In the `understand` subgraph, AFTER the shortcuts (a tapped button, a typed yes, an exact option of an open question keep working with no model) and BEFORE the router. The agent either HANDLES the message
 (it writes the reply, and any proposal reaches the person with its Confirm / Correct / Discard buttons, so a registration is still written only by the person's tap) or HANDS IT OFF, and then the turn goes through the router and the fixed
-steps as it always did. Nothing the fixed steps know how to do is lost: what the agent has no tool for (documents, reminders, suppliers, reports, files) is handed off.
+steps as it always did. Nothing the fixed steps know how to do is lost: what the agent hands off, cannot take or fails at (a spent budget, the provider's cap, an error) is attended by them, and they ARE the code its tools call.
 
-**It never touches, and hands off at once:** a message with a file (the fixed steps read pictures and PDFs), a message while a question of the fixed steps is open (it is the answer to THAT), and a message while a request waits in the
-queue. The decision is code, before any model call.
+**It hands off at once, with no model call, only** a message while a request waits in the queue (and one with no text and no file). A message with a file is the agent's since step 8 (it reads it), and a typed answer to a question the system left open is the agent's since step 9
+(it decides if it answers it); a greeting and a contact card are its since step 10, with their deterministic answer back if it hands them off or fails. The decision is code, before any model call.
 
 **Failure.** A spent budget, the provider's cap, a timeout or any error BEFORE the agent changed anything hands the message to the fixed steps (the person notices nothing). After it changed something (a draft, a proposal) it
 cannot hand off (the message would be processed twice): the person is told it failed and the draft is still there.

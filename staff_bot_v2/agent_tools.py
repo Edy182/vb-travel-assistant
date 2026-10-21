@@ -87,7 +87,7 @@ TOOLS = [
     {"name": "start_conversion", "description": "Start turning an open quote into a sale: creates a draft with the quote's data. Then fill what a sale still lacks with save_draft and call propose_registration.",
      "input_schema": {"type": "object", "properties": {"quote_id": {"type": "integer"}}, "required": ["quote_id"]}},
     {"name": "propose_registration", "description": "Build the proposal of a COMPLETE draft: the person receives its summary with Confirm / Correct / Discard buttons by itself. If the same client already has an open quote to that destination it answers needs_answer: ask the person and call it again with same_trip_as_quote_id (that quote's id) or separate_trip true.",
-     "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}, "same_trip_as_quote_id": {"type": "integer"}, "separate_trip": {"type": "boolean"}}, "required": ["draft_id"]}},
+     "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}, "same_trip_as_quote_id": {"type": "integer", "description": "the quote_id EXACTLY as listed in open_quotes_of_this_client_and_destination (the database id, never the reference number); any other number is refused"}, "separate_trip": {"type": "boolean"}}, "required": ["draft_id"]}},
     {"name": "discard_draft", "description": "Throw a draft away (only when the person asks, or it is a duplicate of another draft).",
      "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}}, "required": ["draft_id"]}},
     {"name": "change_operation", "description": "Change fields of an existing quote or sale. Money and dates come back as a proposal; the other fields are applied at once.",
@@ -391,6 +391,9 @@ class AgentTools:
             proposal, messages = registration.propose_conversion(self.conn, self.tenant, self.person, data, quote=quote, today=self.today, doubts=doubts, draft_id=draft_id, is_owner=permissions.is_owner(self.user))
             return {"proposed": True, "summary": messages[0].body, "note": self._keep_proposal(messages)}
         if same_trip_as_quote_id is not None:
+            offered = {o.operation_id for o in alternatives.find_alternatives(self.conn, self.tenant, data, only_person=self.only_person)}   # only a quote this very tool offered: an id that was not (the reference number, another client's operation) is never linked (found 2026-10-21: the agent passed the reference number 1 and the new quote was saved as an option of operation 1)
+            if same_trip_as_quote_id not in offered:
+                return {"error": "that is not one of the open quotes offered for this client and destination", "use_one_of_these_quote_ids": sorted(offered)}
             with self.conn.cursor() as cur:
                 cur.execute("SELECT COALESCE(alternative_of, id) FROM operations WHERE id = %s AND tenant_id = %s", (same_trip_as_quote_id, self.tenant))
                 row = cur.fetchone()
