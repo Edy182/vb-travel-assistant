@@ -626,6 +626,19 @@ SCENARIOS2 += [
 ]
 
 
+# ---- more ways to leave a draft behind (2026-10-21, Edgar: «seguro que ya no se generan huérfanos?»): a datum per message, a question in the middle, the same link twice, a correction of the name. Sequential turns.
+FACTS_ELIA = {"price_basis": "Es el total", "supplier": "Hotel Do", "commission": "mi comisión es de 1,500 pesos"}
+ALL_DATA = "Es a Puerto Escondido, del 17 al 21 de diciembre de 2026, 2 adultos, Hotel Aldea del Bazar, 25,732 en total, proveedor Hotel Do, mi comisión es de 1,500 pesos"
+SCENARIOS2 += [
+    P.Scenario("borrador_un_dato_por_mensaje", ["Cotización para Elia Duarte", "A Puerto Escondido", "Del 17 al 21 de diciembre de 2026, 2 adultos", "Hotel Aldea del Bazar, 25,732 en total, proveedor Hotel Do, mi comisión es de 1,500 pesos"],
+               FACTS_ELIA, P.check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do")),
+    P.Scenario("borrador_con_una_consulta_en_medio", ["Voy a cotizar para Elia Duarte", "¿Cuántas cotizaciones tengo abiertas?", ALL_DATA], FACTS_ELIA, P.check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do")),
+    P.Scenario("borrador_el_mismo_enlace_dos_veces", [f"Para Elia Duarte\n{P.LINK_1}", P.LINK_1], {"client": "Elia Duarte", **FACTS_ELIA}, P.check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do"), pages={P.LINK_1: P.PAGE_1}),
+    P.Scenario("borrador_corrige_el_nombre_a_la_mitad", ["Cotización para Elia Duarte a Puerto Escondido", "Perdón, es para Elia Duarte Chavez. " + ALL_DATA], FACTS_ELIA, P.check_one_quote("Elia Duarte Chavez", "Puerto Escondido", 25732, "Hotel Do")),
+    P.Scenario("borrador_enlace_nombre_y_el_total_aparte", [P.LINK_1, "Es para Elia Duarte", "El total para los dos es 25,732"], {"client": "Elia Duarte", **FACTS_ELIA}, P.check_one_quote("Elia Duarte", "Puerto Escondido", 25732, "Hotel Do"), pages={P.LINK_1: P.PAGE_1}),
+]
+
+
 def play2(arm, scenario, scene, meter, key):
     """Like stage 1's `play`, but it stops as soon as the goal is reached (the check passes) and leaves the transcript for the checks that read the answer."""
     scene.transcript = []
