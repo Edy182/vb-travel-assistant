@@ -204,7 +204,7 @@ export function Landing() {
             </div>
             <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
               <p className="mt-5 max-w-lg text-lg leading-relaxed text-slate-600">
-                Voyage es el asistente inteligente que convierte tus chats en un CRM ordenado de cotizaciones, ventas y comisiones, sin registros manuales.
+                Voyage es el asistente inteligente que convierte tus chats en un CRM ordenado con cotizaciones, ventas y comisiones, sin registros manuales.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <BotonDemo className={BOTON_PRIMARIO} />
