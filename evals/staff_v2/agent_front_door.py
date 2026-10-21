@@ -118,6 +118,8 @@ def scenarios(conn, meter, key, runs, only):
     passed = sum(all(v == "ok" for v in vs) for vs in results.values())
     print(f"\nscenarios: {passed}/{len(todo)} with every run ok; single runs ok: {sum(v == 'ok' for vs in results.values() for v in vs)}/{len(todo) * runs}")
     print(f"ceded to the router (not the agent's work, whatever the verdict): {len(ceded)}" + (f" -> {', '.join(ceded)}" if ceded else ""))
+    from staff_bot_v2 import agent as agent_module
+    print(f"style of the agent's own words, before the WhatsApp cleaning (document 50, step 11): {agent_module.STYLE_FAULTS}")
     CR.make_turn_graph = original
 
 

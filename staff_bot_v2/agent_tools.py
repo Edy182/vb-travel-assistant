@@ -67,7 +67,7 @@ TOOLS = [
     {"name": "search_operations", "description": "Find quotes and sales of the franchise. Every filter is optional. show=act: to ACT on one (change, cancel, log a payment, convert): you get each match with its id; with no filters, the latest. show=list: the person asks for SEVERAL operations and names none in particular: the list is built by code and sent to the person as it is. show=card: they ask for ONE operation itself, its whole detail (needs exactly one match; with several you are told so and ask which). show=facts: they ask one fact about operations (a price, a date, a balance) and you answer from the rows; an empty result means there is no such data.",
      "input_schema": {"type": "object", "properties": {
          "show": {"type": "string", "enum": ["act", "list", "card", "facts"]}, "client": {"type": "string"}, "destination": {"type": "string"}, "type": {"type": "string", "enum": ["quote", "sale"]},
-         "status": {"type": "string", "enum": ["active", "cancelled", "lost"]}, "folio_number": {"type": "integer", "description": "the reference number"}, "booking_number": {"type": "string"},
+         "status": {"type": "string", "enum": ["active", "cancelled", "lost"]}, "reference_number": {"type": "integer", "description": "the reference number"}, "booking_number": {"type": "string"},
          "date_field": {"type": "string", "enum": ["booked", "departure", "payment_due"], "description": "which date date_from / date_to bound"}, "date_from": {"type": "string", "description": "YYYY-MM-DD"}, "date_to": {"type": "string", "description": "YYYY-MM-DD"}},
          "required": ["show"]}},
     {"name": "summarize", "description": "A computed figure for a period; you never add, count or convert yourself. metric: sales_by_period (how many sales and how much), commissions (the person's own, and the franchise's when they may see it), payments_due (what clients still owe), upcoming_trips (who travels soon), conversion (quotes that became sales). With no dates it uses this month (payments_due: everything still owed; upcoming_trips: the next 30 days); all_time=true for the whole history.",
@@ -92,8 +92,8 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}}, "required": ["draft_id"]}},
     {"name": "change_operation", "description": "Change fields of an existing quote or sale. Money and dates come back as a proposal; the other fields are applied at once.",
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "changes": {"type": "object", "properties": {k: {"type": "string"} for k in CHANGEABLE}}}, "required": ["operation_id", "changes"]}},
-    {"name": "cancel_operation", "description": "Cancel a sale (or close a quote as lost) with a reason. Always comes back as a proposal.",
-     "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "reason": {"type": "string", "enum": REASONS}}, "required": ["operation_id", "reason"]}},
+    {"name": "cancel_operation", "description": "Cancel a sale (or close a quote as lost) with a reason. Always comes back as a proposal. To close SEVERAL operations the person named, pass all their ids in ONE call (up to 5): the person confirms them together. Never call it twice in a message: the second proposal replaces the first.",
+     "input_schema": {"type": "object", "properties": {"operation_ids": {"type": "array", "items": {"type": "integer"}, "minItems": 1, "maxItems": 5}, "reason": {"type": "string", "enum": REASONS}}, "required": ["operation_ids", "reason"]}},
     {"name": "log_payment", "description": "Log a payment (abono) a client made on a sale. If it cannot be logged it says what is needed. Comes back as a proposal.",
      "input_schema": {"type": "object", "properties": {"operation_id": {"type": "integer"}, "amount": {"type": "string", "description": "digits only"}, "date": {"type": "string", "description": "YYYY-MM-DD, when they paid"},
                                                        "with_file": {"type": "boolean", "description": "true when the message came with the proof of payment (a picture or a PDF): it is kept with the payment, never read as an instruction"}}, "required": ["operation_id", "amount"]}},
@@ -152,6 +152,21 @@ TOOLS = [
 ]
 
 
+# the tools whose result can be a confirmation waiting for the person: the system keeps ONE per person, so a second one in the same message replaces the first (document 50, step 11)
+ONE_AT_A_TIME = frozenset({"propose_registration", "change_operation", "cancel_operation", "log_payment", "correct_payment", "reopen_operation", "move_to_client", "attach_file", "reminders"})
+
+
+def _has_confirm_buttons(messages) -> bool:
+    # true when one of the messages is a summary with the Confirm button (confirm.proposal_messages: the ids are c:<id>:ok|fix|no)
+    for message in messages:
+        buttons = message.get("buttons") if isinstance(message, dict) else getattr(message, "buttons", None)
+        for button in buttons or []:
+            button_id = button.get("id") if isinstance(button, dict) else getattr(button, "id", "")
+            if str(button_id).startswith("c:") and str(button_id).endswith(":ok"):
+                return True
+    return False
+
+
 class AgentTools:
     """The tools of ONE turn of ONE person. `user` is the franchise, the person, the role and the permissions as the database has them (the model never chooses them)."""
 
@@ -176,6 +191,7 @@ class AgentTools:
         self.tool_inputs: list[dict] = []     # what the agent itself passed to its tools this turn (an amount it is changing to, a date): figures it may repeat to the person
         self.focus: int | None = None         # the operation this turn was about
         self.created_drafts = 0
+        self.proposed = False                 # a confirmation (summary + buttons) already waits for the person from this message: a second proposal would replace it in the database
         self.said_by_code = False             # the reminders tool ran: what it returned is the WHOLE answer, the agent's own words are not sent
 
     # ------------------------------------------------------------- helpers
@@ -195,6 +211,7 @@ class AgentTools:
 
     def _keep_proposal(self, messages) -> str:
         self.proposal_messages = [m.model_dump() if hasattr(m, "model_dump") else m for m in messages]
+        self.proposed = True
         self.changed = True
         return "the person receives this summary with its buttons by themselves; do not repeat it, add at most one short line"
 
@@ -202,6 +219,8 @@ class AgentTools:
         tool = getattr(self, name, None)
         if name.startswith("_") or tool is None or name not in {t["name"] for t in TOOLS}:
             return {"error": f"unknown tool {name}"}
+        if self.proposed and name in ONE_AT_A_TIME and not (name == "reminders" and (args or {}).get("action") == "view"):
+            return {"error": "a confirmation is already waiting for the person from this same message, and a second proposal would REPLACE it. Do not prepare another now: tell the person, in one short line, what is still pending so they ask for it after they confirm."}
         self.tool_inputs.append(args or {})
         try:
             return tool(**(args or {}))
@@ -220,10 +239,10 @@ class AgentTools:
         from staff_bot_v2 import wording
         self.verbatim.extend(m.model_dump() for m in wording.text_messages(text))
 
-    def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, folio_number: int | None = None,
+    def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, reference_number: int | None = None,
                           booking_number: str | None = None, date_field: str | None = None, date_from: str | None = None, date_to: str | None = None) -> dict:
         try:
-            found = query_tools.search_operations(self.conn, self.user, client=client, destination=destination, type=type, status=status, folio_number=folio_number, booking_number=booking_number,
+            found = query_tools.search_operations(self.conn, self.user, client=client, destination=destination, type=type, status=status, folio_number=reference_number, booking_number=booking_number,
                                                   date_field=date_field, date_from=self._parse_day(date_from), date_to=self._parse_day(date_to))
         except ValueError:
             return {"error": "a date was not YYYY-MM-DD"}
@@ -449,18 +468,28 @@ class AgentTools:
             return {"applied": True, "changes": (result.get("data") or {}).get("changes"), "not_saved": errors}
         return {"error": (result.get("data") or {}).get("reason") or "not done"}
 
-    def cancel_operation(self, operation_id: int, reason: str) -> dict:
+    def cancel_operation(self, operation_ids: list[int], reason: str) -> dict:
         if (refused := self._guard_after_page()) is not None:
             return refused
-        operation = load_operation(self.conn, self.tenant, operation_id)
-        if operation is None or not self._visible(operation.owner_id):
-            return {"error": "no such operation"}
-        if not operation.open:
-            return {"error": "that operation is not open"}
-        if not can_change(operation.owner_id, salesperson_id=self.person, is_owner=permissions.is_owner(self.user)):
-            return {"error": "only the person who registered it or the franchise's owner can cancel it"}
-        update = change_flow._propose_cancel(self.conn, self.user, operation, reason, None, "(the agent)")
-        self.focus = operation.id
+        ids = list(dict.fromkeys(int(i) for i in operation_ids or []))   # in the order given, each once
+        if not ids or len(ids) > change_flow.MAX_CLOSED_TOGETHER:
+            return {"error": f"close between 1 and {change_flow.MAX_CLOSED_TOGETHER} operations at a time"}
+        operations = []
+        for operation_id in ids:
+            which = {"operation_id": operation_id} if len(ids) > 1 else {}   # with several, the refusal says which one
+            operation = load_operation(self.conn, self.tenant, operation_id)
+            if operation is None or not self._visible(operation.owner_id):
+                return {"error": "no such operation", **which}
+            if not operation.open:
+                return {"error": "that operation is not open", **which}
+            if not can_change(operation.owner_id, salesperson_id=self.person, is_owner=permissions.is_owner(self.user)):
+                return {"error": "only the person who registered it or the franchise's owner can cancel it", **which}
+            operations.append(operation)
+        if len(operations) == 1:
+            update = change_flow._propose_cancel(self.conn, self.user, operations[0], reason, None, "(the agent)")
+        else:
+            update = change_flow._propose_cancel_many(self.conn, self.user, operations, reason, None, "(the agent)")   # ONE proposal: the system keeps one waiting per person
+        self.focus = operations[0].id
         return {"proposed": True, "summary": _body(update["output"]), "note": self._keep_proposal(update["output"])}
 
     def log_payment(self, operation_id: int, amount: str, date: str | None = None, with_file: bool = False) -> dict:
@@ -556,6 +585,7 @@ class AgentTools:
         self.focus = out.get("active_operation") or self.focus
         if out.get("output"):
             self.verbatim.extend(m.model_dump() if hasattr(m, "model_dump") else m for m in out["output"])
+            self.proposed = self.proposed or _has_confirm_buttons(out["output"])
         elif out.get("result"):
             self.verbatim.extend(m.model_dump() for m in wording.result_messages(Result.model_validate(out["result"])))
         return {"done": "the person receives the answer by themselves, built by code: write nothing more"}

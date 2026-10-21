@@ -40,7 +40,7 @@ from staff_bot_v2.nodes.interpret_reason import CheckedReason, interpret_reason
 from staff_bot_v2.nodes.find_operation import folio_in
 from staff_bot_v2.nodes.payment_tools import find_operations, recent_operations
 from staff_bot_v2.nodes.write_operation import candidates_for_move
-from staff_bot_v2.summaries import cancel_summary, change_summary, format_date, format_money, move_client_summary, reactivate_summary
+from staff_bot_v2.summaries import cancel_many_summary, cancel_summary, change_summary, format_date, format_money, move_client_summary, reactivate_summary
 
 FLOW = "change"
 CHANGE_REQUEST, CANCEL_REQUEST = 5, 6
@@ -48,7 +48,9 @@ ACTION_CHANGE = "change_operation"
 ACTION_CANCEL = "cancel_operation"
 ACTION_REACTIVATE = "reactivate_operation"
 ACTION_MOVE_CLIENT = "move_client"   # an operation saved under one client is attached to ANOTHER existing client (document 06, 2026-10-10)
-ACTIONS = (ACTION_CHANGE, ACTION_CANCEL, ACTION_REACTIVATE, ACTION_MOVE_CLIENT)
+ACTION_CANCEL_MANY = "cancel_operations"   # several operations closed with ONE confirmation (document 50, step 11)
+ACTIONS = (ACTION_CHANGE, ACTION_CANCEL, ACTION_REACTIVATE, ACTION_MOVE_CLIENT, ACTION_CANCEL_MANY)
+MAX_CLOSED_TOGETHER = 5
 NO_PERMISSION_WHO = "el dueño de esa operación o de la franquicia"
 WHAT_CAN_BE_CHANGED = ("Puedo cambiar el precio, la comisión, las fechas, el destino, el hotel, el nombre o el teléfono del cliente, el proveedor, la moneda y otros datos de la operación. "
                        "Dime cuál y el valor nuevo, por ejemplo «el precio es 52,000».")
@@ -377,6 +379,22 @@ def _propose_cancel(conn, user: User, operation: OperationForChange, reason: str
     return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
 
 
+def _propose_cancel_many(conn, user: User, operations: list[OperationForChange], reason: str, detail: str | None, text: str) -> dict:
+    """ONE proposal that closes several operations (document 50, step 11). The system keeps one open proposal per person, so a second `_propose_cancel` in the same turn REPLACED the first and
+    the agent said two were closed when one was (found 2026-10-20 in a real chat). Each operation keeps its own version for the optimistic lock; all are closed in one transaction or none."""
+    tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    items = [{"operation_id": o.id, "version": o.version, "folio": o.folio} for o in operations]
+    data = {"items": items, "reason": reason, "detail": detail, "source_text": text[-500:]}
+    proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_CANCEL_MANY, data, before={"items": items})
+    rows = []
+    for o in operations:
+        record_cancel_intent(conn, tenant_id, person, o.id, reason, proposal.id)
+        paid = payments_of(conn, tenant_id, o.id)
+        rows.append((o.type, o.client, o.destination, o.folio,
+                     (f"Tiene {paid.count} abono{'s' if paid.count != 1 else ''} por {format_money(paid.total, o.currency)}: los dejo registrados, no calculo reembolsos." if paid.count else None)))
+    return _ask(confirm.proposal_messages(proposal.id, cancel_many_summary(rows=rows, reason=reason, detail=detail)), operations[0].id)
+
+
 # ---- the confirmation ----
 
 def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
@@ -395,6 +413,17 @@ def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
                                                  version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
                 return {"change": True, "operation_id": moved.operation_id, "kind": moved.type, "client": moved.client_after, "destination": moved.destination, "folio": moved.folio,
                         "changes": [{"label": "el cliente", "before": moved.client_before, "after": moved.client_after}]}   # said as a change of a data: no new wording
+            if proposal.action == ACTION_CANCEL_MANY:
+                closed = []
+                for item in data["items"]:
+                    try:
+                        closed.append(cancel_operation(conn, tenant_id, salesperson_id, is_owner, operation_id=int(item["operation_id"]), reason=data["reason"], detail=data.get("detail"),
+                                                       version_read=item["version"], proposal_id=proposal.id, commit=False))
+                    except ChangeConflict as error:   # all or none: the first failure rolls back the ones already closed in this transaction, and the person is told which one
+                        raise ChangeConflict(f"En la referencia {item.get('folio') or item['operation_id']}: {error}. No cerré ninguna de las {len(data['items'])}") from error
+                return {"cancel": True, "operation_id": closed[0].operation_id, "reason": data["reason"],
+                        "items": [{"kind": c.type, "client": c.client, "destination": c.destination, "folio": c.folio, "payments_count": c.payments.count, "payments_total": str(c.payments.total),
+                                   "currency": c.currency} for c in closed]}
             if proposal.action == ACTION_CANCEL:
                 cancelled = cancel_operation(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), reason=data["reason"], detail=data.get("detail"),
                                              version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
@@ -410,6 +439,8 @@ def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
 
 def done(result: dict, *, already: bool) -> dict:
     """What a confirmed (or directly applied) proposal says."""
+    if result.get("cancel") and result.get("items"):
+        return with_focus(_say(ResultType.CANCELLED, already=already, items=result["items"], reason=result["reason"]), result.get("operation_id"))
     if result.get("cancel"):
         fields = {k: result[k] for k in ("kind", "client", "destination", "reason", "payments_count", "payments_total", "currency")}
         return with_focus(_say(ResultType.CANCELLED, already=already, **fields), result.get("operation_id"))
@@ -421,6 +452,8 @@ def correct_proposal(conn, user: User, proposal: confirm.Proposal) -> dict:
     """`Corregir`: the proposal is set aside (nothing is written) and the person is asked what is wrong, KEEPING the path: a cancellation asks the reason again, a change asks what to fix."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     confirm.discard(conn, tenant_id, person, proposal.id)
+    if proposal.action == ACTION_CANCEL_MANY:   # nothing in a group closing can be corrected one by one: it is set aside and nothing is written (a declared simplification, document 50)
+        return with_focus(_say(ResultType.GENERAL_ANSWER, text="Va, no las cierro. Dime cuáles quieres cerrar y el motivo, y lo preparo de nuevo."), proposal.data["items"][0]["operation_id"])
     operation_id = int(proposal.data["operation_id"])
     text = proposal.data.get("source_text", "")
     if proposal.action == ACTION_REACTIVATE:   # nothing in a reactivation can be corrected: it is set aside and nothing is written

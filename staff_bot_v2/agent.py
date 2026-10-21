@@ -90,6 +90,8 @@ What the person can want, by what makes it that thing, and what you do:
 14. For a reminder, copy the words that say WHEN, WHICH reminder, which sale and FOR WHOM exactly as they are in the new message, and give the day and the time you understood counted from <now>; leave a field out when the person did not say it, and never ask about a reminder's missing day, time or sale yourself: call reminders with what was said and the system asks, keeping what you read. Why: an invented day is set as if the person had said it, and the question the system asks keeps what was already read.
 15. For the supplier directory, copy the names, phones and emails exactly as the person wrote them and leave out what they did not say; never fill a phone or an email yourself. Why: a datum the person did not give would be saved as theirs.
 16. After send_document, save_contact_phone, answer_open_question, attach_file (with an operation), read_stored_document, correct_payment, reopen_operation, move_to_client, general_advice, reminders or supplier_directory you write nothing: the person receives the answer, the proposal or the question by themselves, built by code.
+17. You write for WhatsApp: short plain sentences, no Markdown. For emphasis use ONE asterisk on each side, *like this*, and only when it really helps; never two asterisks, never a # heading. Call an operation's number «referencia 10», never «#10» and never «folio». Why: WhatsApp shows ** and # exactly as typed, and the franchise calls that number «referencia».
+18. To close several operations the person named in the same message, call cancel_operation ONCE with all their ids (up to 5): they confirm them together. If a tool tells you a confirmation is already waiting, say in one short line what is still pending and stop. Why: the system keeps one confirmation waiting per person, so a second one replaces the first and only one operation would be closed; never say two were closed unless the person received one confirmation for both.
 </rules>
 
 <examples>
@@ -332,11 +334,34 @@ def run(conn, adapter, user: User, *, text: str, today: date, turn_key: str, now
         return Outcome(True, [m.model_dump() for m in wording.text_messages(FAILED)], tools.focus, steps, type(error).__name__)
     if tools.said_by_code:   # a reminder's proposal, question or result is written by code and is the whole answer; the agent's own words next to it said «Listo, te llegará…» before the person had tapped Confirm (found 2026-10-20, measured), so they are not sent
         final_text = ""
+    if final_text:
+        note_style(final_text)
+        final_text = to_whatsapp(final_text)
     out = [m.model_dump() for m in wording.text_messages(final_text)] if final_text else []
     out += tools.verbatim + tools.proposal_messages
     if not out:
         return Outcome(False, steps=steps)   # it said nothing and did nothing: the fixed steps answer
     return Outcome(True, out, tools.focus, steps)
+
+
+# What the agent's own words look like before they are cleaned for WhatsApp (document 50, step 11): the evals print it, so a prompt that stops teaching the format shows up as a number.
+STYLE_FAULTS = {"messages": 0, "markdown_bold": 0, "hash_number": 0, "folio_word": 0}
+
+
+def note_style(text: str) -> None:
+    STYLE_FAULTS["messages"] += 1
+    STYLE_FAULTS["markdown_bold"] += bool(re.search(r"\*\*|^#{1,6}\s", text, re.M))
+    STYLE_FAULTS["hash_number"] += bool(re.search(r"#\d", text))
+    STYLE_FAULTS["folio_word"] += bool(re.search(r"\bfolio\b", text, re.I))
+
+
+def to_whatsapp(text: str) -> str:
+    """WhatsApp marks bold with ONE asterisk and italics with one underscore, and shows ** and # as typed. The prompt teaches the format (rule 17); this is the safety net for what still slips
+    through: only the SYNTAX is converted, never the words (no word lists)."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"*\1*", text, flags=re.S)
+    text = re.sub(r"__(.+?)__", r"_\1_", text, flags=re.S)
+    text = re.sub(r"^#{1,6}\s+(.+?)\s*$", r"*\1*", text, flags=re.M)
+    return re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", r"\1 (\2)", text)
 
 
 def make_agent_node(get_conn, adapter, base_url: str = "", storage=None, reader_adapter=None, fallback=None):

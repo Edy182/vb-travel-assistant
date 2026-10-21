@@ -596,6 +596,26 @@ SCENARIOS2 += [
 ]
 
 
+# ---- closing several operations with one confirmation (document 50, step 11): the result is the state of the database ----
+
+def setup_two_elia_quotes(scene):
+    scene.elia = [quote(scene.conn, scene.tenant, scene.person, "Elia Duarte Chavez", "Cancún", kind="quote", price=str(price)) for price in (30000, 34000)]
+    scene.bystander = quote(scene.conn, scene.tenant, scene.person, "Julián Rivas Carmona", "Cancún", kind="quote", price="41000")   # another client's quote: it must stay open
+
+
+def check_both_quotes_closed(scene, baseline):
+    states = [one(scene, "SELECT status FROM operations WHERE tenant_id = %s AND id = " + str(op))[0] for op in scene.elia]
+    kept = one(scene, "SELECT status FROM operations WHERE tenant_id = %s AND id = " + str(scene.bystander))[0]
+    return ([f"quote states {states}, expected both lost"] if states != ["lost", "lost"] else []) + ([f"another client's quote is {kept}"] if kept != "active" else [])
+
+
+SCENARIOS2 += [
+    P.Scenario("cerrar_dos_cotizaciones", ["Cierra las dos cotizaciones de Elia Duarte Chavez a Cancún, no le alcanzó el presupuesto"], {}, check_both_quotes_closed, setup=setup_two_elia_quotes),
+    P.Scenario("cerrar_dos_cotizaciones_preguntando", ["Cierra la cotización de Elia Duarte Chavez"], {"also": "if it asks which quote: las 2. If it asks why: desistió porque no le alcanzó el presupuesto"}, check_both_quotes_closed,
+               setup=setup_two_elia_quotes),
+]
+
+
 def play2(arm, scenario, scene, meter, key):
     """Like stage 1's `play`, but it stops as soon as the goal is reached (the check passes) and leaves the transcript for the checks that read the answer."""
     scene.transcript = []
