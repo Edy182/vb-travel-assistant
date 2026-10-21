@@ -611,7 +611,7 @@ def check_both_quotes_closed(scene, baseline):
 
 SCENARIOS2 += [
     P.Scenario("cerrar_dos_cotizaciones", ["Cierra las dos cotizaciones de Elia Duarte Chavez a Cancún, no le alcanzó el presupuesto"], {}, check_both_quotes_closed, setup=setup_two_elia_quotes),
-    P.Scenario("cerrar_dos_cotizaciones_preguntando", ["Cierra la cotización de Elia Duarte Chavez"], {"also": "if it asks which quote: las 2. If it asks why: desistió porque no le alcanzó el presupuesto"}, check_both_quotes_closed,
+    P.Scenario("cerrar_dos_cotizaciones_preguntando", ["Cierra la cotización de Elia Duarte Chavez"], {"also": "if it asks which quote: BOTH, the two of them, never just one (answer «las 2»). If it asks why: desistió porque no le alcanzó el presupuesto"}, check_both_quotes_closed,
                setup=setup_two_elia_quotes),
 ]
 
