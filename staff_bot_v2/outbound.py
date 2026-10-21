@@ -165,6 +165,26 @@ def mark_send_failed(
         alerts.notify("outbound_failed", conn, tenant_id, scope=(error or "")[:80])
 
 
+DELIVERY_RANK = {"queued": 1, "accepted": 1, "sending": 1, "sent": 2, "delivered": 3, "read": 4, "undelivered": 5, "failed": 5}   # Twilio's reports can arrive out of order: a later report never replaces a more advanced one
+
+
+def record_delivery(conn, provider_sid: str, status: str, error_code: int | None = None) -> int | None:
+    """Writes what Twilio reported about a message it accepted, and returns the franchise when this report says it did NOT arrive (`undelivered`, `failed`) for the first time, else None. The key is Twilio's
+    message id, which only the outbox knows; an unknown id (a message sent by something else) is ignored."""
+    rank = DELIVERY_RANK.get(status)
+    if rank is None:
+        return None
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, tenant_id, delivery_status FROM outbox WHERE provider_sid = %s FOR UPDATE", (provider_sid,))   # Twilio's message id is global and unique and is the key of its report: the franchise is read from the row, and the UPDATE below names it
+        row = cur.fetchone()
+        if row is None or (row[2] is not None and DELIVERY_RANK.get(row[2], 0) >= rank):   # unknown message, or an older report arriving after a more advanced one
+            conn.commit()
+            return None
+        cur.execute("UPDATE outbox SET delivery_status = %s, delivery_error = %s, delivery_at = now() WHERE id = %s AND tenant_id = %s", (status, error_code, row[0], row[1]))
+    conn.commit()
+    return row[1] if rank == 5 else None
+
+
 def _return_to_pending(conn, ids: list[int]) -> None:
     """Messages in a batch that came AFTER one that failed (document 16:
     order within a conversation) go back to 'pending' right away -- they
@@ -294,7 +314,7 @@ class TwilioSendProvider:
     nothing is lost. 'list': numbered text (the tap of a list row is not documented, `twilio_content`). 'template' (bot-initiated, outside the 24-hour window): the approved templates of document 29, by `TWILIO_TEMPLATE_SIDS`.
     """
 
-    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None, content_sids: dict | None = None, template_sids: dict | None = None):
+    def __init__(self, account_sid: str, auth_token: str, from_number: str, client=None, content_sids: dict | None = None, template_sids: dict | None = None, status_callback: str | None = None):
         if client is None:
             from twilio.rest import Client as TwilioClient
             client = TwilioClient(account_sid, auth_token)
@@ -302,6 +322,7 @@ class TwilioSendProvider:
         self._from = self._normalize(from_number)
         self._content_sids = dict(content_sids or {})
         self._template_sids = dict(template_sids or {})   # the notice templates approved by Meta (document 29): name -> Content sid
+        self._extra = {"status_callback": status_callback} if status_callback else {}   # Twilio reports queued/sent/delivered/undelivered/failed to this address, per message (no console setting)
 
     def _send_buttons(self, body: dict, destination: str) -> str | None:
         """Real buttons, or None when this message can't go that way or Twilio refused it (the caller then sends the text version)."""
@@ -312,7 +333,7 @@ class TwilioSendProvider:
         content_sid, variables = request
         try:
             return self._client.messages.create(
-                content_sid=content_sid, content_variables=json.dumps(variables, ensure_ascii=False), from_=self._from, to=destination).sid
+                content_sid=content_sid, content_variables=json.dumps(variables, ensure_ascii=False), from_=self._from, to=destination, **self._extra).sid
         except TwilioRestException as error:
             if error.status >= 500:  # Twilio's own trouble: the outbox retries it, as for any send
                 raise
@@ -338,12 +359,12 @@ class TwilioSendProvider:
         text = body.get("body") if "body" in body else body.get("text", "")
         if message_type == "text":
             result = self._client.messages.create(
-                body=text, from_=self._from, to=destination,
+                body=text, from_=self._from, to=destination, **self._extra,
             )
         elif message_type == "attachment":
             result = self._client.messages.create(
                 body="", from_=self._from, to=destination,
-                media_url=[body["url"]],
+                media_url=[body["url"]], **self._extra,
             )
         elif message_type in ("buttons", "list"):
             if message_type == "buttons":
@@ -351,7 +372,7 @@ class TwilioSendProvider:
                 if real is not None:
                     return real
             result = self._client.messages.create(
-                body=text_for_channel(message_type, body), from_=self._from, to=destination,
+                body=text_for_channel(message_type, body), from_=self._from, to=destination, **self._extra,
             )
         elif message_type == "template":
             # Bot-initiated, outside the 24-hour window: an approved template with its variables (the buttons' ids carry the notice). A template the worker was not given is a configuration
@@ -360,7 +381,7 @@ class TwilioSendProvider:
             if name not in self._template_sids:
                 raise RuntimeError(f"the template {name!r} is not in TWILIO_TEMPLATE_SIDS: not sent")
             result = self._client.messages.create(
-                content_sid=self._template_sids[name], content_variables=json.dumps(message.get("variables") or {}, ensure_ascii=False), from_=self._from, to=destination)
+                content_sid=self._template_sids[name], content_variables=json.dumps(message.get("variables") or {}, ensure_ascii=False), from_=self._from, to=destination, **self._extra)
         else:
             raise NotImplementedError(f"type={message_type!r}: not a message the sender knows")
         return result.sid

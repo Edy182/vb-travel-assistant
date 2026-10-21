@@ -256,7 +256,8 @@ def run_worker(stop: threading.Event | None = None) -> None:
     content_sids = twilio_content.parse_sids(os.environ.get("TWILIO_CONTENT_SIDS"))  # a malformed one stops the start, not the first message
     template_sids = twilio_content.parse_template_sids(os.environ.get("TWILIO_TEMPLATE_SIDS"))   # only the templates Meta approved: until then nothing bot-initiated is sent
     provider = outbound.TwilioSendProvider(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"],
-                                           env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids, template_sids=template_sids)
+                                           env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids, template_sids=template_sids,
+                                           status_callback=env["PUBLIC_BASE_URL"].rstrip("/") + "/webhook/whatsapp/status")   # Twilio reports each message's fate here (delivered, undelivered, failed)
     log.info("buttons: %s", "real (%s templates)" % len(content_sids) if content_sids else "numbered text (TWILIO_CONTENT_SIDS is not set)")
 
     def send_forever():

@@ -606,6 +606,9 @@ def _create_conversation_and_control(cur) -> None:
     # field nobody can check against what the person actually read (document 20, section 1).
     # Nullable and without a foreign key: old rows stay valid, and an operation deleted later does not block the queue.
     cur.execute("ALTER TABLE outbox ADD COLUMN IF NOT EXISTS operation_id INTEGER")
+    cur.execute("ALTER TABLE outbox ADD COLUMN IF NOT EXISTS delivery_status TEXT")      # what Twilio reported after accepting it: queued, sent, delivered, read, undelivered, failed (document 27, addendum 2026-10-21)
+    cur.execute("ALTER TABLE outbox ADD COLUMN IF NOT EXISTS delivery_error INTEGER")    # its error code when it did not arrive (63016: the 24-hour window was closed)
+    cur.execute("ALTER TABLE outbox ADD COLUMN IF NOT EXISTS delivery_at TIMESTAMPTZ")
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_outbox_idempotency_key
         ON outbox (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL
