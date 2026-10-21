@@ -171,6 +171,17 @@ def test_the_stage_of_a_client_comes_from_its_active_sales_only(sold, last_purch
     assert client_stage(sold, last_purchase, date(2026, 10, 17)) == expected
 
 
+@pytest.mark.parametrize("open_quotes, trips, expected", [
+    (1, 1, "prospecto"),             # an open quote: still a prospect
+    (0, 0, "prospecto"),             # nothing at all yet
+    (0, 2, "prospecto_perdido"),     # everything it had is closed without a sale
+    (1, 3, "prospecto"),             # one lost, one open
+])
+def test_a_client_without_sales_is_a_lost_prospect_only_when_nothing_of_it_is_open(open_quotes, trips, expected):
+    from staff_bot_v2.panel_api import client_stage
+    assert client_stage(0, None, date(2026, 10, 17), open_quotes=open_quotes, trips=trips) == expected
+
+
 def test_each_client_is_in_the_stage_its_sales_say(panel):
     quote(panel.conn, panel.tenant, panel.person, "Solo Cotiza Uno", "Cancún")
     sale(panel, "Una Compra Dos", "Los Cabos")
@@ -181,8 +192,19 @@ def test_each_client_is_in_the_stage_its_sales_say(panel):
     old = sale(panel, "Hace Años Cinco", "Japón")
     set_dates(panel.conn, old, sale_date=date(2024, 1, 10))
     stages = {n: _client_row(panel, n)["etapa"] for n in ("Solo Cotiza Uno", "Una Compra Dos", "Recurrente Tres", "Cancelada Cuatro", "Hace Años Cinco")}
-    assert stages == {"Solo Cotiza Uno": "prospecto", "Una Compra Dos": "primera_compra", "Recurrente Tres": "recurrente", "Cancelada Cuatro": "prospecto", "Hace Años Cinco": "inactivo"}
+    assert stages == {"Solo Cotiza Uno": "prospecto", "Una Compra Dos": "primera_compra", "Recurrente Tres": "recurrente", "Cancelada Cuatro": "prospecto_perdido", "Hace Años Cinco": "inactivo"}
     assert _client_row(panel, "Hace Años Cinco")["ultima_compra"] == "2024-01-10"
+
+
+def test_a_client_whose_quotes_were_all_lost_is_a_lost_prospect_and_an_open_quote_brings_it_back(panel):
+    first = quote(panel.conn, panel.tenant, panel.person, "Perdidas Dos Cotizaciones", "Cancún", status="lost")
+    second = quote(panel.conn, panel.tenant, panel.person, "Perdidas Dos Cotizaciones", "Cancún", status="lost")
+    _same_client(panel, first, second)
+    assert _client_row(panel, "Perdidas Dos Cotizaciones")["etapa"] == "prospecto_perdido"
+    third = quote(panel.conn, panel.tenant, panel.person, "Perdidas Dos Cotizaciones", "Tokio")
+    _same_client(panel, first, second, third)
+    row = _client_row(panel, "Perdidas Dos Cotizaciones")
+    assert row["etapa"] == "prospecto" and "abiertas" not in row
 
 
 def test_what_a_client_earned_is_its_commission_and_a_sale_without_one_is_counted_apart(panel):

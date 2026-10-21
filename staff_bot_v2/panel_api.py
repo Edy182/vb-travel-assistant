@@ -92,12 +92,13 @@ def _clients_rows(conn, tenant_id: int, limit: int = MAX_CLIENTS) -> list[dict]:
     """`ultimo`: the booking day of the client's latest operation (the sale date, else the quote date, else the day it was registered: the same «booking day» the reports use). It was the day it was
     REGISTERED, which for a past sale loaded later is the day of the loading and not when the client bought (2026-10-06, Edgar). Any operation counts, a quote and a closed one too.
     `viajes` counts a trip ONCE, like the reports do (2026-10-17): what they leave out (a data entry error, the options of a trip that were not chosen, every open option but the latest) is not a trip of the client.
-    `ultima_compra`: the booking day of the latest ACTIVE sale, for the stage."""
+    `ultima_compra`: the booking day of the latest ACTIVE sale, for the stage. `abiertas`: its open quotes, for the stage (it is taken out of the row before the API sends it)."""
     with conn.cursor() as cur:
         cur.execute(f"""
             SELECT c.id, c.name AS nombre, COALESCE(c.phone_e164, '') AS telefono, COALESCE(c.email, '') AS email,
                    count(o.id) AS viajes,
                    count(o.id) FILTER (WHERE o.type = 'sale' AND o.status = 'active') AS vendidos,
+                   count(o.id) FILTER (WHERE o.type = 'quote' AND o.status = 'active') AS abiertas,
                    (SELECT COALESCE(jsonb_object_agg(t.moneda, t.total), '{{}}'::jsonb)
                       FROM (SELECT x.currency AS moneda, sum(x.sale_price) AS total FROM operations x
                             WHERE x.client_id = c.id AND x.tenant_id = c.tenant_id AND x.type = 'sale' AND x.status = 'active' GROUP BY 1) t) AS vendido_por_moneda,
@@ -331,15 +332,18 @@ def commissions(conn, tenant_id: int, months: int = 12, rates: Rates | None = No
 
 
 # The stages of a client, the lifecycle of the travel CRM guides (prospect, first-time booker, repeat client, lapsed: https://atlasperk.com/guides/crm-automation-for-travel/segmentation/), from
-# the ACTIVE sales only. «Inactivo» is a client whose latest purchase is older than this; a year because a trip is bought about once a year. Heuristic, unmeasured: what would replace it is the
+# the ACTIVE sales and, for who has bought nothing, the open quotes. «Inactivo» is a client whose latest purchase is older than this; a year because a trip is bought about once a year. Heuristic, unmeasured: what would replace it is the
 # gap between the first and the second purchase of the clients of the franchises.
 INACTIVE_AFTER_DAYS = 365
 MIN_SALES_FOR_RATE = 5
 
 
-def client_stage(sold: int, last_purchase: str | None, today: date) -> str:
+def client_stage(sold: int, last_purchase: str | None, today: date, *, open_quotes: int = 0, trips: int = 0) -> str:
+    """Who has bought nothing is a prospect while something of theirs is open; once everything they had is closed without a sale (a lost quote, a cancelled sale) they are a LOST prospect, the way Zendesk Sell moves a contact
+    to «Lost Prospect» when its deal is lost and back to «Current Prospect» when a new deal is opened (2026-10-21, Edgar: a client whose quotes were all lost still showed as prospect). A client with no operations at all
+    stays a prospect."""
     if not sold:
-        return "prospecto"
+        return "prospecto_perdido" if trips and not open_quotes else "prospecto"
     if last_purchase and (today - date.fromisoformat(last_purchase)).days > INACTIVE_AFTER_DAYS:
         return "inactivo"
     return "primera_compra" if sold == 1 else "recurrente"
@@ -349,7 +353,7 @@ def clients(conn, tenant_id: int, limit: int = MAX_CLIENTS, rates: Rates | None 
     rows = _clients_rows(conn, tenant_id, limit)
     today = today or date.today()
     for row in rows:
-        row["etapa"] = client_stage(row["vendidos"], row["ultima_compra"], today)
+        row["etapa"] = client_stage(row["vendidos"], row["ultima_compra"], today, open_quotes=row.pop("abiertas"), trips=row["viajes"])
     with conn.cursor() as cur:
         cur.execute("SELECT client_id, currency, sale_price, COALESCE(sale_date, created_at::date), id FROM operations WHERE tenant_id = %s AND type = 'sale' AND status = 'active'", (tenant_id,))
         ops = cur.fetchall()
