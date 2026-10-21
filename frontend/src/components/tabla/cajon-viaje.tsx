@@ -19,6 +19,9 @@ import { RiFileTextLine, RiDeleteBinLine } from "@remixicon/react";
 import { getDocumentos, eliminarDocumento, getEdicionVenta, reactivarVenta } from "@/lib/api";
 import { useSesion } from "@/hooks/useSesion";
 import { EditarViaje } from "@/components/tabla/editar-viaje";
+import { AgregarOpcion } from "@/components/tabla/agregar-opcion";
+import { ElegirOpcion } from "@/components/tabla/elegir-opcion";
+import { enlaceWhatsApp } from "@/components/inicio";
 import { CerrarViaje } from "@/components/tabla/cerrar-viaje";
 import {
   Drawer,
@@ -36,7 +39,7 @@ import { Divider } from "@/components/tremor/Divider";
 import { cuando, dinero, equivalente, equivalentePrecio, fecha, mes } from "@/components/panel";
 import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
-import { IconoOpcion, esPrincipal, numeroDeOpcion, opcionesDe } from "@/components/opciones-viaje";
+import { IconoOpcion, esPrincipal, mensajeParaElCliente, numeroDeOpcion, opcionesDe } from "@/components/opciones-viaje";
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
@@ -175,17 +178,25 @@ export function CajonViaje({
   const [editando, setEditando] = useState(false);
   const [cerrando, setCerrando] = useState(false);
   const [reactivando, setReactivando] = useState(false);
+  const [agregando, setAgregando] = useState(false);
+  const [eligiendo, setEligiendo] = useState(false);
   const idDelViaje = viaje?.id;
 
   // Al cerrar el cajón, o al abrir otra venta, se vuelve a la vista de lectura.
   useEffect(() => {
     setEditando(false);
     setCerrando(false);
+    setAgregando(false);
+    setEligiendo(false);
   }, [abierto, idDelViaje]);
 
   if (!viaje) return null;
   const puedeCambiar = esDueno && !verComo;
   const opciones = opcionesDe(viaje);
+  const puedeAgregar = !verComo && viaje.estatus === "cotizada";   // cualquier persona registra: la opción queda a su nombre
+  const otrasAbiertas = opciones.filter((o) => o.viaje.id !== viaje.id && o.viaje.estatus === "cotizada").length;
+  const mensaje = mensajeParaElCliente(viaje);
+  const enlaceMensaje = mensaje ? enlaceWhatsApp(viaje.cliente_telefono || "", mensaje) : null;
   const abierta = viaje.estatus === "vendida" || viaje.estatus === "cotizada";
   const cerrada = viaje.estatus === "perdida" || viaje.estatus === "cancelada";
 
@@ -238,28 +249,58 @@ export function CajonViaje({
             {opciones.length > 1 ? ` · Opción ${numeroDeOpcion(viaje)}` : ""}
             {esPrincipal(viaje) ? <Badge variant="neutral" className="ml-2">Principal</Badge> : null}
           </DrawerDescription>
-          {!editando && !cerrando && opciones.length > 1 ? (
-            <div role="tablist" aria-label="Opciones de este viaje" className="-mb-2 mt-3 flex flex-wrap items-center gap-1">
-              {opciones.map(({ viaje: o, numero }) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={o.id === viaje.id}
-                  onClick={() => (o.id !== viaje.id ? onElegirOtra?.(o) : undefined)}
-                  className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm ${
-                    o.id === viaje.id ? "border-cyan-600 font-semibold text-cyan-700" : "border-transparent text-gray-600 hover:text-gray-900"
-                  }`}
-                >
-                  <IconoOpcion estatus={o.estatus} />
-                  Opción {numero}
+          {!editando && !cerrando && !agregando && !eligiendo && (opciones.length > 1 || puedeAgregar) ? (
+            <div className="-mb-2 mt-3 flex flex-wrap items-center gap-1">
+              {opciones.length > 1 ? (
+                <div role="tablist" aria-label="Opciones de este viaje" className="flex flex-wrap items-center gap-1">
+                  {opciones.map(({ viaje: o, numero }) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={o.id === viaje.id}
+                      onClick={() => (o.id !== viaje.id ? onElegirOtra?.(o) : undefined)}
+                      className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm ${
+                        o.id === viaje.id ? "border-cyan-600 font-semibold text-cyan-700" : "border-transparent text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      <IconoOpcion estatus={o.estatus} />
+                      Opción {numero}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {puedeAgregar ? (
+                <button type="button" onClick={() => setAgregando(true)} className="ml-auto inline-flex min-h-11 items-center px-2 text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                  + Agregar opción
                 </button>
-              ))}
+              ) : null}
             </div>
           ) : null}
         </DrawerHeader>
 
-        {cerrando ? (
+        {agregando ? (
+          <AgregarOpcion
+            viaje={viaje}
+            onCancelar={() => setAgregando(false)}
+            onHecha={() => {
+              setAgregando(false);
+              onCambio(false);
+              onGuardado?.();
+            }}
+          />
+        ) : eligiendo ? (
+          <ElegirOpcion
+            viaje={viaje}
+            otrasAbiertas={otrasAbiertas}
+            onCancelar={() => setEligiendo(false)}
+            onHecha={() => {
+              setEligiendo(false);
+              onCambio(false);
+              onGuardado?.();
+            }}
+          />
+        ) : cerrando ? (
           <CerrarViaje
             ventaId={viaje.id}
             cliente={viaje.cliente_nombre}
@@ -351,6 +392,18 @@ export function CajonViaje({
             </>
           ) : null}
 
+          {mensaje && enlaceMensaje ? (
+            <>
+              <Divider />
+              <p className="text-sm text-gray-500 dark:text-gray-500">Mensaje para el cliente</p>
+              <p className="mt-1 text-xs text-gray-500">Se abre en WhatsApp ya escrito; tú lo revisas y le das enviar. No lleva proveedor ni comisión.</p>
+              <pre className="mt-2 whitespace-pre-wrap rounded-md bg-gray-50 p-3 font-sans text-sm text-gray-900 dark:bg-gray-900 dark:text-gray-50">{mensaje}</pre>
+              <a href={enlaceMensaje} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center rounded-md border border-cyan-600 px-4 text-sm font-medium text-cyan-700 hover:bg-cyan-50">
+                Enviar opciones por WhatsApp
+              </a>
+            </>
+          ) : null}
+
           <Documentos ventaId={viaje.id} />
 
           {viaje.notas ? (
@@ -365,8 +418,13 @@ export function CajonViaje({
         </DrawerBody>
 
         <DrawerFooter>
+          {puedeCambiar && viaje.estatus === "cotizada" ? (
+            <Button className="w-full" onClick={() => setEligiendo(true)}>
+              {opciones.length > 1 ? "Elegir esta opción" : "Convertir en venta"}
+            </Button>
+          ) : null}
           {puedeCambiar && abierta ? (
-            <Button className="w-full" onClick={() => setEditando(true)}>
+            <Button className="w-full" variant={viaje.estatus === "cotizada" ? "secondary" : undefined} onClick={() => setEditando(true)}>
               Editar
             </Button>
           ) : null}
