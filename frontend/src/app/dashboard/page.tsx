@@ -22,7 +22,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { paleta } from "@/lib/paleta";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, cuando, dinero, Equivalente, fecha, lineasDeDinero, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
-import { AvisoError, EncabezadoInicio, EsqueletoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaReactivar, TarjetaSeguimiento, enlaceWhatsApp, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
+import { AvisoError, EncabezadoInicio, EsqueletoInicio, FiltroPeriodo, PanelAtencion, TablaOperativa, TarjetaDestinos, TarjetaReactivar, TarjetaSeguimiento, type FilaOperativa, type PestanaOperativa } from "@/components/inicio";
 import { RiFileList3Line, RiHandCoinLine, RiPercentLine } from "@remixicon/react";
 import { FilaDeCifras } from "@/components/fila-de-cifras";
 import type { Cliente } from "@/components/tabla/columnas-clientes";
@@ -271,13 +271,6 @@ export default function ResumenPage() {
   // Los mensajes de WhatsApp ya escritos: quien abre el chat los revisa y le da enviar (nada se manda solo). Sin presentación ni saludo con el nombre: al cliente ya le escribió la agencia.
   const mensajeSeguimiento = (destino: string) =>
     `¿Pudiste revisar la cotización a ${destino}? Con gusto resuelvo cualquier duda o la ajusto.`;
-  const mensajeCobro = (destino: string, monto: string, limite: string) =>
-    `Sobre el saldo pendiente de tu viaje a ${destino}: ${monto}${limite ? `, con fecha límite ${limite}` : ""}. ¿Te ayudo con el pago?`;
-  const telefonoDe = new Map(viajes.map((v) => [v.id, v.cliente_telefono ?? ""]));
-  const atajo = (telefono: string | undefined, mensaje: string, titulo: string) => {
-    const href = enlaceWhatsApp(telefono ?? "", mensaje);
-    return href ? { href, titulo } : undefined;
-  };
 
   // Las cotizaciones abiertas, las que llevan más tiempo primero (la fecha de una cotización es el día en que se hizo).
   const abiertasLista = viajes
@@ -302,7 +295,6 @@ export default function ResumenPage() {
     fecha: fecha(v.fecha_ida) || "—",
     pastilla: { texto: v.estatus, punto: PUNTO[v.estatus] ?? "bg-slate-400" },
     total: dinero(v.precio_venta, v.moneda),
-    whatsapp: v.estatus === "cotizada" && !v.opcion_oculta ? atajo(v.cliente_telefono, mensajeSeguimiento(v.destino), `Escribirle a ${v.cliente_nombre} por WhatsApp para dar seguimiento a su cotización`) : undefined,
   });
   const pestanas: PestanaOperativa[] = [
     { id: "todos", etiqueta: "Todos", filas: viajes.slice(0, 40).map(filaDe), vacio: { titulo: "Todavía no hay viajes", texto: "Registra uno desde WhatsApp y aparece aquí." } },
@@ -343,7 +335,6 @@ export default function ResumenPage() {
               <Equivalente monto={falta} moneda={v.moneda} tc={v.tipo_cambio_hoy} hoy />
             </span>
           ),
-          whatsapp: atajo(telefonoDe.get(v.id), mensajeCobro(v.destino, dinero(falta, v.moneda), fecha(v.fecha_limite_pago)), `Recordarle el pago a ${v.cliente_nombre} por WhatsApp`),
         };
       }),
     },
