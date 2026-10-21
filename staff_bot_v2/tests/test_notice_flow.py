@@ -277,3 +277,85 @@ def test_a_draft_notice_has_only_its_two_buttons_and_the_other_notices_do_not_ha
     for action in ("resume", "discard"):
         assert "ya no está vigente" in text_of(scene.say(button=f"notice:{paying}:{action}"))
 
+
+# ---- «Se cayó» and «Sí, cerrarla» are about the TRIP: they close its other open options too (document 17, «A trip is followed once», step 11) ----
+
+def a_trip_with_two_options(scene, second_owner=None):
+    first = a_quote_op(scene)
+    second = a_quote_op(scene, owner=second_owner or scene.person)
+    scene.conn.execute("UPDATE operations SET alternative_of = %s WHERE id = %s", (first, second))   # the second is another option of the first's trip
+    scene.conn.commit()
+    return first, second
+
+
+def test_fell_through_on_a_trip_closes_every_open_option_with_one_confirmation(scene):
+    first, second = a_trip_with_two_options(scene)
+    older = a_notice(scene, first, kind="quote_followup", status="pending")                          # the older option's own waiting notice goes away with it
+    notice = a_notice(scene, second, kind="quote_followup")
+    scene.say(button=f"notice:{notice}:fell_through")
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    sent = scene.say("2")
+    shown = text_of(sent)
+    assert "cerrar las 2 opciones de este viaje" in shown and "¿Las cierro así?" in shown and sent[-1][0] == "buttons"
+    assert values(scene, first, "status") == ("active",) and values(scene, second, "status") == ("active",)          # nothing before the tap
+    done = text_of(scene.say(button=proposal_button(sent, "ok")))
+    assert "Marqué como perdidas las 2 cotizaciones" in done
+    assert values(scene, first, "status", "closure_reason") == ("lost", "Sin respuesta") and values(scene, second, "status", "closure_reason") == ("lost", "Sin respuesta")
+    assert status_of(scene, older) == "dismissed"
+
+
+def test_close_quote_of_the_fourth_message_also_closes_the_trip(scene):
+    first, second = a_trip_with_two_options(scene)
+    notice = a_notice(scene, second, kind="quote_followup", stage=4)
+    scene.say(button=f"notice:{notice}:close_quote")
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    sent = scene.say("2")
+    scene.say(button=proposal_button(sent, "ok"))
+    assert values(scene, first, "status") == ("lost",) and values(scene, second, "status") == ("lost",)
+
+
+def test_an_option_of_somebody_else_stays_open_unless_the_person_is_the_franchise_owner(scene):
+    other = make_salesperson(scene.conn, scene.tenant)
+    first, second = a_trip_with_two_options(scene, second_owner=scene.person)
+    scene.conn.execute("UPDATE operations SET vendedor_id = %s WHERE id = %s", (other, first))
+    scene.conn.commit()
+    notice = a_notice(scene, second, kind="quote_followup")
+    scene.say(button=f"notice:{notice}:fell_through")
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    sent = scene.say("2")
+    assert "¿La cancelo así?" in text_of(sent)                                                       # only their own: the single closing
+    scene.say(button=proposal_button(sent, "ok"))
+    assert values(scene, second, "status") == ("lost",) and values(scene, first, "status") == ("active",)
+
+
+def test_the_franchise_owner_closes_the_options_of_the_others_too(conn, tmp_path):
+    from staff_bot_v2.tests.test_turn import Scene
+    scene = Scene(conn, tmp_path, owner=True)
+    other = make_salesperson(conn, scene.tenant)
+    first, second = a_trip_with_two_options(scene)
+    conn.execute("UPDATE operations SET vendedor_id = %s WHERE id = %s", (other, first))
+    conn.commit()
+    notice = a_notice(scene, second, kind="quote_followup")
+    scene.say(button=f"notice:{notice}:fell_through")
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    sent = scene.say("2")
+    scene.say(button=proposal_button(sent, "ok"))
+    assert values(scene, first, "status") == ("lost",) and values(scene, second, "status") == ("lost",)
+
+
+def test_corregir_and_descartar_on_a_trip_closing_write_nothing(scene):
+    first, second = a_trip_with_two_options(scene)
+    notice = a_notice(scene, second, kind="quote_followup")
+    scene.say(button=f"notice:{notice}:fell_through")
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    sent = scene.say("2")
+    assert "no las cierro" in text_of(scene.say(button=proposal_button(sent, "fix")))
+    assert values(scene, first, "status") == ("active",) and values(scene, second, "status") == ("active",)
+
+
+def test_a_lone_quote_and_an_overdue_sale_keep_the_single_closing(scene):
+    operation = a_quote_op(scene)
+    notice = a_notice(scene, operation, kind="quote_followup")
+    scene.say(button=f"notice:{notice}:fell_through")
+    scene.model.will(answers(), reason(reason="Sin respuesta"))
+    assert "¿La cancelo así?" in text_of(scene.say("2"))

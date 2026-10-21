@@ -188,12 +188,12 @@ def cancel_summary(*, kind: str, client: str, destination: str, folio: int | Non
     return text
 
 
-def cancel_many_summary(*, rows: list[tuple[str, str, str, int | None, str | None]], reason: str, detail: str | None = None) -> str:
+def cancel_many_summary(*, rows: list[tuple[str, str, str, int | None, str | None]], reason: str, detail: str | None = None, same_trip: bool = False) -> str:
     """The summary of closing SEVERAL operations with one confirmation (document 50, step 11): one line per operation WITH its reference (two quotes to the same place are told apart only by it),
     the reason once. `rows` are (kind, client, destination, folio, payments note)."""
     kinds = {kind for kind, *_ in rows}
     if kinds == {"quote"}:
-        what = f"cerrar las {len(rows)} cotizaciones (se marcan como perdidas)"
+        what = f"cerrar las {len(rows)} opciones de este viaje (se marcan como perdidas)" if same_trip else f"cerrar las {len(rows)} cotizaciones (se marcan como perdidas)"
     elif kinds == {"sale"}:
         what = f"cancelar las {len(rows)} ventas"
     else:

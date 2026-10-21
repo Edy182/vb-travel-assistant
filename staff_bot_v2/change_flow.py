@@ -28,7 +28,7 @@ from datetime import date
 from decimal import Decimal
 
 from staff_bot_v2 import permissions
-from staff_bot_v2 import cancel_agent, change_agent, confirm, llm, register_agent, spend, wording
+from staff_bot_v2 import alternatives, cancel_agent, change_agent, confirm, llm, register_agent, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
@@ -263,14 +263,14 @@ def _propose_change(conn, user: User, operation: OperationForChange, changes: li
 
 # ---- request 6: cancel ----
 
-def _ask_reason(conn, user: User, operation: OperationForChange, text: str, note: str | None = None) -> dict:
-    subject = {"flow": FLOW, "purpose": "reason", "path": "cancel", "operation_id": operation.id, "text": text, "what": _what(operation), "note": note}
+def _ask_reason(conn, user: User, operation: OperationForChange, text: str, note: str | None = None, *, trip: bool = False) -> dict:
+    subject = {"flow": FLOW, "purpose": "reason", "path": "cancel", "operation_id": operation.id, "text": text, "what": _what(operation), "note": note, **({"trip": True} if trip else {})}
     _, messages = afd.open_question(conn, user["tenant_id"], user["salesperson_id"], QuestionKind.CLOSURE_REASON, subject, [], operation_id=operation.id)
     return _ask(messages, operation.id)
 
 
 def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: int, text: str, *, asked: bool = False, note: str | None = None,
-                agent_adapter: llm.ProviderAdapter | None = None) -> dict:
+                agent_adapter: llm.ProviderAdapter | None = None, trip: bool = False) -> dict:
     """From an operation and a message to: the confirmation of the cancellation, the question of why, or the reason nothing was done. `asked`: the text is the answer to "why?"."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
     operation = load_operation(conn, tenant_id, operation_id)
@@ -291,16 +291,16 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
         if cancel_agent.enabled():   # EXPERIMENT (CANCEL_AGENT, document 08): the agent reads, and may ask or reply in its own words
             agent_read = cancel_agent.agent_read(conn, tenant_id, agent_adapter or adapter, message_text=text, asked=asked, salesperson_id=person)
             if agent_read.reason is None and not agent_read.ask and not agent_read.say:
-                return _ask_reason(conn, user, operation, text, "No me quedó claro.")
+                return _ask_reason(conn, user, operation, text, "No me quedó claro.", trip=trip)
             reading = agent_read.reason or CheckedReason("other")
         else:
             reading = interpret_reason(conn, tenant_id, adapter, message_text=text, asked=asked, salesperson_id=person)
     except llm.InvalidOutputError:
-        return _ask_reason(conn, user, operation, text, "No me quedó claro.")   # a model failure never loses the cancellation: the list is shown again
+        return _ask_reason(conn, user, operation, text, "No me quedó claro.", trip=trip)   # a model failure never loses the cancellation: the list is shown again
     if agent_read is not None and agent_read.say:   # its own words: nothing is cancelled; in the middle of the question of why they go in front of the list
-        return _ask_reason(conn, user, operation, text, agent_read.say) if asked else with_focus(_say(ResultType.GENERAL_ANSWER, text=agent_read.say), operation.id)
+        return _ask_reason(conn, user, operation, text, agent_read.say, trip=trip) if asked else with_focus(_say(ResultType.GENERAL_ANSWER, text=agent_read.say), operation.id)
     if agent_read is not None and agent_read.ask:   # its question in front of the same numbered list
-        return _ask_reason(conn, user, operation, text, agent_read.ask)
+        return _ask_reason(conn, user, operation, text, agent_read.ask, trip=trip)
     if reading.intent == "reactivate":
         return _not_done(NOT_CANCELLED.format(word=wording.closed_word(operation.type)), operation.id)
     if reading.intent == "delete":
@@ -308,12 +308,13 @@ def cancel_step(conn, adapter: llm.ProviderAdapter, user: User, operation_id: in
     if reading.reason is None:
         if reading.overruled:
             note = f"{note + ' ' if note else ''}¿Fue un error de captura? Dime «error de captura» si es eso, o elige otro motivo."
-        return _ask_reason(conn, user, operation, text, note)
-    return _propose_cancel(conn, user, operation, reading.reason, reading.detail, text)
+        return _ask_reason(conn, user, operation, text, note, trip=trip)
+    return (_propose_cancel_trip if trip else _propose_cancel)(conn, user, operation, reading.reason, reading.detail, text)
 
 
-def start_cancel(conn, user: User, operation_id: int) -> dict:
-    """"Cancelar venta" on an overdue-payment notice (document 17): no model, the button says the intent. The same checks as `cancel_step`, then the reason is asked and the usual confirmation follows."""
+def start_cancel(conn, user: User, operation_id: int, *, trip: bool = False) -> dict:
+    """"Cancelar venta" on an overdue-payment notice (document 17): no model, the button says the intent. The same checks as `cancel_step`, then the reason is asked and the usual confirmation follows.
+    `trip`: the tap of «Se cayó» or «Sí, cerrarla» on a quote's follow-up, which is about the TRIP (document 17, «A trip is followed once»): the closing then covers its other open options."""
     operation = load_operation(conn, user["tenant_id"], operation_id)
     if operation is None:
         return _say(ResultType.NOT_FOUND)
@@ -321,7 +322,7 @@ def start_cancel(conn, user: User, operation_id: int) -> dict:
         return _say(ResultType.NO_PERMISSION, who=NO_PERMISSION_WHO)
     if not operation.open:
         return _not_done(ALREADY_CLOSED.format(word=wording.closed_word(operation.type)), operation.id)
-    return _ask_reason(conn, user, operation, "")
+    return _ask_reason(conn, user, operation, "", trip=trip)
 
 
 def _maybe_move_to_client(conn, adapter: llm.ProviderAdapter, user: User, operation: OperationForChange, text: str) -> dict | None:
@@ -379,7 +380,22 @@ def _propose_cancel(conn, user: User, operation: OperationForChange, reason: str
     return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
 
 
-def _propose_cancel_many(conn, user: User, operations: list[OperationForChange], reason: str, detail: str | None, text: str) -> dict:
+def _propose_cancel_trip(conn, user: User, operation: OperationForChange, reason: str, detail: str | None, text: str) -> dict:
+    """The closing of a TRIP (document 17, step 11): a quote's follow-up asks about the trip and the group counts once, so «Se cayó» closes the other open options this person may close, with ONE confirmation. The
+    ones that belong to somebody else (and this person is not the franchise owner) stay open and their owner is asked on their own, as before. One option, or a sale: the single closing."""
+    tenant_id, person, is_owner = user["tenant_id"], user["salesperson_id"], user["role"] == "owner"
+    group = [operation]
+    if operation.type == "quote":
+        for option_id, _folio, owner in alternatives.open_options(conn, tenant_id, operation.id):
+            sibling = load_operation(conn, tenant_id, option_id) if can_change(owner, salesperson_id=person, is_owner=is_owner) else None
+            if sibling is not None and sibling.open:
+                group.append(sibling)
+    if len(group) == 1:
+        return _propose_cancel(conn, user, operation, reason, detail, text)
+    return _propose_cancel_many(conn, user, sorted(group, key=lambda o: o.id)[:MAX_CLOSED_TOGETHER], reason, detail, text, same_trip=True)
+
+
+def _propose_cancel_many(conn, user: User, operations: list[OperationForChange], reason: str, detail: str | None, text: str, *, same_trip: bool = False) -> dict:
     """ONE proposal that closes several operations (document 50, step 11). The system keeps one open proposal per person, so a second `_propose_cancel` in the same turn REPLACED the first and
     the agent said two were closed when one was (found 2026-10-20 in a real chat). Each operation keeps its own version for the optimistic lock; all are closed in one transaction or none."""
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
@@ -392,7 +408,7 @@ def _propose_cancel_many(conn, user: User, operations: list[OperationForChange],
         paid = payments_of(conn, tenant_id, o.id)
         rows.append((o.type, o.client, o.destination, o.folio,
                      (f"Tiene {paid.count} abono{'s' if paid.count != 1 else ''} por {format_money(paid.total, o.currency)}: los dejo registrados, no calculo reembolsos." if paid.count else None)))
-    return _ask(confirm.proposal_messages(proposal.id, cancel_many_summary(rows=rows, reason=reason, detail=detail)), operations[0].id)
+    return _ask(confirm.proposal_messages(proposal.id, cancel_many_summary(rows=rows, reason=reason, detail=detail, same_trip=same_trip)), operations[0].id)
 
 
 # ---- the confirmation ----
@@ -491,7 +507,7 @@ def answer(conn, adapter: llm.ProviderAdapter, user: User, outcome: AnswerOutcom
     if purpose == "scope":
         return change_step(conn, adapter, user, int(subject["operation_id"]), subject["text"], today=today, scope=chosen["value"], known=subject["changes"], agent_adapter=agent_adapter)
     if purpose == "reason":
-        return cancel_step(conn, adapter, user, int(subject["operation_id"]), chosen["text"], asked=True, note=None, agent_adapter=agent_adapter)
+        return cancel_step(conn, adapter, user, int(subject["operation_id"]), chosen["text"], asked=True, note=None, agent_adapter=agent_adapter, trip=bool(subject.get("trip")))
     raise ValueError(f"a {FLOW} question with no known purpose: {subject}")
 
 
