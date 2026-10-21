@@ -191,7 +191,8 @@ def choose_option(conn, tenant_id: int, salesperson_id: int, is_owner: bool, ope
     overrides = {"price": values.get("price"), "commission": values.get("commission"), "payment_due_date": values.get("payment_due_date"), "operation_date": values.get("operation_date") or today}
     data = loaded.data.with_(**{k: v for k, v in overrides.items() if v is not None}, currency=currency if currency in CURRENCIES else None,
                              commission_currency=currency if currency in CURRENCIES else loaded.data.commission_currency,
-                             supplier_name=values.get("supplier") or loaded.data.supplier_name, supplier_id=None if values.get("supplier") else loaded.data.supplier_id)
+                             supplier_name=values.get("supplier") or loaded.data.supplier_name, supplier_id=None if values.get("supplier") else loaded.data.supplier_id,
+                             paid_in_full=True if body.get("pagada") is True else None)   # «ya está pagada»: no due date is asked and the payment of the whole price is logged below, as in the chat and the new-sale form
     if not errors:
         for field in missing(data, today):
             errors.setdefault(FORM_KEY_OF.get(field, str(field.value)), _asked(FORM_KEY_OF.get(field, "")))
@@ -202,6 +203,9 @@ def choose_option(conn, tenant_id: int, salesperson_id: int, is_owner: bool, ope
     version = body.get("version") if isinstance(body.get("version"), int) and not isinstance(body.get("version"), bool) else loaded.version
     try:
         done, closed, kept = convert_and_close_options(conn, tenant_id, salesperson_id, is_owner, data, operation_id=operation_id, version_read=version, today=today)
+        if data.paid_in_full and data.price is not None:   # the payment of the whole price in the SAME transaction, with a key of its own: the operation
+            record_payment(conn, tenant_id, salesperson_id, operation_id=done.operation_id, amount=data.price, pay_date=data.operation_date or today,
+                           idempotency_key=f"panel-choose:{done.operation_id}", commit=False)
         conn.commit()
     except ConversionConflict as error:
         conn.rollback()
