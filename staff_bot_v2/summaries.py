@@ -267,11 +267,13 @@ def attach_document_summary(*, kind: str, client: str, destination: str, folio: 
     return text
 
 
-def move_client_summary(*, kind: str, client: str, destination: str, folio: int | None, to_client: str, to_operations: int, alone: bool) -> str:
+def move_client_summary(*, kind: str, client: str, destination: str, folio: int | None, to_client: str, to_operations: int, alone: bool, with_options: list | None = None) -> str:
     """The summary of moving an operation to another existing client: both names and what the other client already has, and when the first one is left with nothing."""
     what = "la venta" if kind == "sale" else "la cotización"
     has = f"tiene {to_operations} operación" + ("" if to_operations == 1 else "es")
     lines = [f"Esto entendí: pasar {what} a otro cliente que ya tienes:", f"• {_where(client, destination, folio)}", f"• Cliente: «{client}» → «{to_client}» ({has})"]
+    if with_options:
+        lines.append(f"• Pasan también las otras opciones del mismo viaje ({_folios(with_options)}): el viaje se mueve completo.")
     if alone:
         lines.append(f"• «{client}» se queda sin operaciones y se borra.")
     lines.append("¿La paso así?")

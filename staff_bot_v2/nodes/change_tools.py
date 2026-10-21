@@ -504,6 +504,34 @@ class Moved:
     client_after: str
     client_id: int
     client_deleted: bool   # the client it was moved from had no operation left and was deleted
+    also_moved: tuple = ()   # the folios of the OTHER options of the same trip, moved with it (the options of one trip share their client)
+
+
+def _trip_mates(cur, tenant_id: int, operation_id: int) -> list[tuple]:
+    """(id, folio, owner, client_id, client name) of the OTHER quotes of this operation's trip, any status, oldest first, locked. The trip is the group `COALESCE(alternative_of, id)` (document 06); a sold root is not moved."""
+    cur.execute(
+        """
+        SELECT o.id, o.folio_number, o.vendedor_id, o.client_id, c.name FROM operations o JOIN clients c ON c.id = o.client_id
+        WHERE o.tenant_id = %(t)s AND o.type = 'quote' AND o.id <> %(id)s
+          AND COALESCE(o.alternative_of, o.id) = (SELECT COALESCE(x.alternative_of, x.id) FROM operations x WHERE x.id = %(id)s AND x.tenant_id = %(t)s)
+        ORDER BY o.id FOR UPDATE OF o
+        """, {"t": tenant_id, "id": operation_id})
+    return cur.fetchall()
+
+
+def trip_mates(conn, tenant_id: int, operation_id: int) -> list[tuple]:
+    """For the summary that comes BEFORE the move: the same list, read-only."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT o.id, o.folio_number, o.vendedor_id, o.client_id, c.name FROM operations o JOIN clients c ON c.id = o.client_id
+            WHERE o.tenant_id = %(t)s AND o.type = 'quote' AND o.id <> %(id)s
+              AND COALESCE(o.alternative_of, o.id) = (SELECT COALESCE(x.alternative_of, x.id) FROM operations x WHERE x.id = %(id)s AND x.tenant_id = %(t)s)
+            ORDER BY o.id
+            """, {"t": tenant_id, "id": operation_id})
+        rows = cur.fetchall()
+    conn.commit()
+    return rows
 
 
 def move_operation_to_client(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, operation_id: int, client_id: int, version_read: int | None = None, proposal_id: int | None = None,
@@ -525,18 +553,27 @@ def move_operation_to_client(conn, tenant_id: int, salesperson_id: int, is_owner
                 raise ChangeConflict("ese cliente ya no existe")
             if client_id == operation.client_id:
                 raise ChangeConflict("esa operación ya es de ese cliente")
-            cur.execute("UPDATE operations SET client_id = %s, version = version + 1, updated_at = now() WHERE id = %s AND tenant_id = %s", (client_id, operation_id, tenant_id))
-            cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'changed', 'client', %s, %s, %s, 'ok')",
-                        (tenant_id, salesperson_id, operation_id, operation.client, row[0], proposal_id))
-            cur.execute("SELECT count(*) FROM operations WHERE client_id = %s AND tenant_id = %s", (operation.client_id, tenant_id))
-            deleted = cur.fetchone()[0] == 0   # the client it leaves has nothing left (closed operations count): it is the duplicate, and it goes (Edgar, 2026-10-10)
-            if deleted:
-                cur.execute("DELETE FROM clients WHERE id = %s AND tenant_id = %s RETURNING name, phone_e164, email", (operation.client_id, tenant_id))
-                for field, before in zip(("name", "phone", "email"), cur.fetchone()):   # what it had stays in the history, so the deletion can be undone by hand
-                    if before:
-                        cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, proposal_id, status) VALUES (%s, %s, 'client', %s, 'deleted', %s, %s, %s, 'ok')",
-                                    (tenant_id, salesperson_id, operation.client_id, field, before, proposal_id))
-            result = Moved(operation_id, operation.folio, operation.type, operation.destination, operation.client, row[0], client_id, deleted)
+            mates = _trip_mates(cur, tenant_id, operation_id)   # the other quotes of the same trip move WITH it (found 2026-10-21 by a random sequence: moving one option left the trip split between two clients)
+            for mate_id, _folio, mate_owner, _client, _name in mates:
+                if not can_change(mate_owner, salesperson_id=salesperson_id, is_owner=is_owner):
+                    raise ChangeConflict("ese viaje tiene otras opciones de otra persona: solo el dueño de la franquicia puede pasarlo completo")
+            leaving = {operation.client_id}
+            for who_id, who_folio, who_name, who_client in [(operation_id, operation.folio, operation.client, operation.client_id), *[(m[0], m[1], m[4], m[3]) for m in mates if m[3] != client_id]]:
+                cur.execute("UPDATE operations SET client_id = %s, version = version + 1, updated_at = now() WHERE id = %s AND tenant_id = %s", (client_id, who_id, tenant_id))
+                cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'changed', 'client', %s, %s, %s, 'ok')",
+                            (tenant_id, salesperson_id, who_id, who_name, row[0], proposal_id))
+                leaving.add(who_client)
+            deleted = False
+            for old_client in sorted(leaving - {client_id}):
+                cur.execute("SELECT count(*) FROM operations WHERE client_id = %s AND tenant_id = %s", (old_client, tenant_id))
+                if cur.fetchone()[0] == 0:   # the client it leaves has nothing left (closed operations count): it is the duplicate, and it goes (Edgar, 2026-10-10)
+                    deleted = deleted or old_client == operation.client_id
+                    cur.execute("DELETE FROM clients WHERE id = %s AND tenant_id = %s RETURNING name, phone_e164, email", (old_client, tenant_id))
+                    for field, before in zip(("name", "phone", "email"), cur.fetchone()):   # what it had stays in the history, so the deletion can be undone by hand
+                        if before:
+                            cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, proposal_id, status) VALUES (%s, %s, 'client', %s, 'deleted', %s, %s, %s, 'ok')",
+                                        (tenant_id, salesperson_id, old_client, field, before, proposal_id))
+            result = Moved(operation_id, operation.folio, operation.type, operation.destination, operation.client, row[0], client_id, deleted, tuple(m[1] for m in mates))
         if commit:
             conn.commit()
     except Exception:

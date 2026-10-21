@@ -33,7 +33,7 @@ from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import in_focus, with_focus
 from staff_bot_v2.nodes import ask_for_data as afd
 from staff_bot_v2.nodes.ask_for_data import AnswerOutcome, Option, QuestionKind
-from staff_bot_v2.nodes.change_tools import (FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value, settle_year,
+from staff_bot_v2.nodes.change_tools import (trip_mates, FIELDS, Change, ChangeConflict, OperationForChange, apply_changes, cancel_operation, can_change, is_risky, load_operation, parse_value, settle_year,
                                              move_operation_to_client, payments_of, reactivate_operation, record_cancel_intent, record_intent, record_move_intent, refusal, text_of)
 from staff_bot_v2.nodes.interpret_change import ChangeItem, check_items, interpret_change
 from staff_bot_v2.nodes.interpret_reason import CheckedReason, interpret_reason
@@ -350,12 +350,16 @@ def _maybe_move_to_client(conn, adapter: llm.ProviderAdapter, user: User, operat
 
 def _propose_move(conn, user: User, operation: OperationForChange, client_id: int, client_name: str, client_operations: int, text: str) -> dict:
     tenant_id, person = user["tenant_id"], user["salesperson_id"]
+    mates = [m for m in trip_mates(conn, tenant_id, operation.id)]   # the other options of the trip move with it
+    if any(not can_change(owner, salesperson_id=person, is_owner=user["role"] == "owner") for _id, _folio, owner, _client, _name in mates):
+        return _not_done("ese viaje tiene otras opciones de otra persona: solo el dueño de la franquicia puede pasarlo completo.", operation.id)
     data = {"operation_id": operation.id, "client_id": client_id, "client": client_name, "source_text": text[-500:]}
     proposal = confirm.create_proposal(conn, tenant_id, person, ACTION_MOVE_CLIENT, data, version_read=operation.version,
                                        before={"operation_id": operation.id, "version": operation.version, "client_id": operation.client_id, "client": operation.client})
     record_move_intent(conn, tenant_id, person, operation.id, client_name, proposal.id)
+    staying_with_old = operation.other_operations - sum(1 for m in mates if m[3] == operation.client_id)   # what the client it leaves keeps once the trip's other options go too
     summary = move_client_summary(kind=operation.type, client=operation.client, destination=operation.destination, folio=operation.folio, to_client=client_name, to_operations=client_operations,
-                                  alone=operation.other_operations == 0)
+                                  alone=staying_with_old == 0, with_options=[m[1] for m in mates if m[3] != client_id])
     return _ask(confirm.proposal_messages(proposal.id, summary), operation.id)
 
 
@@ -427,7 +431,7 @@ def change_executor(tenant_id: int, salesperson_id: int, *, is_owner: bool):
             if proposal.action == ACTION_MOVE_CLIENT:
                 moved = move_operation_to_client(conn, tenant_id, salesperson_id, is_owner, operation_id=int(data["operation_id"]), client_id=int(data["client_id"]),
                                                  version_read=proposal.version_read, proposal_id=proposal.id, commit=False)
-                return {"change": True, "operation_id": moved.operation_id, "kind": moved.type, "client": moved.client_after, "destination": moved.destination, "folio": moved.folio,
+                return {"change": True, "operation_id": moved.operation_id, "kind": moved.type, "client": moved.client_after, "destination": moved.destination, "folio": moved.folio, "also_moved": list(moved.also_moved),
                         "changes": [{"label": "el cliente", "before": moved.client_before, "after": moved.client_after}]}   # said as a change of a data: no new wording
             if proposal.action == ACTION_CANCEL_MANY:
                 closed = []
@@ -461,6 +465,8 @@ def done(result: dict, *, already: bool) -> dict:
         fields = {k: result[k] for k in ("kind", "client", "destination", "reason", "payments_count", "payments_total", "currency")}
         return with_focus(_say(ResultType.CANCELLED, already=already, **fields), result.get("operation_id"))
     fields = {k: result[k] for k in ("kind", "client", "destination", "changes")}
+    if result.get("also_moved"):
+        fields["also_moved"] = result["also_moved"]
     return with_focus(_say(ResultType.CHANGED, already=already, **fields), result.get("operation_id"))
 
 
