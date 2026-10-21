@@ -128,6 +128,27 @@ def test_choosing_an_option_makes_it_the_sale_and_closes_the_others_in_one_step(
     assert row(conn, root, "type", "status", "closure_reason") == ("quote", "lost", "Eligió otra opción")
 
 
+def payments_of(conn, operation_id):
+    return conn.execute("SELECT amount FROM active_payments WHERE operation_id = %s", (operation_id,)).fetchall()
+
+
+def test_a_sale_said_to_be_paid_logs_the_whole_price_at_once_and_needs_no_due_date(panel, conn):
+    as_person(panel)
+    _, root, option = a_trip_of_two(panel)
+    form = sale_form(pagada=True)
+    del form["payment_due_date"]
+    answer = panel.client.post(f"/api/crm/ventas/{option}/elegir", json=form)
+    assert answer.status_code == 200
+    assert [float(a) for (a,) in payments_of(conn, option)] == [41000.0] and row(conn, option, "type") == ("sale",) and row(conn, root, "status") == ("lost",)
+
+
+def test_without_the_paid_box_no_payment_is_logged(panel, conn):
+    as_person(panel)
+    _, _, option = a_trip_of_two(panel)
+    assert panel.client.post(f"/api/crm/ventas/{option}/elegir", json=sale_form()).status_code == 200
+    assert payments_of(conn, option) == []
+
+
 def test_what_the_sale_lacks_comes_back_by_field_and_nothing_changes(panel, conn):
     as_person(panel)
     _, root, option = a_trip_of_two(panel)

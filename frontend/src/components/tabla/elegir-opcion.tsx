@@ -43,6 +43,7 @@ export function ElegirOpcion({ viaje, otrasAbiertas, onHecha, onCancelar }: { vi
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [pagada, setPagada] = useState(false);   // «ya está pagada»: la venta nace con su abono completo y no pide fecha límite
   const dias = diasDeAntiguedad(viaje.fecha_cierre);
 
   useEffect(() => {
@@ -71,6 +72,10 @@ export function ElegirOpcion({ viaje, otrasAbiertas, onHecha, onCancelar }: { vi
     try {
       const cuerpo: Record<string, unknown> = { version, currency: viaje.moneda || "MXN" };
       for (const [clave, valor] of Object.entries(valores)) if (valor.trim() !== "") cuerpo[clave] = valor.trim();
+      if (pagada) {
+        cuerpo.pagada = true;
+        delete cuerpo.payment_due_date;
+      }
       const respuesta = await elegirOpcion(viaje.id, cuerpo);
       if (respuesta.ok) {
         onHecha();
@@ -118,11 +123,17 @@ export function ElegirOpcion({ viaje, otrasAbiertas, onHecha, onCancelar }: { vi
             </datalist>
             {errores.supplier ? <span className="mt-1 block text-xs text-red-600">{errores.supplier}</span> : null}
           </label>
-          <label className="block text-sm">
-            Fecha límite de pago *
-            <input type="date" className={CAMPO} value={valores.payment_due_date} onChange={(e) => poner("payment_due_date", e.target.value)} required />
-            {errores.payment_due_date ? <span className="mt-1 block text-xs text-red-600">{errores.payment_due_date}</span> : null}
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={pagada} onChange={(e) => setPagada(e.target.checked)} />
+            Ya está pagada (se apunta el abono del total)
           </label>
+          {pagada ? null : (
+            <label className="block text-sm">
+              Fecha límite de pago *
+              <input type="date" className={CAMPO} value={valores.payment_due_date} onChange={(e) => poner("payment_due_date", e.target.value)} required />
+              {errores.payment_due_date ? <span className="mt-1 block text-xs text-red-600">{errores.payment_due_date}</span> : null}
+            </label>
+          )}
           <label className="block text-sm">
             Fecha de la venta
             <input type="date" className={CAMPO} value={valores.operation_date} onChange={(e) => poner("operation_date", e.target.value)} />
