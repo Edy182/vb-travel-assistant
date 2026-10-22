@@ -303,7 +303,7 @@ export default function ViajesPage() {
                             className="min-w-0 flex-1 p-3.5 text-left transition active:scale-[.99]"
                           >
                             <span className="flex items-center gap-2.5">
-                              {hija ? null : <Avatar nombre={v.cliente_nombre} />}
+                              {hija ? <IconoOpcion estatus={v.estatus} className="size-5 shrink-0" /> : <Avatar nombre={v.cliente_nombre} />}
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium text-slate-950">{hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}</span>
                                 {hija ? <EtiquetaOpcion estatus={v.estatus} /> : v.opciones ? <span className="block text-xs text-gray-400">{v.opciones} opciones</span> : null}
@@ -441,7 +441,7 @@ export default function ViajesPage() {
                                     <span className="-ml-1 size-6 shrink-0" aria-hidden />
                                   )
                                 ) : null}
-                                {hija ? null : <Avatar nombre={v.cliente_nombre} />}
+                                {hija ? <IconoOpcion estatus={v.estatus} className="size-5 shrink-0" /> : <Avatar nombre={v.cliente_nombre} />}
                                 <div className={cx(hija && v.estatus !== "vendida" && (v.estatus === "perdida" || v.estatus === "cancelada") && "text-gray-500")}>
                                   {hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}
                                   {hija ? <EtiquetaOpcion estatus={v.estatus} /> : null}

@@ -72,7 +72,7 @@ export function unoPorViaje<T extends DeUnViaje>(viajes: T[]): { filas: T[]; opc
   return { filas: viajes.filter((v) => v.grupo_viaje == null || representantes.has(v.id)), opciones };
 }
 
-/** El ícono de estado de una opción: círculo vacío (abierta), palomita verde (elegida: ya es venta) o círculo tachado y gris (cerrada: sin alarma, es un estado normal). */
+/** El ícono de estado de una opción: círculo vacío (abierta), palomita verde (elegida: ya es venta) o círculo tachado y rojo (cerrada; a Edgar le gusta, y en la tabla va con la palabra «Cerrada» al lado). */
 export function IconoOpcion({ estatus, className = "size-4" }: { estatus: string; className?: string }) {
   if (estatus === "vendida") {
     return (
@@ -85,8 +85,8 @@ export function IconoOpcion({ estatus, className = "size-4" }: { estatus: string
   if (estatus === "perdida" || estatus === "cancelada") {
     return (
       <svg viewBox="0 0 18 18" role="img" aria-label="Cerrada" className={className}>
-        <circle cx="9" cy="9" r="7" fill="#fff" stroke="#94a3b8" strokeWidth="1.6" />
-        <path d="M4.5 13.5l9-9" stroke="#94a3b8" strokeWidth="1.6" />
+        <circle cx="9" cy="9" r="7" fill="#fff" stroke="#dc2626" strokeWidth="1.6" />
+        <path d="M4.5 13.5l9-9" stroke="#dc2626" strokeWidth="1.6" />
       </svg>
     );
   }
