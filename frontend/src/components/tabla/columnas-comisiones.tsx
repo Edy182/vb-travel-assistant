@@ -88,7 +88,7 @@ export function columnasComisiones({ hayEquipo, conCobros = false }: { hayEquipo
         meta: { className: "text-right", displayName: "Por cobrar" },
         cell: ({ row }) => {
           const falta = Math.max(row.original.comision - (row.original.cobrada ?? 0), 0);
-          return <span className={`font-medium tabular-nums ${falta > 0 ? "text-amber-700" : "text-emerald-700"}`}>{falta > 0 ? dinero(falta, row.original.moneda_comision) : "al corriente"}</span>;
+          return <span className={`font-medium tabular-nums ${falta > 0 ? "text-amber-700" : "text-emerald-700"}`}>{falta > 0 ? dinero(falta, row.original.moneda_comision) : "Cobrada completa"}</span>;
         },
       }) as ColumnDef<Comision>
     );

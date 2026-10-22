@@ -4,8 +4,9 @@
  * Lo que la agencia lleva ganado, por mes y por persona del staff.
  *
  * Solo cuenta lo vendido: una cotización no es una comisión y una cancelada
- * dejó de serlo. NO es "pagos" — no registra si la comisión ya se cobró del
- * mayorista; ese dato todavía no lo captura nadie.
+ * dejó de serlo. «Cobrada» y «Por cobrar» salen de los cobros que se apuntan en
+ * el cajón de cada venta (documento 52); si el servidor no los manda, esas
+ * columnas no se muestran.
  *
  * La tabla es la `DataTable` del template, la misma de Viajes y Clientes.
  */

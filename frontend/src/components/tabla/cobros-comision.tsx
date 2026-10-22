@@ -85,7 +85,7 @@ export function CobrosDeComision({ viaje, puedeCambiar, onCambio }: { viaje: Via
         </div>
         <div className="flex items-start justify-between gap-6 py-2">
           <dt className="text-sm text-gray-500">Por cobrar</dt>
-          <dd className={`text-sm font-medium ${falta > 0 ? "text-amber-700" : "text-emerald-700"}`}>{falta > 0 ? dinero(falta, moneda) : "cobrada completa"}</dd>
+          <dd className={`text-sm font-medium ${falta > 0 ? "text-amber-700" : "text-emerald-700"}`}>{falta > 0 ? dinero(falta, moneda) : "Cobrada completa"}</dd>
         </div>
       </dl>
       {cobros.length > 0 ? (
