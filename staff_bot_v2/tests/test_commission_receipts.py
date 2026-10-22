@@ -177,3 +177,28 @@ def test_a_person_without_the_commissions_switch_sees_no_received_total_of_the_o
     rows = {r["id"]: r for r in panel.client.get("/api/crm/ventas").get_json()["ventas"]}
     assert sale not in rows or rows[sale].get("comision_cobrada") in (None, 0)
     assert mine in rows
+
+
+# ---- a receipt whose day nobody remembers (2026-10-22, Edgar: «¿y si no recuerdo la fecha?»): it is kept with no day, never with an invented one
+
+def test_the_day_of_a_receipt_may_be_empty_in_the_database(conn):
+    assert conn.execute("SELECT is_nullable FROM information_schema.columns WHERE table_name = 'commission_receipts' AND column_name = 'received_on'").fetchone()[0] == "YES"
+
+
+def test_a_receipt_with_no_day_is_kept_with_no_day_and_listed_after_the_ones_that_have_one(world):
+    conn, tenant, _, seller, _ = world
+    sale = a_sale(conn, tenant, seller)
+    receive(conn, tenant, seller, sale, "500", received_on=None)
+    receive(conn, tenant, seller, sale, "700", received_on=date(2026, 10, 1))
+    assert [(r["monto"], r["fecha"]) for r in receipts_of(conn, tenant, sale)] == [(700.0, "2026-10-01"), (500.0, None)]
+    assert receive(conn, tenant, seller, sale, "100", received_on=None).received == Decimal("1300.00")      # it counts in the total like any other
+
+
+def test_the_panel_keeps_an_empty_day_empty_and_does_not_fill_it_with_today(panel, conn):
+    as_person(panel)
+    sale = a_sale(conn, panel.tenant, panel.person)
+    url = f"/api/crm/ventas/{sale}/comisiones-cobradas"
+    assert panel.client.post(url, json={"monto": "300", "fecha": ""}).status_code == 201                  # the form sends it empty when the person says «no recuerdo la fecha»
+    assert panel.client.post(url, json={"monto": "200"}).status_code == 201                                # and a client that sends no day at all is the same
+    assert [c["fecha"] for c in panel.client.get(url).get_json()["cobros"]] == [None, None]
+    assert panel.client.post(url, json={"monto": "100", "fecha": "2999-01-01"}).status_code == 409         # a day in the future is still refused: only «no day» is new

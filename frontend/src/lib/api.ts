@@ -370,7 +370,7 @@ export interface CobroComision {
   id: number;
   monto: number;
   moneda: string;
-  fecha: string;
+  fecha: string | null;   // vacía cuando quien lo apuntó no recordaba el día
   nota: string;
 }
 

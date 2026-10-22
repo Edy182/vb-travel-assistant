@@ -46,7 +46,8 @@ def record(conn, tenant_id: int, person: int | None, is_owner: bool, operation_i
     today = _today(conn, tenant_id)
     try:
         amount = parse_value("commission", str(body.get("monto") or ""))
-        received_on = parse_value("operation_date", str(body.get("fecha") or "")) or today
+        raw_day = str(body.get("fecha") or "").strip()
+        received_on = parse_value("operation_date", raw_day) if raw_day else None   # empty is «I do not remember»: it is kept empty, never filled with today
     except ValueError as error:
         raise EditProblem(INVALID.get(str(error), "Ese dato no es válido.").format(label="el dato"), 422) from error
     if amount is None:

@@ -61,11 +61,11 @@ def _received(cur, tenant_id: int, operation_id: int) -> Decimal:
     return Decimal(cur.fetchone()[0])
 
 
-def record_receipt(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, operation_id: int, amount: Decimal, received_on: date, today: date, note: str = "",
+def record_receipt(conn, tenant_id: int, salesperson_id: int, is_owner: bool, *, operation_id: int, amount: Decimal, received_on: date | None, today: date, note: str = "",
                    idempotency_key: str | None = None, version_read: int | None = None, commit: bool = True) -> ReceiptWritten:
     if not (Decimal(0) < amount <= MAX_AMOUNT):
         raise CommissionConflict("el monto cobrado no es válido")
-    if received_on > today:
+    if received_on is not None and received_on > today:   # no day at all is allowed (the person does not remember it); a future one is not
         raise CommissionConflict("la fecha de cobro no puede ser futura")
     try:
         with conn.cursor() as cur:
@@ -133,10 +133,10 @@ def _lock_sale_any(cur, tenant_id: int, operation_id: int, salesperson_id: int, 
 def receipts_of(conn, tenant_id: int, operation_id: int) -> list[dict]:
     """The active receipts of a sale, oldest first, for the drawer."""
     with conn.cursor() as cur:
-        cur.execute("SELECT id, amount, currency, received_on, note FROM active_commission_receipts WHERE tenant_id = %s AND operation_id = %s ORDER BY received_on, id", (tenant_id, operation_id))
+        cur.execute("SELECT id, amount, currency, received_on, note FROM active_commission_receipts WHERE tenant_id = %s AND operation_id = %s ORDER BY received_on NULLS LAST, id", (tenant_id, operation_id))
         rows = cur.fetchall()
     conn.rollback()
-    return [{"id": r[0], "monto": float(r[1]), "moneda": r[2], "fecha": r[3].isoformat(), "nota": r[4] or ""} for r in rows]
+    return [{"id": r[0], "monto": float(r[1]), "moneda": r[2], "fecha": r[3].isoformat() if r[3] else None, "nota": r[4] or ""} for r in rows]
 
 
 __all__ = ["CommissionConflict", "ReceiptWritten", "receipts_of", "record_receipt", "void_receipt"]

@@ -64,7 +64,7 @@ export function CobrosDeComision({ viaje, puedeCambiar, onCambio }: { viaje: Via
   }
 
   async function anular(c: CobroComision) {
-    if (!window.confirm(`¿Anular el cobro de ${dinero(c.monto, moneda)} del ${fecha(c.fecha)}? Queda en el historial y la comisión vuelve a estar por cobrar.`)) return;
+    if (!window.confirm(`¿Anular el cobro de ${dinero(c.monto, moneda)}${c.fecha ? ` del ${fecha(c.fecha)}` : ""}? Queda en el historial y la comisión vuelve a estar por cobrar.`)) return;
     const respuesta = await anularCobroComision(c.id);
     if (!respuesta.ok) {
       window.alert(respuesta.error);
@@ -93,7 +93,7 @@ export function CobrosDeComision({ viaje, puedeCambiar, onCambio }: { viaje: Via
           {cobros.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0">
-                <span className="block text-gray-900 dark:text-gray-50">{dinero(c.monto, moneda)} · {fecha(c.fecha)}</span>
+                <span className="block text-gray-900 dark:text-gray-50">{dinero(c.monto, moneda)} · {c.fecha ? fecha(c.fecha) : "sin fecha"}</span>
                 {c.nota ? <span className="block truncate text-xs text-gray-500">{c.nota}</span> : null}
               </span>
               {puedeCambiar ? (
@@ -113,9 +113,16 @@ export function CobrosDeComision({ viaje, puedeCambiar, onCambio }: { viaje: Via
               <input className={CAMPO} inputMode="decimal" placeholder={String(falta)} value={valores.monto} onChange={(e) => setValores((v) => ({ ...v, monto: e.target.value }))} required />
             </label>
             <label className="block text-sm">
-              ¿Qué día?
+              ¿Qué día? (opcional)
               <input type="date" className={CAMPO} max={hoy()} value={valores.fecha} onChange={(e) => setValores((v) => ({ ...v, fecha: e.target.value }))} />
             </label>
+            {valores.fecha ? (
+              <button type="button" onClick={() => setValores((v) => ({ ...v, fecha: "" }))} className="-mt-1 text-xs font-medium text-cyan-700 hover:text-cyan-900">
+                No recuerdo la fecha
+              </button>
+            ) : (
+              <p className="-mt-1 text-xs text-gray-500">Sin fecha: queda anotado sin día.</p>
+            )}
             <label className="block text-sm">
               Nota (opcional)
               <input className={CAMPO} maxLength={300} value={valores.nota} onChange={(e) => setValores((v) => ({ ...v, nota: e.target.value }))} />
