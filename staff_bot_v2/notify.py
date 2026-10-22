@@ -99,6 +99,8 @@ def reminder_message(row: dict, now_utc: datetime) -> tuple[str, dict]:
     text = _clean(row["text"]) or "tu recordatorio"
     if row.get("created_by"):   # an owner set it for this person: it says who, inside the same template variable (no new template). «, pedido por X» and not «De X: …»: the approved template already has a colon right before the variable
         text = f"{text}, pedido por {_clean(row['created_by']).split(' ')[0]}"
+    if row.get("notice", 1) > 1:   # a reminder nobody answered, sent again (document 11): it says which time it is
+        text = f"{text} (aviso {row['notice']})"
     if now_utc - row["expires_at"] > LATE_AFTER:
         text = f"{text} (era para el {format_moment(row['expires_local'])})"
     sale = f"{row['client']} a {row['destination']}".strip() if row.get("client") else "ninguna"
@@ -315,6 +317,35 @@ def generate_draft_notices(conn, *, now_utc: datetime | None = None) -> int:
     return made
 
 
+def generate_reminder_resends(conn, *, now_utc: datetime) -> int:
+    """A reminder that was sent and that nobody answered (not done, not postponed, not removed) is sent AGAIN the day after at 9:00 in the person's zone, up to `MAX_AUTO_RESENDS` times, and then it stops (Edgar,
+    2026-10-22: the one he set for Gisela went out on the 18th, was never answered and nobody was told again). It goes back to `pending` and the usual sending does the rest. A reminder that has been waiting longer than
+    that (a backlog, or the first day the rule is on) is sent now, not dated in the past, and never at night. Done, removed or postponed ones are not `sent`, so they never come here. Returns how many were queued."""
+    from staff_bot_v2.nodes.reminder_tools import MAX_AUTO_RESENDS, RESEND_AT, requeue_for_resend, resend_counts
+    made = 0
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT n.id, n.tenant_id, n.timezone, n.sent_at FROM notifications n WHERE n.type = 'requested_reminder' AND n.status = 'sent' AND n.sent_at IS NOT NULL AND n.sent_at <= %s "
+                        "ORDER BY n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED", (now_utc - timedelta(hours=6), MAX_PER_TICK))
+            for id_, tenant_id, tz_name, sent_at in cur.fetchall():
+                zone = ZoneInfo(tz_name or ZONE)
+                now_local = now_utc.astimezone(zone).replace(tzinfo=None)
+                due_local = datetime.combine(sent_at.astimezone(zone).date() + timedelta(days=1), RESEND_AT)
+                if now_local < due_local or now_local.time() >= NIGHT_FROM:
+                    continue
+                automatic, _ = resend_counts(cur, tenant_id, id_)
+                if automatic >= MAX_AUTO_RESENDS:
+                    continue
+                when = due_local if now_local - due_local <= LATE_AFTER else now_local.replace(second=0, microsecond=0)
+                if requeue_for_resend(cur, tenant_id, id_, when, tz_name or ZONE, by=None, automatic=True):
+                    made += 1
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return made
+
+
 def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) -> int:
     """Creates today's payment and trip notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit."""
     now_utc = now_utc or datetime.now(timezone.utc)
@@ -322,6 +353,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     generate_trip_notices(conn, now_utc=now_utc)
     generate_followups(conn, now_utc=now_utc)
     generate_draft_notices(conn, now_utc=now_utc)
+    generate_reminder_resends(conn, now_utc=now_utc)
     from staff_bot_v2.alternatives import HIDDEN_ALTERNATIVE
     sent = 0
     try:
@@ -346,7 +378,10 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
             if not may_send(now_local, expires_local):
                 continue
             if kind == "requested_reminder":
-                template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination, "created_by": created_by}, now_utc)
+                from staff_bot_v2.nodes.reminder_tools import resend_counts
+                with conn.cursor() as cur:
+                    again = sum(resend_counts(cur, tenant_id, id_))   # how many times it has already gone out again: the person is told it is a repeat
+                template, variables = reminder_message({"id": id_, "text": text, "expires_at": expires_at, "expires_local": expires_local, "client": client, "destination": destination, "created_by": created_by, "notice": again + 1}, now_utc)
             elif kind == "upcoming_trip":
                 if not (op_type == "sale" and op_status == "active" and departure is not None and departure >= now_local.date()):   # cancelled, lost, no date or already gone: not notified
                     with conn.cursor() as cur:

@@ -129,11 +129,21 @@ export interface RecordatorioPuesto {
   enviado: string | null;
   veces_pospuesto: number;
   ultimo_pospuesto: string | null;
+  avisos?: number;                 // cuántas veces salió el recordatorio (el primero y cada reenvío)
+  reenvios_automaticos?: number;
+  puede_reenviar?: boolean;        // salió y nadie lo contestó: el dueño puede mandarlo otra vez
 }
 
 export async function getRecordatoriosPuestos(): Promise<RecordatorioPuesto[]> {
   const res = await fetchAPI("/api/crm/recordatorios");
   return (await res.json()).recordatorios ?? [];
+}
+
+/** «Reenviar ahora»: vuelve a mandar un recordatorio que salió y nadie contestó; el reloj del bot lo manda en un minuto. */
+export async function reenviarRecordatorio(id: number): Promise<{ ok: true; mensaje: string } | { ok: false; error: string }> {
+  const res = await fetchAPI(`/api/crm/recordatorios/${id}/reenviar`, { method: "POST" });
+  const datos = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, mensaje: datos.mensaje ?? "Se manda en un minuto." } : { ok: false, error: datos.error || "No se pudo reenviar." };
 }
 
 /** Una persona del equipo de la franquicia (`/api/crm/equipo`). */

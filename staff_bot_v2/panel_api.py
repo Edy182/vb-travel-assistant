@@ -37,7 +37,7 @@ from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.panel_create import CreateProblem, choose_option, create_operation
 from staff_bot_v2 import panel_commission
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
-from staff_bot_v2.panel_reminders import reminders_set_by
+from staff_bot_v2.panel_reminders import reminders_set_by, resend_now
 from staff_bot_v2.rates import Rates
 
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
@@ -699,6 +699,16 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     def crm_reminders_set(tenant_id):
         """«Recordatorios que puse»: what an owner set for someone of their team and how it is going (document 11; `panel_reminders`). Read only."""
         return jsonify({"recordatorios": reminders_set_by(db(), tenant_id, session.get("vendedor_id"))})
+
+    @app.post("/api/crm/recordatorios/<int:reminder_id>/reenviar")
+    @needs_session
+    @owners_only
+    def crm_reminder_resend(tenant_id, reminder_id):
+        """«Reenviar ahora»: the owner sends again a reminder they set that went out and got no answer (`panel_reminders.resend_now`; the clock sends it within a minute)."""
+        try:
+            return jsonify(resend_now(db(), tenant_id, session.get("vendedor_id"), reminder_id))
+        except EditProblem as problem:
+            return _edit_failed(problem)
 
     @app.get("/api/crm/proximos")
     @needs_session

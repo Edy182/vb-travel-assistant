@@ -14,13 +14,16 @@ Nothing in this file imports `langgraph` or `langchain`.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 from staff_bot_v2.nodes.find_operation import MATCH_THRESHOLD
 from staff_bot_v2.tenancy import require_own_operation
 
 ALIVE = ("pending", "claimed", "sent")
+MAX_AUTO_RESENDS = 3          # a reminder nobody answers is sent again once a day at RESEND_AT, up to this many times, and then it stops (Edgar, 2026-10-22; document 11)
+RESEND_AT = time(9, 0)        # in the person's zone, the day after it was last sent
+RESET_ACTIONS = "('reminder_created', 'reminder_postponed', 'reminder_changed')"   # a new moment or a new text starts the count again
 MAX_LISTED = 5
 MAX_TEXT = 200
 
@@ -105,6 +108,30 @@ def team_member(conn, tenant_id: int, person_id: int) -> TeamMember | None:
 
 def to_utc(when: datetime, tz_name: str) -> datetime:
     return when.replace(tzinfo=ZoneInfo(tz_name)).astimezone(timezone.utc)
+
+
+def resends_sql(action: str) -> str:
+    """A SQL expression (for a query whose reminder is `n`) that counts the re-sends of one kind since the reminder last got a new moment or text."""
+    return (f"(SELECT count(*) FROM history h WHERE h.tenant_id = n.tenant_id AND h.entity = 'notification' AND h.entity_id = n.id AND h.action = '{action}' AND h.created_at > "
+            f"COALESCE((SELECT max(x.created_at) FROM history x WHERE x.tenant_id = n.tenant_id AND x.entity = 'notification' AND x.entity_id = n.id AND x.action IN {RESET_ACTIONS}), '-infinity'::timestamptz))")
+
+
+def resend_counts(cur, tenant_id: int, reminder_id: int) -> tuple[int, int]:
+    """(the automatic re-sends, the ones the owner asked for) since the reminder last got a new moment or text."""
+    cur.execute(f"SELECT {resends_sql('reminder_resent_auto')}, {resends_sql('reminder_resent')} FROM notifications n WHERE n.id = %s AND n.tenant_id = %s", (reminder_id, tenant_id))
+    row = cur.fetchone()
+    return (row[0], row[1]) if row else (0, 0)
+
+
+def requeue_for_resend(cur, tenant_id: int, reminder_id: int, when: datetime, tz_name: str, *, by: int | None, automatic: bool) -> bool:
+    """Puts a reminder that was SENT and got no answer back in the queue for `when` (the franchise's clock): the clock sends it the way it sends any reminder (night window, template or free text, a new idempotency
+    key because the moment is new). Only a `sent` one: a done, removed or postponed one is not sent again. The history says who and how. Returns whether it was queued."""
+    cur.execute("UPDATE notifications SET expires_at = %s, expires_local = %s, status = 'pending', claimed_at = NULL, attempts = 0 WHERE id = %s AND tenant_id = %s AND type = 'requested_reminder' AND status = 'sent'",
+                (to_utc(when, tz_name), when, reminder_id, tenant_id))
+    if not cur.rowcount:
+        return False
+    _history(cur, tenant_id, by, reminder_id, "reminder_resent_auto" if automatic else "reminder_resent", after=when.isoformat(timespec="minutes"))
+    return True
 
 
 def _history(cur, tenant_id: int, salesperson_id: int, entity_id: int, action: str, *, before: str | None = None, after: str | None = None, proposal_id: int | None = None) -> None:
@@ -244,4 +271,4 @@ def close_reminder(conn, tenant_id: int, salesperson_id: int, reminder_id: int, 
     return text
 
 
-__all__ = ["ALIVE", "MAX_LISTED", "ReminderConflict", "ReminderRow", "change_text", "close_reminder", "create_reminder", "get_reminder", "list_reminders", "reschedule", "to_utc"]
+__all__ = ["ALIVE", "MAX_AUTO_RESENDS", "MAX_LISTED", "RESEND_AT", "requeue_for_resend", "resend_counts", "resends_sql", "ReminderConflict", "ReminderRow", "change_text", "close_reminder", "create_reminder", "get_reminder", "list_reminders", "reschedule", "to_utc"]

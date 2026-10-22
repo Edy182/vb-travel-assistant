@@ -11,6 +11,12 @@ Nothing in this file imports `langgraph` or `langchain`.
 """
 from __future__ import annotations
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from staff_bot_v2.nodes.reminder_tools import MAX_AUTO_RESENDS, requeue_for_resend, resends_sql
+from staff_bot_v2.panel_edit import EditProblem
+
 MAX_ROWS = 100
 
 # What the panel says for each state the bot keeps (`notifications.status`). A reminder that was sent and has no answer is the one worth looking at.
@@ -25,7 +31,8 @@ def reminders_set_by(conn, tenant_id: int, person_id: int | None) -> list[dict]:
             """
             SELECT n.id, n.vendedor_id, r.nombre, n.created_by, COALESCE(c.nombre, ''), COALESCE(n.text, ''), n.expires_local, n.status, n.created_at, n.sent_at,
                    (SELECT count(*) FROM history h WHERE h.tenant_id = n.tenant_id AND h.entity = 'notification' AND h.entity_id = n.id AND h.action = 'reminder_postponed'),
-                   (SELECT max(h.created_at) FROM history h WHERE h.tenant_id = n.tenant_id AND h.entity = 'notification' AND h.entity_id = n.id AND h.action = 'reminder_postponed')
+                   (SELECT max(h.created_at) FROM history h WHERE h.tenant_id = n.tenant_id AND h.entity = 'notification' AND h.entity_id = n.id AND h.action = 'reminder_postponed'),
+                   %(auto)s, %(manual)s
             FROM notifications n
             JOIN vendedores r ON r.id = n.vendedor_id AND r.tenant_id = n.tenant_id
             JOIN vendedores c ON c.id = n.created_by AND c.tenant_id = n.tenant_id
@@ -33,9 +40,39 @@ def reminders_set_by(conn, tenant_id: int, person_id: int | None) -> list[dict]:
               AND (%(p)s::int IS NULL OR n.created_by = %(p)s)
             ORDER BY (n.status IN ('pending', 'claimed', 'sent')) DESC, n.expires_at DESC, n.id DESC
             LIMIT %(limit)s
-            """, {"t": tenant_id, "p": person_id, "limit": MAX_ROWS})
+            """.replace("%(auto)s", resends_sql("reminder_resent_auto")).replace("%(manual)s", resends_sql("reminder_resent")), {"t": tenant_id, "p": person_id, "limit": MAX_ROWS})
         rows = cur.fetchall()
     conn.commit()
-    return [{"id": id_, "para_id": para_id, "para": para, "puesto_por": by, "texto": text, "vence": due.isoformat(timespec="minutes") if due else None, "estado": status, "estado_texto": STATE_WORDS.get(status, status),
-             "pedido": created.isoformat(), "enviado": sent.isoformat() if sent else None, "veces_pospuesto": postponed, "ultimo_pospuesto": last.isoformat() if last else None}
-            for id_, para_id, para, _, by, text, due, status, created, sent, postponed, last in rows]
+    out = []
+    for id_, para_id, para, _, by, text, due, status, created, sent, postponed, last, automatic, manual in rows:
+        notices = 1 + automatic + manual   # the first one and every time it went out again since it last got a new moment
+        state = STATE_WORDS.get(status, status)
+        if status == "sent" and automatic >= MAX_AUTO_RESENDS:
+            state = f"Sin respuesta tras {notices} avisos"   # the clock stopped: it is the owner's turn
+        elif status == "sent" and notices > 1:
+            state = f"Enviado, sin respuesta ({notices} avisos)"
+        out.append({"id": id_, "para_id": para_id, "para": para, "puesto_por": by, "texto": text, "vence": due.isoformat(timespec="minutes") if due else None, "estado": status, "estado_texto": state,
+                    "pedido": created.isoformat(), "enviado": sent.isoformat() if sent else None, "veces_pospuesto": postponed, "ultimo_pospuesto": last.isoformat() if last else None,
+                    "avisos": notices, "reenvios_automaticos": automatic, "puede_reenviar": status == "sent"})
+    return out
+
+
+def resend_now(conn, tenant_id: int, person_id: int | None, reminder_id: int) -> dict:
+    """«Reenviar ahora»: the owner who set the reminder (or the franchise's own door, for any owner's) sends again one that went out and got no answer. It goes back to the queue for this very minute and the clock sends it within a
+    minute, the usual way; at night it waits for the morning (the same rule as every notice). Only a `sent` one: a done, removed or postponed reminder is not waiting for an answer. Counts apart from the automatic ones."""
+    from staff_bot_v2.notify import NIGHT_FROM, ZONE, may_send
+    with conn.cursor() as cur:
+        cur.execute("SELECT n.timezone, n.created_by, n.vendedor_id, n.status FROM notifications n WHERE n.id = %s AND n.tenant_id = %s AND n.type = 'requested_reminder' FOR UPDATE", (reminder_id, tenant_id))
+        row = cur.fetchone()
+        if row is None or row[1] is None or row[1] == row[2] or (person_id is not None and row[1] != person_id):
+            conn.rollback()
+            raise EditProblem("No encontrado.", 404)   # the same answer for «does not exist» and «is not yours to see»
+        tz_name, _, _, status = row
+        if status != "sent":
+            conn.rollback()
+            raise EditProblem("Ese recordatorio ya no está esperando respuesta: no hace falta reenviarlo.", 409)
+        now_local = datetime.now(ZoneInfo(tz_name or ZONE)).replace(tzinfo=None, second=0, microsecond=0)
+        requeue_for_resend(cur, tenant_id, reminder_id, now_local, tz_name or ZONE, by=person_id, automatic=False)
+    conn.commit()
+    now_ok = may_send(now_local, now_local)
+    return {"ok": True, "ahora": now_ok, "mensaje": "Se manda en un minuto." if now_ok else "Es de noche: se manda en cuanto sea de día (a las 8:00)."}

@@ -39,6 +39,7 @@ def an_empty_clock(conn):
     """`tick` is global, as the real clock is: it takes every due reminder of every franchise. The database is shared with the other test files, which leave pending reminders behind, so each test
     starts with none (without this a test that makes the Nth enqueue fail was failing somebody else's reminder: a mutation survived until this was found)."""
     conn.execute("UPDATE notifications SET status = 'dismissed' WHERE status = 'pending'")
+    conn.execute("UPDATE notifications SET status = 'dismissed' WHERE status = 'sent' AND type = 'requested_reminder'")   # and the reminders other tests left sent and unanswered: the clock sends those again the next day
     # The same goes for the payment notices: the generator looks at every franchise's sales, and the other files leave sales behind whose due dates fall in these tests' days.
     conn.execute("UPDATE operations SET payment_due_date = %s WHERE type = 'sale' AND payment_due_date BETWEEN %s AND %s", (date(2030, 1, 1), date(2026, 9, 20), date(2026, 10, 20)))
     conn.execute("UPDATE operations SET departure_date = NULL WHERE type = 'sale' AND departure_date BETWEEN %s AND %s", (date(2026, 9, 20), date(2026, 10, 20)))   # and the trip notices
