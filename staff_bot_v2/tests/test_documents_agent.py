@@ -185,7 +185,9 @@ def test_a_model_that_cannot_say_leaves_the_plain_re_ask_with_the_options(save_o
     talking.operation("Julián Rivas", "Japón")
     talking.model.will(route(7), owner("ask", document_type=DT.ITINERARY))
     _save(talking)
-    talking.model.will(ClassifyRequestOutput(answers_pending=AnswersPending.YES, requests=[], special=None, operation_reference=None), agent.OwnerChoice(option_number=None))
+    from staff_bot_v2.nodes.choose_option import OptionChoice
+    talking.model.will(ClassifyRequestOutput(answers_pending=AnswersPending.YES, requests=[], special=None, operation_reference=None), agent.OwnerChoice(option_number=None),
+                       OptionChoice(option_number=None, decisive_words=None))   # since the typed-reply option reader is always on (c0fab17) a reply no option matches is read twice: by the documents agent and by this one; both cannot decide
     [(kind, body)] = talking.say("pues de la otra")
     assert "No te entendí" in body["body"] and _file_rows(talking)[0][2] == "pending"
 

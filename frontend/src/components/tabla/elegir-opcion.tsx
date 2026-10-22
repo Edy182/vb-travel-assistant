@@ -96,7 +96,7 @@ export function ElegirOpcion({ viaje, otrasAbiertas, onHecha, onCancelar }: { vi
         <form id={FORMULARIO} onSubmit={guardar} className="space-y-4">
           <p className="text-sm text-gray-500">
             La cotización de {viaje.cliente_nombre} a {viaje.destino} pasa a venta.
-            {otrasAbiertas > 0 ? ` Las otras ${otrasAbiertas === 1 ? "opción abierta" : `${otrasAbiertas} opciones abiertas`} de este viaje se cierran solas como «Eligió otra opción».` : ""}
+            {otrasAbiertas === 1 ? " La otra opción abierta de este viaje se cierra sola como «Eligió otra opción»." : otrasAbiertas > 1 ? ` Las otras ${otrasAbiertas} opciones abiertas de este viaje se cierran solas como «Eligió otra opción».` : ""}
           </p>
           {dias !== null && dias >= 1 ? (
             <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">

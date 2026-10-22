@@ -14,6 +14,7 @@ langsmith>=0.14.1
 langfuse>=4.7,<5   # observability (staff_bot_v2/observability.py); off unless its keys are set
 pydantic>=2.12
 langgraph>=1.0.10
+langchain-core>=1.0   # staff_bot_v2/graph_trace.py imports it directly (langgraph brings it in; declared because the service uses it)
 langgraph-checkpoint-postgres>=3.0.0
 psycopg[binary]>=3.2.10
 # db.py (the old bot's module) still creates the franchise tables for `init-db`, with its own psycopg2 pool.
