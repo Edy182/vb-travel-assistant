@@ -241,7 +241,7 @@ export function CajonViaje({
           raíz. Sin esto, las letras del cajón salen minúsculas aunque el
           resto del panel se vea bien: es el mismo bug de siempre, en una
           pantalla nueva que nadie se acordó de compensar. */}
-      <DrawerContent className="sm:max-w-lg" style={SISTEMA}>
+      <DrawerContent className={comparando ? "sm:max-w-[64rem]" : "sm:max-w-lg"} style={SISTEMA} onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement | null)?.focus(); }}>   {/* el foco entra al cajón, no a la primera pestaña (que se veía como seleccionada) */}
         <DrawerHeader>
           <DrawerTitle className="flex items-center gap-3">
             {viaje.cliente_nombre}
@@ -255,9 +255,9 @@ export function CajonViaje({
             {esPrincipal(viaje) ? <Badge variant="neutral" className="ml-2">Principal</Badge> : null}
           </DrawerDescription>
           {!editando && !cerrando && !agregando && !eligiendo && !comparando && (opciones.length > 1 || puedeAgregar) ? (
-            <div className="-mb-2 mt-3 flex flex-wrap items-center gap-1">
+            <div className="-mb-2 mt-3">
               {opciones.length > 1 ? (
-                <div role="tablist" aria-label="Opciones de este viaje" className="flex flex-wrap items-center gap-1">
+                <div role="tablist" aria-label="Opciones de este viaje" className="flex flex-nowrap items-center gap-1 overflow-x-auto">
                   {opciones.map(({ viaje: o, numero }) => (
                     <button
                       key={o.id}
@@ -265,7 +265,7 @@ export function CajonViaje({
                       role="tab"
                       aria-selected={o.id === viaje.id}
                       onClick={() => (o.id !== viaje.id ? onElegirOtra?.(o) : undefined)}
-                      className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm ${
+                      className={`inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm ${
                         o.id === viaje.id ? "border-cyan-600 font-semibold text-cyan-700" : "border-transparent text-gray-600 hover:text-gray-900"
                       }`}
                     >
@@ -275,18 +275,18 @@ export function CajonViaje({
                   ))}
                 </div>
               ) : null}
-              <span className="ml-auto flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-x-4">
                 {opciones.length > 1 ? (
-                  <button type="button" onClick={() => setComparando(true)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                  <button type="button" onClick={() => setComparando(true)} className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-cyan-700 hover:text-cyan-900">
                     Comparar
                   </button>
                 ) : null}
                 {puedeAgregar ? (
-                  <button type="button" onClick={() => setAgregando(true)} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                  <button type="button" onClick={() => setAgregando(true)} className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-cyan-700 hover:text-cyan-900">
                     + Agregar opción
                   </button>
                 ) : null}
-              </span>
+              </div>
             </div>
           ) : null}
         </DrawerHeader>
