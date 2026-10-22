@@ -13,6 +13,7 @@ const STAFF_BOT_PATHS = [
   /^\/api\/crm\/ventas\/\d+(\/(edicion|reactivar|cerrar|telefono|elegir))?$/,   // an owner edits, closes or reactivates an operation (owners only); its own salesperson or an owner sets the client's phone; `elegir`: the owner chooses one option of a trip (it is the sale)
   /^\/api\/crm\/ventas\/\d+\/comisiones-cobradas$/,   // the commission the wholesaler paid, per sale (document 52)
   /^\/api\/crm\/comisiones-cobradas\/\d+$/,   // voiding a mistaken receipt
+  /^\/api\/crm\/recordatorios\/\d+\/reenviar$/,   // «Reenviar ahora»: the owner sends again a reminder nobody answered
   /^\/api\/crm\/documentos\/\d+$/,
   /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
   /^\/api\/crm\/franquicias(\/\d+\/personas(\/\d+(\/(numeros(\/(\d+|principal))?|activo))?)?)?$/,   // the franchises and the people the administrator adds to them (platform administrator only)
