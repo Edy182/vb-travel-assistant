@@ -12,13 +12,15 @@
  */
 
 import { useMemo, useState } from "react";
-import { getComisionesConAviso } from "@/lib/api";
+import { getComisionesConAviso, getVentas } from "@/lib/api";
 import { useDatos } from "@/hooks/useDatos";
 import { useSesion } from "@/hooks/useSesion";
 import { conEstimado, mes, sumarEstimado, sumarPorMoneda } from "@/components/panel";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, Fondo, Tarjeta, SinPermiso } from "@/components/tremor/shell";
 import { DataTable } from "@/components/tabla/DataTable";
+import { VentasPorCobrar } from "@/components/tabla/ventas-por-cobrar";
+import type { Viaje } from "@/components/tabla/columnas-viajes";
 import { FilaDeCifras } from "@/components/fila-de-cifras";
 import {
   Select,
@@ -37,9 +39,10 @@ const TODOS = "__todos__";
 
 export default function ComisionesPage() {
   const { permisos } = useSesion();
-  const { datos: respuesta, cargando } = useDatos<{ filas: Comision[]; sinComision: number }>(getComisionesConAviso, { filas: [], sinComision: 0 });
+  const { datos: respuesta, cargando, recargar: recargarComisiones } = useDatos<{ filas: Comision[]; sinComision: number }>(getComisionesConAviso, { filas: [], sinComision: 0 });
+  const { datos: ventas, recargar: recargarVentas } = useDatos<Viaje[]>(getVentas, []);
   const filas = respuesta.filas;
-  const { hayEquipo } = useSesion();
+  const { hayEquipo, es_dueno: esDueno, ver_como: verComo, vendedor_id: yo } = useSesion();
   const conCobros = filas.some((f) => f.cobrada !== undefined);   // un servidor sin el seguimiento de cobros no manda `cobrada`: sin él no se inventa un «por cobrar»
   const columnas = useMemo(() => columnasComisiones({ hayEquipo, conCobros }), [hayEquipo, conCobros]);
 
@@ -130,6 +133,16 @@ anios.length > 1 || mesesDisponibles.length > 1) && (
             </FilaDeCifras>
           )}
           <DataTable data={visibles} columns={columnas} tarjeta={(f) => <TarjetaComision f={f} hayEquipo={hayEquipo} conCobros={conCobros} />} />
+          {conCobros ? (
+            <VentasPorCobrar
+              ventas={ventas}
+              puedeCambiar={(v) => !verComo && (esDueno || (yo !== null && v.vendedor_id === yo))}
+              onCambio={() => {
+                recargarComisiones();
+                recargarVentas();
+              }}
+            />
+          ) : null}
         </div>
       </Fondo>
     </PageTransition>

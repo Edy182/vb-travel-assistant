@@ -52,6 +52,7 @@ export interface Viaje {
   opciones?: number;         // cuántas cotizaciones tiene su viaje (solo si son más de una); lo arma la pantalla
   hermanas?: Viaje[];        // las otras cotizaciones de su viaje; lo arma la pantalla
   precision_fecha?: string;   // «month» si de la fecha de venta o de cotización solo se sabe el mes
+  comision_cobrada?: number;   // lo que el mayorista ya pagó de la comisión de esta venta (documento 52); un servidor sin el seguimiento no lo manda
   falta_comision?: boolean;   // una venta activa guardada «sin dato» en la comisión
   falta_proveedor?: boolean;  // ídem en el proveedor
 }
