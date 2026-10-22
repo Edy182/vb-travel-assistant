@@ -44,7 +44,8 @@ import {
   TableRow,
 } from "@/components/tremor/Table";
 import { CajonViaje } from "@/components/tabla/cajon-viaje";
-import { IconoOpcion, numeroDeOpcion } from "@/components/opciones-viaje";
+import { ChevronRight } from "lucide-react";
+import { EtiquetaOpcion, IconoOpcion, numeroDeOpcion } from "@/components/opciones-viaje";
 import { exportarViajes } from "@/lib/exportar-viajes";
 import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
 import { cx } from "@/lib/tremor";
@@ -302,9 +303,10 @@ export default function ViajesPage() {
                             className="min-w-0 flex-1 p-3.5 text-left transition active:scale-[.99]"
                           >
                             <span className="flex items-center gap-2.5">
-                              {hija ? <IconoOpcion estatus={v.estatus} className="size-6 shrink-0" /> : <Avatar nombre={v.cliente_nombre} />}
+                              {hija ? null : <Avatar nombre={v.cliente_nombre} />}
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium text-slate-950">{hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}</span>
+                                {hija ? <EtiquetaOpcion estatus={v.estatus} /> : v.opciones ? <span className="block text-xs text-gray-400">{v.opciones} opciones</span> : null}
                                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                                   <PaisDestino destino={v.destino} />
                                   <span className="truncate">
@@ -354,9 +356,10 @@ export default function ViajesPage() {
                                     return ahora;
                                   })
                                 }
-                                className="min-h-11 rounded-full border border-gray-300 px-2.5 text-xs font-medium text-gray-600 transition active:scale-95"
+                                aria-label={desplegados.has(v.id) ? "Ocultar las opciones de este viaje" : "Mostrar las opciones de este viaje"}
+                                className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-gray-400 transition active:scale-95"
                               >
-                                {desplegados.has(v.id) ? "▾" : "▸"} {v.opciones}
+                                <ChevronRight className={cx("size-5 transition-transform", desplegados.has(v.id) && "rotate-90")} aria-hidden />
                               </button>
                             ) : null}
                           </span>
@@ -414,11 +417,35 @@ export default function ViajesPage() {
                             className={cx("cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900", hija && "bg-gray-50/70 dark:bg-gray-900/40")}
                           >
                             <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                              <div className="flex items-center gap-2.5">
-                                {hija ? <span className="text-gray-400">↳</span> : null}
-                                {hija ? <IconoOpcion estatus={v.estatus} /> : <Avatar nombre={v.cliente_nombre} />}
-                                <div>
+                              <div className={cx("flex items-center gap-2.5", hija && "ml-8 border-l-2 border-gray-200 pl-3 dark:border-gray-800")}>
+                                {!hija && hijasDe.size > 0 ? (
+                                  v.opciones ? (
+                                    <button
+                                      type="button"
+                                      aria-expanded={desplegados.has(v.id)}
+                                      aria-label={desplegados.has(v.id) ? "Ocultar las opciones de este viaje" : "Mostrar las opciones de este viaje"}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setDesplegados((antes) => {
+                                          const ahora = new Set(antes);
+                                          if (ahora.has(v.id)) ahora.delete(v.id);
+                                          else ahora.add(v.id);
+                                          return ahora;
+                                        });
+                                      }}
+                                      className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"
+                                    >
+                                      <ChevronRight className={cx("size-4 transition-transform", desplegados.has(v.id) && "rotate-90")} aria-hidden />
+                                    </button>
+                                  ) : (
+                                    <span className="-ml-1 size-6 shrink-0" aria-hidden />
+                                  )
+                                ) : null}
+                                {hija ? null : <Avatar nombre={v.cliente_nombre} />}
+                                <div className={cx(hija && v.estatus !== "vendida" && (v.estatus === "perdida" || v.estatus === "cancelada") && "text-gray-500")}>
                                   {hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}
+                                  {hija ? <EtiquetaOpcion estatus={v.estatus} /> : null}
+                                  {v.opciones && !hija ? <span className="block text-xs font-normal text-gray-400">{v.opciones} opciones</span> : null}
                                   {v.falta_proveedor ? (
                                     <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
                                   ) : null}
@@ -430,24 +457,6 @@ export default function ViajesPage() {
                                 <PaisDestino destino={v.destino} />
                                 {v.destino}
                               </span>
-                              {v.opciones && !hija ? (
-                                <button
-                                  type="button"
-                                  aria-expanded={desplegados.has(v.id)}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setDesplegados((antes) => {
-                                      const ahora = new Set(antes);
-                                      if (ahora.has(v.id)) ahora.delete(v.id);
-                                      else ahora.add(v.id);
-                                      return ahora;
-                                    });
-                                  }}
-                                  className="ml-1.5 whitespace-nowrap rounded-full border border-gray-300 px-2 py-0.5 text-[11px] font-medium text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-                                >
-                                  {desplegados.has(v.id) ? "▾" : "▸"} {v.opciones} opciones
-                                </button>
-                              ) : null}
                               {v.hotel ? (
                                 <span className="block text-xs text-gray-400">
                                   {v.hotel}
