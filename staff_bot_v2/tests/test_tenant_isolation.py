@@ -20,9 +20,9 @@ from decimal import Decimal
 
 import pytest
 
-from staff_bot_v2 import confirm
+from staff_bot_v2 import alternatives, confirm, notice_flow, panel_create
 from staff_bot_v2.nodes import ask_for_data as afd
-from staff_bot_v2.nodes import (change_tools, choose_document, convert_operation, find_operation, payment_tools, read_document, record_delivery, reminder_tools, save_document, supplier_tools)
+from staff_bot_v2.nodes import (change_tools, choose_document, commission_tools, convert_operation, find_operation, payment_tools, read_document, record_delivery, reminder_tools, save_document, supplier_tools)
 from staff_bot_v2.nodes.change_tools import Change
 from staff_bot_v2.nodes.supplier_tools import NewContact
 from staff_bot_v2.storage import LocalDiskStorage
@@ -145,6 +145,14 @@ class World:
             self.contact = cur.fetchone()[0]
             cur.execute("INSERT INTO payments (tenant_id, operation_id, amount, currency, date, recorded_by) VALUES (%s, %s, 500, 'MXN', %s, %s) RETURNING id", (self.b, self.sale, DAY, self.pb))
             self.payment = cur.fetchone()[0]
+            cur.execute("INSERT INTO commission_receipts (tenant_id, operation_id, amount, currency, received_on, recorded_by) VALUES (%s, %s, 100, 'MXN', %s, %s) RETURNING id", (self.b, self.sale, DAY, self.pb))
+            self.receipt = cur.fetchone()[0]
+            cur.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status) VALUES (%s, %s, 'quote_followup', %s, now(), now()::timestamp, 1, 'sent') RETURNING id", (self.b, self.pb, self.quote))
+            self.notice = cur.fetchone()[0]
+            cur.execute("SELECT client_id FROM operations WHERE id = %s", (self.sale,))
+            self.b_client = cur.fetchone()[0]
+            cur.execute("SELECT client_id FROM operations WHERE id = %s", (self.a_op,))
+            self.a_client = cur.fetchone()[0]
         conn.commit()
         self.reminder = reminder_tools.create_reminder(conn, self.b, self.pb, f"Recordatorio {SECRET}", datetime(2027, 1, 15, 10, 0), ZONE, operation_id=self.sale)[0].id
         self.question = afd.open_question(conn, self.b, self.pb, afd.QuestionKind.WHICH_CURRENCY, {"text": f"Pregunta {SECRET}"}, [afd.Option("MXN", "MXN", "")])[0]
@@ -191,13 +199,24 @@ class World:
             "put_question_on_hold": lambda: afd.put_question_on_hold(c, a, b.question),
             "record_attempt": lambda: afd.record_attempt(c, a, b.question),
             "open_question": lambda: afd.open_question(c, a, pa, afd.QuestionKind.WHICH_CURRENCY, {"text": "x"}, [afd.Option("MXN", "MXN", "")], operation_id=b.sale),
+            "record_commission_receipt": lambda: commission_tools.record_receipt(c, a, pa, True, operation_id=b.sale, amount=Decimal("100"), received_on=DAY, today=DAY),
+            "void_commission_receipt": lambda: commission_tools.void_receipt(c, a, pa, True, receipt_id=b.receipt),
+            "commission_receipts_of": lambda: commission_tools.receipts_of(c, a, b.sale),
+            "move_a_B_operation_to_an_A_client": lambda: change_tools.move_operation_to_client(c, a, pa, True, operation_id=b.sale, client_id=b.a_client),
+            "move_an_A_operation_to_a_B_client": lambda: change_tools.move_operation_to_client(c, a, pa, True, operation_id=b.a_op, client_id=b.b_client),
+            "trip_mates": lambda: change_tools.trip_mates(c, a, b.quote),
+            "open_options": lambda: alternatives.open_options(c, a, b.quote),
+            "choose_option": lambda: panel_create.choose_option(c, a, pa, True, b.quote, {"commission": "1", "supplier": "Proveedor X", "payment_due_date": "2026-12-01", "currency": "MXN"}),
+            "add_an_option_to_a_B_trip": lambda: panel_create.create_operation(c, a, pa, {"tipo": "cotizacion", "opcion_de": b.quote, "price": "1", "commission": "1", "supplier": "Proveedor X"}),
+            "tap_a_B_follow_up_notice": lambda: notice_flow.button_step(c, None, {"tenant_id": a, "salesperson_id": pa, "role": "owner"}, b.notice, "still_interested", today=DAY),
             "confirm": lambda: confirm.confirm(c, a, pa, b.proposal, lambda *_: {}),
             "discard": lambda: confirm.discard(c, a, pa, b.proposal),
         }
 
 
 @pytest.fixture()
-def world(conn, tmp_path):
+def world(conn, tmp_path, monkeypatch):
+    monkeypatch.setenv("QUOTE_ALTERNATIVES", "1")   # production runs with the options of a trip on
     return World(conn, tmp_path)
 
 

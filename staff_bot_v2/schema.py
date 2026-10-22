@@ -791,6 +791,7 @@ TENANT_REFERENCES = (  # (child table, column, parent table)
     ("outbox", "operation_id", "operations"),
     ("passengers", "operation_id", "operations"),
     ("payments", "operation_id", "operations"),
+    ("commission_receipts", "operation_id", "operations"),   # 2026-10-21: added without its key in the commission-receipts PR (#637), caught by the references test
     ("pending_questions", "operation_id", "operations"),
     ("services", "operation_id", "operations"),
     ("documents", "payment_id", "payments"),
@@ -812,6 +813,7 @@ TENANT_REFERENCES = (  # (child table, column, parent table)
     ("operations", "vendedor_id", "vendedores"),
     ("outbox", "vendedor_id", "vendedores"),
     ("payments", "recorded_by", "vendedores"),
+    ("commission_receipts", "recorded_by", "vendedores"),
     ("pending_bursts", "vendedor_id", "vendedores"),
     ("pending_questions", "vendedor_id", "vendedores"),
     ("proposals", "vendedor_id", "vendedores"),
