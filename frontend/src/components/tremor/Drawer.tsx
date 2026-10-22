@@ -107,7 +107,7 @@ const DrawerHeader = React.forwardRef<
   return (
     <div
       ref={ref}
-      className="-mx-6 flex items-start justify-between gap-x-4 border-b border-gray-200 px-6 pb-4 dark:border-gray-900"
+      className="-mx-4 flex items-start justify-between gap-x-4 border-b border-gray-200 px-4 pb-4 sm:-mx-6 sm:px-6 dark:border-gray-900"
       {...props}
     >
       <div className={cx("mt-1 flex flex-col gap-y-1", className)}>
