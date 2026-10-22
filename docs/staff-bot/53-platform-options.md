@@ -42,3 +42,9 @@ A migration trades a known freeze risk for the unknowns of a new host, one franc
 ## 5. Not measured
 
 The price tables above are second-hand. Nobody has run this bot on another host. The effect of the incident on services already running is inferred from the database, not from a monitor.
+
+## 6. Step 1 built (2026-10-21): the image is built outside Railway
+
+`.github/workflows/build-image.yml` builds `Dockerfile.staff_bot_v2` on every merge to `master` (and by hand with «Run workflow») and pushes it to GitHub's registry as `ghcr.io/<owner>/<repo>/staff-bot` with the tags `latest` and the full commit. Railway keeps building from the repository exactly as before: this changes nothing about how it deploys. The package is private (it holds the code); a host pulls it with a token with `read:packages`.
+
+**Checked:** the workflow parses; the image builds on this machine in about 60 seconds, is 179 MB and imports `staff_bot_v2.service` and `staff_bot_v2.webhook`. **Not checked:** the workflow itself has never run (it can only run on GitHub: the first run happens at the merge, and its log is the proof; if the `latest` tag does not appear under the repository's Packages, the log says why). The renderer and the backup images are not built yet (the bot's image is the one a rehearsal needs first). Steps 2 and 3 (the rehearsal and the runbook) are still to do.
