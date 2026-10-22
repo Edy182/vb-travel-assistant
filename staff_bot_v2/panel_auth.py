@@ -124,6 +124,7 @@ def register(app, *, db) -> None:
         mine = access(db(), tenant)                   # read from the database on every call: a switch the owner just changed is seen at once
         return jsonify({"authenticated": True, "tenant_id": session["tenant_id"], "tenant_name": session.get("tenant_name", ""), "is_admin": bool(session.get("is_admin")),
                         "bot_clientes_activo": False, "staff_activos": active, "es_dueno": bool(session.get("es_dueno")), "vendedor_nombre": session.get("vendedor_nombre", ""),
+                        "vendedor_id": None if viewing else session.get("vendedor_id"),   # the panel compares it with the registrar of a sale (who may record its commission receipts); nothing of another franchise's person when an administrator is looking
                         "ver_como": {"id": tenant, "nombre": session.get("ver_como_nombre", ""), "dueno": owner} if viewing else None,
                         "restringido": staff_person() is not None,   # staff: the panel shows only their own trips unless the owner allowed more
                         "permisos": {"ver_todo": mine.see_all, "ver_comisiones": mine.see_commissions, "ver_documentos_sensibles": mine.see_sensitive_documents}})

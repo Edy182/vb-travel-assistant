@@ -365,6 +365,37 @@ export async function crearOperacion(cuerpo: Record<string, unknown>): Promise<R
   return { ok: false, error: datos.error || "No se pudo registrar.", errores: datos.errores, repetida: datos.repetida };
 }
 
+/** Un cobro de la comisión de una venta: lo que el mayorista ya pagó (documento 52). */
+export interface CobroComision {
+  id: number;
+  monto: number;
+  moneda: string;
+  fecha: string;
+  nota: string;
+}
+
+export async function getCobrosComision(ventaId: number): Promise<CobroComision[]> {
+  const res = await fetchAPI(`/api/crm/ventas/${ventaId}/comisiones-cobradas`);
+  if (!res.ok) throw new Error(`cobros ${res.status}`);
+  return (await res.json()).cobros ?? [];
+}
+
+export type ResultadoCobro = { ok: true } | { ok: false; error: string };
+
+/** Apunta que el mayorista ya pagó (parte de) la comisión de una venta: quien la registró o un dueño; el servidor revisa que no pase de la comisión. */
+export async function registrarCobroComision(ventaId: number, cuerpo: { monto: string; fecha: string; nota: string }): Promise<ResultadoCobro> {
+  const res = await fetchAPI(`/api/crm/ventas/${ventaId}/comisiones-cobradas`, { method: "POST", body: JSON.stringify(cuerpo) });
+  const datos = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: datos.error || "No se pudo apuntar el cobro." };
+}
+
+/** Un cobro equivocado no se edita: se anula (queda en el historial) y se apunta el bueno. */
+export async function anularCobroComision(cobroId: number): Promise<ResultadoCobro> {
+  const res = await fetchAPI(`/api/crm/comisiones-cobradas/${cobroId}`, { method: "DELETE" });
+  const datos = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: datos.error || "No se pudo anular el cobro." };
+}
+
 export type ResultadoElegir =
   | { ok: true; operacion: { id: number; folio: number | null; cerradas: number; abiertas_de_otros: number } }
   | { ok: false; error: string; errores?: Record<string, string> };

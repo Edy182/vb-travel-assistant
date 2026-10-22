@@ -21,6 +21,7 @@ export interface Viaje {
   cliente_nombre: string;
   cliente_telefono: string;
   vendedor_nombre: string;
+  vendedor_id?: number | null;   // quien registró la operación: el panel lo compara con quien entró
   destino: string;
   hotel: string;
   fecha_ida: string;
