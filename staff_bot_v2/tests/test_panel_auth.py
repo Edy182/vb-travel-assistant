@@ -94,6 +94,7 @@ def test_a_person_enters_with_their_own_email_and_password_and_the_platform_flag
     assert check["es_dueno"] is True and check["tenant_id"] == tenant and owner
     assert login(panel, seller_email).get_json()["is_admin"] is False
     assert panel.client.get("/api/auth/check").get_json()["es_dueno"] is False and seller
+    assert panel.client.get("/api/auth/check").get_json()["vendedor_id"] == seller                     # the panel knows which sales are theirs
 
 
 def test_wrong_password_unknown_email_and_a_deactivated_person_are_refused_the_same_way(panel):

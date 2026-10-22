@@ -5,7 +5,7 @@
  *
  * Muestra lo esperado, lo cobrado y lo que falta, la lista de cobros con «Anular» (un cobro equivocado no se edita: se anula y se apunta el bueno) y «Cobré la
  * comisión», un formulario chico que ES la confirmación. El servidor es quien decide: solo quien registró la venta o el dueño, nunca más que la comisión, nunca
- * un día futuro. Lo ve y lo usa el dueño (como Editar y Marcar como perdida); el cobro de cada vendedor por su cuenta queda para después.
+ * un día futuro. Lo usa el dueño en cualquier venta y cada vendedor en las que él registró (el servidor lo vuelve a revisar: `can_change`).
  */
 
 import { useCallback, useEffect, useState } from "react";

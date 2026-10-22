@@ -176,7 +176,7 @@ export function CajonViaje({
   onGuardado?: () => void;
   onElegirOtra?: (v: Viaje) => void;   // abre otra cotización del mismo viaje
 }) {
-  const { es_dueno: esDueno, ver_como: verComo } = useSesion();
+  const { es_dueno: esDueno, ver_como: verComo, vendedor_id: yo } = useSesion();
   const [editando, setEditando] = useState(false);
   const [cerrando, setCerrando] = useState(false);
   const [reactivando, setReactivando] = useState(false);
@@ -405,7 +405,7 @@ export function CajonViaje({
             ) : null}
           </dl>
 
-          <CobrosDeComision viaje={viaje} puedeCambiar={puedeCambiar} onCambio={onGuardado} />
+          <CobrosDeComision viaje={viaje} puedeCambiar={!verComo && (esDueno || (yo !== null && viaje.vendedor_id === yo))} onCambio={onGuardado} />
 
           {viaje.motivo_cancelacion ? (
             <>
