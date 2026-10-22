@@ -338,7 +338,7 @@ def _create_core(cur) -> None:
             operation_id    INTEGER NOT NULL REFERENCES operations(id),
             amount          NUMERIC(12,2) NOT NULL CHECK (amount > 0),
             currency        TEXT NOT NULL DEFAULT 'MXN',
-            received_on     DATE NOT NULL,
+            received_on     DATE,   -- the day it was collected; EMPTY when the person does not remember it (nothing sums by it, and an invented day would be a wrong fact)
             status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'voided')),
             note            TEXT DEFAULT '',
             recorded_by     INTEGER REFERENCES vendedores(id),
@@ -347,6 +347,7 @@ def _create_core(cur) -> None:
             voided_at       TIMESTAMPTZ
         )
     """)
+    cur.execute("ALTER TABLE commission_receipts ALTER COLUMN received_on DROP NOT NULL")   # 2026-10-22: the table was born with it NOT NULL; a database that already has it is relaxed (safe to repeat)
     cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_commission_receipts_idempotency_key ON commission_receipts (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL")
     cur.execute("CREATE INDEX IF NOT EXISTS idx_commission_receipts_operation ON commission_receipts (operation_id)")
     cur.execute("CREATE OR REPLACE VIEW active_commission_receipts AS SELECT * FROM commission_receipts WHERE status = 'active'")
