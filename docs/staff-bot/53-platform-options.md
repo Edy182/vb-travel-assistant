@@ -47,4 +47,40 @@ The price tables above are second-hand. Nobody has run this bot on another host.
 
 `.github/workflows/build-image.yml` builds `Dockerfile.staff_bot_v2` on every merge to `master` (and by hand with «Run workflow») and pushes it to GitHub's registry as `ghcr.io/<owner>/<repo>/staff-bot` with the tags `latest` and the full commit. Railway keeps building from the repository exactly as before: this changes nothing about how it deploys. The package is private (it holds the code); a host pulls it with a token with `read:packages`.
 
-**Checked:** the workflow parses; the image builds on this machine in about 60 seconds, is 179 MB and imports `staff_bot_v2.service` and `staff_bot_v2.webhook`. **Not checked:** the workflow itself has never run (it can only run on GitHub: the first run happens at the merge, and its log is the proof; if the `latest` tag does not appear under the repository's Packages, the log says why). The renderer and the backup images are not built yet (the bot's image is the one a rehearsal needs first). Steps 2 and 3 (the rehearsal and the runbook) are still to do.
+**Checked:** the workflow parses; the image builds on this machine in about 60 seconds, is 179 MB and imports `staff_bot_v2.service` and `staff_bot_v2.webhook`. The workflow ran on GitHub on 2026-10-21 (after the account's billing lock was cleared) and the image `latest` was pulled from the registry with a token that has only `read:packages`. The renderer and the backup images are not built yet.
+
+## 7. The exit rehearsed on Render (2026-10-22)
+
+**What was done.** A new empty Render account; a throwaway Postgres 16 (`basic_256mb`, Oregon), the web and the worker (Starter) run from the registry image with a registry credential, all created through Render's API. Everything fake: Twilio token and sid, Anthropic key, bucket variables. No production data and no real key left Railway. Everything created was deleted afterwards (the API listed 0 services, 0 databases, 0 credentials) and the two keys used are to be revoked by Edgar (the Render key was printed once in a working session by mistake, so the revocation is not optional).
+
+**Minutes, from an empty account to a message answered:**
+
+| Step | Time |
+|---|---|
+| Postgres from request to `available` | about 3 minutes |
+| Schema (`init-db`, run from a laptop over the internet: many round trips) | 68 seconds; expect far less from inside the same region |
+| First web deploy (image pulled for the first time) | failed on a variable I forgot (below); it did not reach `/health` |
+| Web and worker redeployed with the variable | `/health` answered 200 about 20 seconds after the redeploy was requested (image already cached on the host) |
+| A signed fake Twilio message to the web | wrong signature: 403; right signature: 200 in 2.3 s; the message was stored, the worker processed it and the reply was queued in the outbox |
+| **Total, empty account to first processed message** | about 7 minutes, with the mistake included |
+
+This is the cost of the **compute and an empty database**. It does NOT include restoring the real backup (see below), the DNS of a custom domain (we have none), or the three address changes.
+
+**What broke, and goes in the runbook.** The web refuses to start without `DOWNLOAD_LINK_SECRET` (at least 16 characters; `download_links.get_secret`). It is not in the list of variables that `service.py` requires, nor in the Dockerfile's comments, so a person moving the service would find out from a 502. The variables the web needs: `DATABASE_URL`, `TWILIO_AUTH_TOKEN`, `PUBLIC_BASE_URL`, `DOWNLOAD_LINK_SECRET` and the five bucket variables; the worker adds `TWILIO_ACCOUNT_SID`, `TWILIO_WHATSAPP_NUMBER`, `ANTHROPIC_API_KEY` and `LANGGRAPH_STRICT_MSGPACK=true`. Render does not redeploy on a variable change through its API: a deploy has to be requested.
+
+**What was NOT tested.**
+- Restoring the real encrypted dump: it needs the R2 key and the passphrase, and putting customer names and phones on a new vendor only to rehearse was not worth it. It was already checked against a local database (document 47). The time of a restore of 14 MB is a matter of seconds; the unknown is not its duration.
+- The page reader (Chromium), Duckling and the backup job: not built as images yet.
+- Real Twilio: the webhook was signed with a fake token. Pointing Twilio's console at a new URL takes a minute but was not done.
+- Real bucket: files and downloads need an S3-compatible bucket; R2 is already used for backups.
+- Cost: not measured by the vendor's invoice. The resources lived about 8 minutes.
+
+**Runbook, if Railway has to be left (written from this rehearsal, not yet exercised end to end):**
+1. Create the Postgres (16, with `pg_trgm` and `unaccent`) and restore the last dump (document 47). 
+2. Create web (`SERVICE_ROLE=web`) and worker (`SERVICE_ROLE=worker`) from `ghcr.io/<owner>/<repo>/staff-bot:latest` with the registry credential and the variables above. The worker needs a DIRECT connection to the database, not a pooler.
+3. Check `/health` of the web and the worker's log line `worker started`.
+4. Change, in this order: Twilio's webhook URL to the new web address (and the status callback follows from `PUBLIC_BASE_URL`), `PUBLIC_BASE_URL` on both services, and `FLASK_URL` on Vercel; redeploy the panel.
+5. Send a real message and read the database (`inbox` processed, `outbox` sent, `delivery_status` filling in).
+6. Leave Railway's services stopped but not deleted until the new host has run a week.
+
+**Verdict.** The compute side of leaving Railway is cheap and fast: about 7 minutes, no dependency on Railway's builder. The remaining unknowns are the restore with the real passphrase, Chromium and Duckling, and the real Twilio switch. That is what a second, shorter rehearsal would cover, and only if Edgar wants it before the pilot grows.
