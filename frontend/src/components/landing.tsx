@@ -4,7 +4,7 @@
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
  * CRM que se llena solo a partir de cómo ya trabajan. Es una herramienta para el equipo de la agencia: NO atiende a los clientes de la agencia, y la página nunca lo dice así.
  *
- * Título (Edgar, 2026-10-23): «Voyage, el CRM para tu agencia en WhatsApp» con «CRM» y «WhatsApp» resaltados en el color de la marca, y encima la píldora «Para agencias de viajes» (Edgar quiso que el título anunciara también el CRM; «asistente» lo muestran los verbos que se teclean) y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
+ * Título (Edgar, 2026-10-23): «Voyage pone tu agencia en orden desde WhatsApp» con «en orden» y «WhatsApp» resaltados en el color de la marca, y encima la píldora «Para agencias de viajes». «Orden» es la palabra que Edgar eligió para el producto (2026-10-23); «CRM» y «asistente» los muestran los verbos que se teclean. Se descartaron «el CRM para tu agencia en WhatsApp» y «el asistente de WhatsApp para tu agencia»: nombraban la categoría y no el beneficio y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
@@ -221,7 +221,7 @@ export function Landing() {
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
               <h1 className={`mt-4 text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage, el <span className={ACENTO_TEXTO}>CRM</span> para tu agencia en <span className={ACENTO_TEXTO}>WhatsApp</span>
+                Voyage pone tu agencia <span className={ACENTO_TEXTO}>en orden</span> desde <span className={ACENTO_TEXTO}>WhatsApp</span>
               </h1>
               <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
                 <FrasesHero frases={FRASES} />
