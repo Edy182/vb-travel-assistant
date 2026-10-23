@@ -9,7 +9,7 @@ const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
 
-/** El color de la marca (`cyan-600`) en las burbujas de la persona y en el botón Confirmar. Sigue al tema de la página: azul por defecto y rosa en el tema rosa (`globals.css` reemplaza la escala cian), así que nunca queda un rosa fijo sobre una página azul (Edgar, 2026-10-21). Se probaron también el azul marino, que se veía demasiado oscuro, el violeta y el blanco de cristal. Para cambiarlo: estas dos líneas. */
+/** El color de las burbujas de la persona y del botón Confirmar: el color de la marca (`cyan`, que el tema rosa cambia por rosa; Edgar, 2026-10-23). Para cambiarlo: estas dos líneas. */
 const TONO_BURBUJA = "bg-cyan-600/95";
 const TONO_BOTON = "bg-cyan-600";
 
@@ -48,7 +48,7 @@ function Pieza({ visible, className = "", children }: { visible: boolean; classN
 
 /** Una fila de «Viajes recientes» del panel, compacta. La nueva entra desde arriba y se resalta: es la cotización que acaba de confirmarse. */
 function FilaPanel({ nombre, destino, monto, estado, visible, nueva = false }: { nombre: string; destino: string; monto: string; estado: "cotizacion" | "pagado" | "pendiente"; visible: boolean; nueva?: boolean }) {
-  const insignia = { cotizacion: "bg-cyan-50 text-cyan-700", pagado: "bg-emerald-50 text-emerald-700", pendiente: "bg-amber-50 text-amber-700" }[estado];
+  const insignia = { cotizacion: "bg-cyan-100 text-cyan-800", pagado: "bg-emerald-100 text-emerald-800", pendiente: "bg-amber-100 text-amber-800" }[estado];
   const texto = { cotizacion: "Cotización", pagado: "Pagado", pendiente: "Pendiente" }[estado];
   const iniciales = nombre.split(" ").map((parte) => parte[0]).slice(0, 2).join("");
   return (
@@ -169,7 +169,7 @@ export function HeroEscena() {
                   <span className={`flex flex-1 items-center justify-center rounded-lg ${TONO_BOTON} text-xs font-semibold text-white transition-transform duration-200 ${t >= MOMENTO.confirmar - 0.3 && !confirmada ? "scale-95" : ""}`}>Confirmar</span>
                   <span className="flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700">Corregir</span>
                 </div>
-                <div className={`absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-50 text-xs font-semibold text-emerald-700 transition-opacity duration-300 ${confirmada ? "opacity-100" : "opacity-0"}`}>
+                <div className={`absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-100 text-xs font-semibold text-emerald-800 transition-opacity duration-300 ${confirmada ? "opacity-100" : "opacity-0"}`}>
                   <Check className="size-4" /> Guardada en el panel
                 </div>
               </div>
@@ -187,7 +187,7 @@ export function HeroEscena() {
                   <p className="text-[10px] text-emerald-700">↗ +18% vs mes pasado</p>
                 </div>
                 <svg viewBox="0 0 100 30" className="h-7 w-14 shrink-0" fill="none">
-                  <polyline points="0,26 18,20 36,22 54,12 72,15 100,3" className="stroke-cyan-600" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <polyline points="0,26 18,20 36,22 54,12 72,15 100,3" className="stroke-emerald-600" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
               <p className="mb-1.5 mt-2.5 font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>

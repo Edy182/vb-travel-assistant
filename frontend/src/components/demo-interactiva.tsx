@@ -12,8 +12,11 @@
  * son las frases que el bot de verdad escribe, y nada que no haga: no hay cifras de tiempo ni de ahorro (no se han medido para esta página), ni «cotiza solo». Los datos son ficticios y la ventana lo dice. Un escenario en vivo, con límites, sería otra
  * versión.
  *
- * **Al terminar un escenario** sale la tarjeta de cierre con dos caminos: las franquicias de Viajes Bumeran piden acceso, y las demás agencias se unen a la lista de espera. Los dos son un chat de WhatsApp con el texto ya escrito y una referencia al final (`demo-bumeran`, `lista-espera`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
- * guarda nada aquí. Las agencias que no son de Viajes Bumeran entran a una lista de espera: el piloto es por invitación (2026-10-23). La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
+ * **Al terminar un escenario** sale la tarjeta de cierre con un solo botón, «Pedir acceso»: abre un chat de WhatsApp (en una pestaña nueva) con el texto ya escrito y una referencia al final (`ref: demo`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
+ * guarda nada aquí. Un solo camino para todos (Edgar, 2026-10-23): a quién se le da acceso primero es decisión interna, la página no lo cuenta. La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
+ *
+ * Colores (Edgar, 2026-10-23): la ventana es CLARA sobre la página oscura, como el producto real (el panel es claro) y como lo hacen Perk, Stripe, Vercel y Funnelchat con su producto; el chat se ve como WhatsApp de verdad
+ * (verde oscuro arriba, burbujas blancas y verde claro sobre el beige) y el color de la marca (azul o rosa, según el selector) va en los botones y las filas resaltadas. Se probaron una versión oscura en gris y otra en índigo profundo: no gustaron.
  *
  * Accesibilidad: es un diálogo (`role="dialog"`, Escape lo cierra, el foco entra y vuelve al botón), con «reducir movimiento» la conversación sale completa y sin esperas, y todo se alcanza con teclado.
  */
@@ -49,7 +52,7 @@ const ESCENARIOS: Escenario[] = [
   {
     id: "preguntar",
     nombre: "Pregúntale a tu CRM",
-    resumen: "En español, con las cifras reales",
+    resumen: "Pregunta en español",
     panel: "ventas",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "¿Cuánto llevo vendido este mes?" } },
@@ -78,7 +81,7 @@ const PANEL_DESDE = { registrar: 5, preguntar: 4, comisiones: 2 } as const;
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
   const mia = paso.quien === "persona";
   const c = paso.contenido;
-  const base = mia ? "ml-auto rounded-2xl rounded-br-sm bg-cyan-600 text-white" : "mr-auto rounded-2xl rounded-bl-sm bg-white text-slate-800 shadow-sm";
+  const base = mia ? "ml-auto rounded-2xl rounded-br-sm bg-[#D9FDD3] text-slate-900 shadow-sm" : "mr-auto rounded-2xl rounded-bl-sm bg-white text-slate-800 shadow-sm";
   return (
     <motion.li
       layout
@@ -138,6 +141,8 @@ function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: s
   );
 }
 
+const INSIGNIA: Record<string, string> = { "Cotización": "bg-cyan-100 text-cyan-800", Pagado: "bg-emerald-50 text-emerald-700", Pendiente: "bg-amber-50 text-amber-700" };
+
 function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; destino: string; monto: string; estado: string; nueva?: boolean }) {
   return (
     <motion.li
@@ -153,7 +158,7 @@ function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; 
       </span>
       <span className="text-right">
         <span className="block text-[13px] font-medium text-slate-900">{monto}</span>
-        <span className="text-[11px] text-slate-500">{estado}</span>
+        <span className={`inline-block rounded-full px-1.5 py-px text-[11px] font-medium ${INSIGNIA[estado.startsWith("Saldo") ? "Pendiente" : estado] ?? "text-slate-500"}`}>{estado}</span>
       </span>
     </motion.li>
   );
@@ -217,23 +222,15 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   );
 }
 
-/** La tarjeta de cierre: dos caminos, los dos un chat de WhatsApp con el texto escrito (nada se guarda aquí). */
+/** La tarjeta de cierre: un solo botón, un chat de WhatsApp en pestaña nueva con el texto escrito y su referencia (`ref: demo`); nada se guarda aquí (Edgar, 2026-10-23: un solo camino). */
 function Cierre({ numero }: { numero: string }) {
   const enlace = (texto: string) => `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   return (
     <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-cyan-200 bg-white p-4 shadow-md">
       <p className="text-[15px] font-semibold text-slate-900">¿Lo quieres en tu agencia?</p>
-      <p className="mt-0.5 text-[13px] text-slate-600">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
-      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-        <a href={enlace("Hola, soy de una franquicia de Viajes Bumeran y quiero activar Voyage en mi cuenta (ref: demo-bumeran)")} className="flex flex-col justify-center rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3.5 py-1.5 text-white shadow-[0_6px_16px_rgba(6,182,212,0.22)] transition hover:brightness-110">
-          <span className="flex items-center gap-1.5 text-[13px] font-semibold">Pedir acceso <ArrowRight className="size-4" aria-hidden /></span>
-          <span className="text-[12.5px] font-semibold text-white">Franquicias Viajes Bumeran</span>
-        </a>
-        <a href={enlace("Hola, tengo una agencia de viajes y quiero unirme a la lista de espera de Voyage (ref: lista-espera)")} className="flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-slate-800 transition hover:bg-slate-50">
-          <span className="flex items-center gap-1.5 text-[13px] font-semibold">Lista de espera <ArrowRight className="size-4" aria-hidden /></span>
-          <span className="text-[12.5px] font-medium text-slate-600">Para otras agencias</span>
-        </a>
-      </div>
+      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-cyan-600 to-blue-600 px-5 text-[14px] font-medium text-white transition hover:brightness-110">
+        Pedir acceso <ArrowRight className="size-4" aria-hidden />
+      </a>
     </motion.div>
   );
 }
@@ -318,7 +315,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
       <AnimatePresence>
         {abierto ? (
           <motion.div
-            className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-950/55 backdrop-blur-sm sm:items-center sm:p-6"
+            className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-6"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -333,7 +330,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               aria-modal="true"
               aria-label="Demostración de Voyage"
               tabIndex={-1}
-              className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden bg-stone-50 text-slate-900 shadow-2xl outline-none sm:rounded-3xl"
+              className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden bg-stone-50 text-slate-900 shadow-[0_30px_90px_-20px_rgba(0,0,0,.7)] ring-1 ring-white/25 outline-none sm:rounded-2xl"
               initial={{ opacity: 0, y: 24, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -341,8 +338,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
             >
               <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
                 <div>
-                  <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage</h2>
-                  <p className="text-[12.5px] text-slate-500">Elige un caso. Ejemplo con datos ficticios: nada se guarda.</p>
+                  <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage <span className="ml-1.5 align-middle text-[12px] font-normal text-slate-500">· datos ficticios</span></h2>
                 </div>
                 <button type="button" onClick={cerrar} aria-label="Cerrar la demostración" className="flex size-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
                   <X className="size-5" aria-hidden />
@@ -370,7 +366,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
 
               <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
                 <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#ece5dd]">
-                  <div className="flex items-center gap-2 bg-cyan-700 px-4 py-2.5 text-white">
+                  <div className="flex items-center gap-2 bg-[#075E54] px-4 py-2.5 text-white">
                     <MessageCircle className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">Voyage</span>
                     <span className="ml-auto text-[11px] opacity-80">WhatsApp</span>
