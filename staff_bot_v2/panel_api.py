@@ -37,7 +37,7 @@ from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.panel_create import CreateProblem, choose_option, create_operation
 from staff_bot_v2 import panel_commission
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
-from staff_bot_v2.panel_reminders import reminders_set_by, resend_now
+from staff_bot_v2.panel_reminders import reminders_of, resend_now
 from staff_bot_v2.rates import Rates
 
 ESTATUS = ("CASE WHEN o.type = 'sale' AND o.status = 'active' THEN 'vendida' WHEN o.type = 'quote' AND o.status = 'active' THEN 'cotizada' "
@@ -695,10 +695,9 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
 
     @app.get("/api/crm/recordatorios")
     @needs_session
-    @owners_only
-    def crm_reminders_set(tenant_id):
-        """«Recordatorios que puse»: what an owner set for someone of their team and how it is going (document 11; `panel_reminders`). Read only."""
-        return jsonify({"recordatorios": reminders_set_by(db(), tenant_id, session.get("vendedor_id"))})
+    def crm_reminders(tenant_id):
+        """Recordatorios: each person's own, the ones assigned to them and, for an owner, the ones they set for the team (document 11; `panel_reminders`). Read only: nobody sees another person's own agenda."""
+        return jsonify({"recordatorios": reminders_of(db(), tenant_id, session.get("vendedor_id"))})
 
     @app.post("/api/crm/recordatorios/<int:reminder_id>/reenviar")
     @needs_session

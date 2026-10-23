@@ -74,7 +74,7 @@ function salio(iso: string | null): string {
 function Reenviar({ r, alTerminar }: { r: RecordatorioPuesto; alTerminar: () => void }) {
   const [enviando, setEnviando] = useState(false);
   const [mensaje, setMensaje] = useState("");
-  if (!r.puede_reenviar) return null;
+  if (!r.puede_reenviar || r.relacion !== "puse") return null;   // solo el dueño que se lo puso a otro lo puede reenviar
   return (
     <div className="flex flex-col items-start gap-1">
       <Button
@@ -103,38 +103,39 @@ function Reenviar({ r, alTerminar }: { r: RecordatorioPuesto; alTerminar: () => 
   );
 }
 
+/** «Para»: «Tú» si es para quien mira; debajo, de quién viene cuando no lo puso él mismo. */
+function Para({ r, yo }: { r: RecordatorioPuesto; yo: number | null }) {
+  const paraMi = yo !== null && r.para_id === yo;
+  return (
+    <span className="flex flex-col">
+      <span>{paraMi ? "Tú" : r.para}</span>
+      {r.relacion === "asignado" ? <span className="text-xs text-slate-500">Lo puso {r.puesto_por}</span> : r.relacion === "propio" ? <span className="text-xs text-slate-500">Te lo pusiste tú</span> : null}
+    </span>
+  );
+}
+
 export default function RecordatoriosPuestosPage() {
-  const { es_dueno: esDueno } = useSesion();
+  const { vendedor_id: yo } = useSesion();
   const { datos: recordatorios, cargando, recargar } = useDatos<RecordatorioPuesto[]>(getRecordatoriosPuestos, []);
   const abiertos = recordatorios.filter((r) => ["pending", "claimed", "sent"].includes(r.estado)).length;
-
-  if (!cargando && !esDueno) {
-    return (
-      <PageTransition>
-        <Fondo>
-          <Encabezado eyebrow="Gestión" titulo="Recordatorios" detalle="Solo los dueños de la franquicia pueden ver esta página." />
-        </Fondo>
-      </PageTransition>
-    );
-  }
 
   return (
     <PageTransition>
       <Fondo>
-        <Encabezado eyebrow="Gestión" titulo="Recordatorios que puse" detalle={cargando ? "Cargando…" : `${abiertos} ${abiertos === 1 ? "abierto" : "abiertos"}`} />
+        <Encabezado eyebrow="Gestión" titulo="Recordatorios" detalle={cargando ? "Cargando…" : `${abiertos} ${abiertos === 1 ? "abierto" : "abiertos"}`} />
         <div className="space-y-5">
           <p className="rounded-lg border border-slate-200/80 bg-white p-4 text-xs leading-relaxed text-slate-600 shadow-sm">
-            Lo que le pediste a tu equipo por WhatsApp, y cómo va.
+            Los tuyos, los que te asignaron y los que le pusiste a tu equipo.
           </p>
           {!cargando && recordatorios.length === 0 ? (
-            <Vacio texto="Todavía no le has puesto ningún recordatorio a tu equipo. Pídeselo al bot por WhatsApp, por ejemplo «recuérdale a Paola mañana llamar a Javier»." />
+            <Vacio texto="No tienes recordatorios. Pídeselo al bot por WhatsApp, por ejemplo «recuérdame mañana llamar a Javier», o, si eres dueño, «recuérdale a Paola mañana llamar a Javier»." />
           ) : (
             <>
               {/* En el celular: una tarjeta por recordatorio. */}
               <ul className="space-y-2.5 md:hidden">
                 {recordatorios.map((r) => (
                   <li key={r.id} className="rounded-xl border border-gray-200/70 bg-white p-3.5 shadow-sm">
-                    <p className="text-sm font-medium text-slate-950">{r.para}</p>
+                    <p className="text-sm font-medium text-slate-950"><Para r={r} yo={yo} /></p>
                     <p className="mt-1 text-sm text-slate-700">{r.texto}</p>
                     <p className="mt-1.5 text-xs text-slate-500">Vence {cuando(r.vence)}</p>
                     <div className="mt-2">
@@ -148,7 +149,7 @@ export default function RecordatoriosPuestosPage() {
               </ul>
               <TableRoot className="max-md:hidden">
                 <Table>
-                  <caption className="sr-only">Recordatorios que puse a mi equipo</caption>
+                  <caption className="sr-only">Mis recordatorios y los que puse a mi equipo</caption>
                   <TableHead>
                     <TableRow>
                       <TableHeaderCell>Para</TableHeaderCell>
@@ -161,7 +162,7 @@ export default function RecordatoriosPuestosPage() {
                   <TableBody>
                     {recordatorios.map((r) => (
                       <TableRow key={r.id}>
-                        <TableCell>{r.para}</TableCell>
+                        <TableCell><Para r={r} yo={yo} /></TableCell>
                         <TableCell className="max-w-md whitespace-normal">{r.texto}</TableCell>
                         <TableCell>{cuando(r.vence)}</TableCell>
                         <TableCell>
