@@ -132,6 +132,9 @@ export interface RecordatorioPuesto {
   avisos?: number;                 // cuántas veces salió el recordatorio (el primero y cada reenvío)
   reenvios_automaticos?: number;
   puede_reenviar?: boolean;        // salió y nadie lo contestó: el dueño puede mandarlo otra vez
+  relacion?: "puse" | "asignado" | "propio";   // «puse» (se lo puse a otro), «asignado» (me lo puso otro), «propio» (me lo puse yo)
+  puesto_por?: string;
+  para_id?: number;
   proximo_aviso?: string | null;   // cuándo lo vuelve a mandar el bot solo (hora de la franquicia); vacío si ya se rindió
 }
 

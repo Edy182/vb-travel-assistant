@@ -39,9 +39,10 @@ def listed(panel):
     return panel.client.get("/api/crm/recordatorios")
 
 
-def test_without_a_session_or_as_staff_nothing_is_reachable(panel):
+def test_without_a_session_nothing_is_reachable_and_staff_has_a_list_of_their_own(panel):
     assert listed(panel).status_code == 401
-    assert listed(as_staff(panel)).status_code == 403
+    as_staff_answer = listed(as_staff(panel))
+    assert as_staff_answer.status_code == 200 and as_staff_answer.json["recordatorios"] == []        # staff has the screen too: it is their own reminders (2026-10-22)
 
 
 def test_the_owner_sees_what_they_set_for_others_with_its_state_and_due_time(panel):
@@ -73,10 +74,39 @@ def test_a_done_reminder_says_done_and_open_ones_come_first(panel):
     assert [(r["id"], r["estado_texto"]) for r in rows] == [(open_one.id, "Programado"), (finished.id, "Hecho")]
 
 
-def test_a_reminder_a_person_set_for_themselves_is_not_here(panel):
-    create_reminder(panel.conn, panel.tenant, panel.person, "mío", WHEN, ZONE)
+def test_a_persons_own_reminders_are_theirs_and_nobody_elses(panel):
+    gisela = make_salesperson(panel.conn, panel.tenant)
+    create_reminder(panel.conn, panel.tenant, panel.person, "mío", WHEN, ZONE)                      # the owner's own
+    create_reminder(panel.conn, panel.tenant, gisela, "de Gisela", WHEN, ZONE)                      # Gisela's own agenda
     as_owner(panel)
-    assert listed(panel).json["recordatorios"] == []
+    (mine,) = listed(panel).json["recordatorios"]
+    assert (mine["texto"], mine["relacion"], mine["para_id"]) == ("mío", "propio", panel.person)    # the owner sees theirs, never Gisela's own
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=panel.tenant, es_dueno=False, vendedor_id=gisela)
+    (hers,) = listed(panel).json["recordatorios"]
+    assert (hers["texto"], hers["relacion"]) == ("de Gisela", "propio")                              # and Gisela sees hers, not the owner's
+
+
+def test_what_an_owner_assigned_is_seen_by_the_one_who_gets_it_as_assigned_and_by_the_owner_as_set(panel):
+    gisela = make_salesperson(panel.conn, panel.tenant)
+    reminder = set_for(panel, gisela, "llamar a Valerie")                                           # the owner sets it for Gisela
+    with panel.client.session_transaction() as s:
+        s.update(authenticated=True, tenant_id=panel.tenant, es_dueno=False, vendedor_id=gisela)
+    (row,) = listed(panel).json["recordatorios"]
+    assert (row["id"], row["relacion"], row["para_id"], row["puesto_por"] != "") == (reminder.id, "asignado", gisela, True)   # Gisela: it is hers, assigned
+    assert panel.client.post(f"/api/crm/recordatorios/{reminder.id}/reenviar").status_code == 403    # and staff cannot push it again
+    as_owner(panel)
+    (row,) = listed(panel).json["recordatorios"]
+    assert (row["id"], row["relacion"]) == (reminder.id, "puse")                                    # the owner: the one he set for someone else
+
+
+def test_a_reminder_assigned_to_an_owner_by_another_owner_is_assigned_and_cannot_be_pushed_by_the_one_who_gets_it(panel):
+    other_owner = make_salesperson(panel.conn, panel.tenant, owner=True)
+    reminder = set_for(panel, panel.person, "revisar el cierre", by=other_owner)                    # another owner sets it for THIS owner
+    as_owner(panel)
+    (row,) = listed(panel).json["recordatorios"]
+    assert (row["id"], row["relacion"]) == (reminder.id, "asignado")
+    assert panel.client.post(f"/api/crm/recordatorios/{reminder.id}/reenviar").status_code == 404   # only whoever set it can push it
 
 
 def test_an_owner_sees_only_what_they_set_and_never_another_franchises(panel, conn):

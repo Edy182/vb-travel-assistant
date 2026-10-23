@@ -57,6 +57,7 @@ const SECCIONES: { label?: string; items: Entrada[] }[] = [
     items: [
       { href: "/dashboard/calendario", icon: CalendarDays, label: "Calendario" },
       { href: "/dashboard/reportes", icon: BarChart3, label: "Reportes" },
+      { href: "/dashboard/recordatorios", icon: BellRing, label: "Recordatorios" },   // de todos: cada quien ve los suyos
     ],
   },
 ];
@@ -113,7 +114,7 @@ export function Sidebar({
   const secciones = (restringido ? SECCIONES.map((s) => ({ ...s, items: s.items.filter((i) => puede(i.href)) })) : SECCIONES).map((s) =>
     // «Equipo» solo para los dueños de la franquicia (quien agrega o quita gente del bot).
     s.label === "Gestión" && esDueno
-      ? { ...s, items: [...s.items, { href: "/dashboard/recordatorios", icon: BellRing, label: "Recordatorios" } as Entrada, { href: "/dashboard/equipo", icon: Users, label: "Equipo" } as Entrada] }
+      ? { ...s, items: [...s.items, { href: "/dashboard/equipo", icon: Users, label: "Equipo" } as Entrada] }
       : s
   );
   // Cuántas cotizaciones esperan respuesta: el número junto a «Viajes» (en el diseño nuevo, el contador junto a «Leads & Quotes»).

@@ -23,8 +23,9 @@ MAX_ROWS = 100
 STATE_WORDS = {"pending": "Programado", "claimed": "Enviándose", "sent": "Enviado, sin respuesta", "done": "Hecho", "dismissed": "Quitado", "postponed": "Pospuesto"}
 
 
-def reminders_set_by(conn, tenant_id: int, person_id: int | None) -> list[dict]:
-    """The reminders `person_id` (or, with None, any owner of the franchise) set for others: open ones first, then the most recent. Each: who it is for, its text, when it is due (the franchise's own clock, no zone),
+def reminders_of(conn, tenant_id: int, person_id: int | None) -> list[dict]:
+    """What a person sees (2026-10-22, Edgar): the reminders FOR them (the ones they set for themselves and the ones somebody assigned them) and the ones they set for OTHERS; never somebody else's own agenda (document 44). With no person (the
+    franchise's own door) it is what any owner set for others, as before. Each row says its `relacion`: `puse` (set for someone else), `asignado` (set for this person by someone else) or `propio`. Open ones first, then the most recent. Each: who it is for, its text, when it is due (the franchise's own clock, no zone),
     its state, how many times it was postponed and when it was last, when it was sent."""
     with conn.cursor() as cur:
         cur.execute(
@@ -35,9 +36,10 @@ def reminders_set_by(conn, tenant_id: int, person_id: int | None) -> list[dict]:
                    %(auto)s, %(manual)s, n.timezone
             FROM notifications n
             JOIN vendedores r ON r.id = n.vendedor_id AND r.tenant_id = n.tenant_id
-            JOIN vendedores c ON c.id = n.created_by AND c.tenant_id = n.tenant_id
-            WHERE n.tenant_id = %(t)s AND n.type = 'requested_reminder' AND n.created_by IS NOT NULL AND n.created_by <> n.vendedor_id
-              AND (%(p)s::int IS NULL OR n.created_by = %(p)s)
+            LEFT JOIN vendedores c ON c.id = n.created_by AND c.tenant_id = n.tenant_id
+            WHERE n.tenant_id = %(t)s AND n.type = 'requested_reminder' AND (
+                  (%(p)s::int IS NULL AND n.created_by IS NOT NULL AND n.created_by <> n.vendedor_id)
+               OR (%(p)s::int IS NOT NULL AND (n.vendedor_id = %(p)s OR (n.created_by = %(p)s AND n.vendedor_id <> %(p)s))))
             ORDER BY (n.status IN ('pending', 'claimed', 'sent')) DESC, n.expires_at DESC, n.id DESC
             LIMIT %(limit)s
             """.replace("%(auto)s", resends_sql("reminder_resent_auto")).replace("%(manual)s", resends_sql("reminder_resent")), {"t": tenant_id, "p": person_id, "limit": MAX_ROWS})
@@ -45,7 +47,7 @@ def reminders_set_by(conn, tenant_id: int, person_id: int | None) -> list[dict]:
     conn.commit()
     out = []
     from staff_bot_v2.notify import ZONE
-    for id_, para_id, para, _, by, text, due, status, created, sent, postponed, last, automatic, manual, tz_name in rows:
+    for id_, para_id, para, created_by_id, by, text, due, status, created, sent, postponed, last, automatic, manual, tz_name in rows:
         notices = 1 + automatic + manual   # the first one and every time it went out again since it last got a new moment
         state = STATE_WORDS.get(status, status)
         if status == "sent" and automatic >= MAX_AUTO_RESENDS:
@@ -57,9 +59,10 @@ def reminders_set_by(conn, tenant_id: int, person_id: int | None) -> list[dict]:
             zone = ZoneInfo(tz_name or ZONE)
             at = datetime.combine(sent.astimezone(zone).date() + timedelta(days=1), RESEND_AT)
             next_notice = at.isoformat(timespec="minutes") if at > datetime.now(zone).replace(tzinfo=None) else None
+        relation = "puse" if person_id is None or (created_by_id == person_id and para_id != person_id) else "asignado" if created_by_id not in (None, person_id) else "propio"
         out.append({"id": id_, "para_id": para_id, "para": para, "puesto_por": by, "texto": text, "vence": due.isoformat(timespec="minutes") if due else None, "estado": status, "estado_texto": state,
                     "pedido": created.isoformat(), "enviado": sent.isoformat() if sent else None, "veces_pospuesto": postponed, "ultimo_pospuesto": last.isoformat() if last else None,
-                    "avisos": notices, "reenvios_automaticos": automatic, "puede_reenviar": status == "sent", "proximo_aviso": next_notice})
+                    "avisos": notices, "reenvios_automaticos": automatic, "puede_reenviar": status == "sent", "proximo_aviso": next_notice, "relacion": relation})
     return out
 
 
