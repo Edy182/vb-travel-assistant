@@ -40,10 +40,10 @@ const ESCENARIOS: Escenario[] = [
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
-      { quien: "persona", espera: 900, contenido: { tipo: "texto", texto: "Es para Regina Salgado, mi comisión es de 4,500 pesos" } },
-      { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Regina Salgado"], ["Destino", "Cancún"], ["Salida", "20 dic 2026"], ["Precio", "$45,000 MXN"], ["Comisión", "$4,500 MXN"]] } },
+      { quien: "persona", espera: 900, contenido: { tipo: "texto", texto: "Es para Bianca Maya, mi comisión es de 4,500 pesos" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Bianca Maya"], ["Destino", "Cancún"], ["Salida", "20 dic 2026"], ["Precio", "$45,000 MXN"], ["Comisión", "$4,500 MXN"]] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Confirmar" } },
-      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, registré la cotización de Regina Salgado a Cancún (20 dic 2026)." } },
+      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, registré la cotización de Bianca Maya a Cancún (20 dic 2026)." } },
     ],
   },
   {
@@ -171,7 +171,7 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
           <p className={ETIQUETA}>Viajes recientes</p>
           <ul className="space-y-2">
             <AnimatePresence initial={false}>
-              {listo ? <FilaViaje key="nueva" nombre="Regina Salgado" destino="Cancún · 20 dic" monto="$45,000" estado="Cotización" nueva /> : null}
+              {listo ? <FilaViaje key="nueva" nombre="Bianca Maya" destino="Cancún · 20 dic" monto="$45,000" estado="Cotización" nueva /> : null}
             </AnimatePresence>
             <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="Pagado" />
             <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="Pendiente" />
