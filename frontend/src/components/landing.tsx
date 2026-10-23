@@ -137,12 +137,12 @@ function MiniComisiones() {
     <div className={MINI}>
       <EtiquetaPanel>Comisión</EtiquetaPanel>
       <p className={`mt-1 text-2xl font-semibold tracking-tight ${INK}`}>$16,700 <span className={`text-xs font-normal ${APOYO}`}>MXN</span></p>
-      <p className="text-xs text-emerald-600">↗ +18% · vs mes pasado</p>
+      <p className="text-xs text-emerald-700">↗ +18% · vs mes pasado</p>
       <div className="mt-4 flex items-end gap-3">
         {meses.map(({ mes, alto, valor }) => (
           <div key={mes} className="flex flex-1 flex-col items-center justify-end gap-1">
             <span className={`text-xs ${APOYO}`}>{valor}</span>
-            <div className="w-full rounded-t-md bg-emerald-500" style={{ height: alto }} />
+            <div className="w-full rounded-t-md bg-gradient-to-t from-indigo-600 to-indigo-400" style={{ height: alto }} />
             <span className={`text-xs ${APOYO}`}>{mes}</span>
           </div>
         ))}
