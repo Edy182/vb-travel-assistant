@@ -9,8 +9,8 @@ const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
 
-/** Los colores de las burbujas de la persona (el verde de WhatsApp en oscuro, `#005C4B`) y del botón Confirmar (índigo, el acento de la página). Fijos, no siguen al tema del panel (Edgar, 2026-10-23: rediseño oscuro). Para cambiarlos: estas dos líneas. */
-const TONO_BURBUJA = "bg-[#005C4B]/95";
+/** Los colores de las burbujas de la persona y del botón Confirmar (índigo, el acento de la página: más vivos que el verde oscuro de WhatsApp, que se veía opaco, Edgar 2026-10-23). Fijos, no siguen al tema del panel (Edgar, 2026-10-23: rediseño oscuro). Para cambiarlos: estas dos líneas. */
+const TONO_BURBUJA = "bg-indigo-600/95";
 const TONO_BOTON = "bg-indigo-600";
 
 /** Cuándo (en segundos del clip) entra y sale cada pieza de la conversación. Las burbujas salen en la misma escena, como en las películas: no hay una maqueta aparte. */

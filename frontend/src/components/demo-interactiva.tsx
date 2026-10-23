@@ -78,7 +78,7 @@ const PANEL_DESDE = { registrar: 5, preguntar: 4, comisiones: 2 } as const;
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
   const mia = paso.quien === "persona";
   const c = paso.contenido;
-  const base = mia ? "ml-auto rounded-2xl rounded-br-sm bg-[#005C4B] text-zinc-50" : "mr-auto rounded-2xl rounded-bl-sm bg-[#202C33] text-zinc-100 shadow-sm";
+  const base = mia ? "ml-auto rounded-2xl rounded-br-sm bg-indigo-600 text-white shadow-[0_6px_18px_-6px_rgba(99,102,241,.7)]" : "mr-auto rounded-2xl rounded-bl-sm bg-zinc-800 text-zinc-50 ring-1 ring-white/10";
   return (
     <motion.li
       layout
@@ -118,7 +118,7 @@ function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
 
 function Escribiendo() {
   return (
-    <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mr-auto flex items-center gap-1 rounded-2xl rounded-bl-sm bg-[#202C33] px-3.5 py-3 shadow-sm" aria-label="Voyage está escribiendo">
+    <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mr-auto flex items-center gap-1 rounded-2xl rounded-bl-sm bg-zinc-800 px-3.5 py-3 ring-1 ring-white/10" aria-label="Voyage está escribiendo">
       {[0, 1, 2].map((i) => (
         <motion.span key={i} className="size-1.5 rounded-full bg-zinc-400" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.18 }} />
       ))}
@@ -364,8 +364,8 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               </div>
 
               <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
-                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0B141A]">
-                  <div className="flex items-center gap-2 bg-[#202C33] px-4 py-2.5 text-zinc-50">
+                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-gradient-to-b from-zinc-900 to-zinc-950">
+                  <div className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-indigo-500 px-4 py-2.5 text-white">
                     <MessageCircle className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">Voyage</span>
                     <span className="ml-auto text-[11px] opacity-80">WhatsApp</span>
