@@ -226,7 +226,7 @@ function Cierre({ numero }: { numero: string }) {
     <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
       <p className="text-[15px] font-semibold text-zinc-50">¿Lo quieres en tu agencia?</p>
       <p className="mt-0.5 text-[13px] text-zinc-300">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
-      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-indigo-600 px-5 text-[14px] font-medium text-white transition hover:bg-indigo-500">
+      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-indigo-600 px-5 text-[14px] font-medium text-white transition hover:bg-indigo-500">
         Pedir acceso <ArrowRight className="size-4" aria-hidden />
       </a>
     </motion.div>

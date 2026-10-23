@@ -306,7 +306,7 @@ export function Landing() {
             <h2 className={`text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-5xl`}>Lleva Voyage a tu agencia.</h2>
             <p className={`mt-4 text-lg ${APOYO}`}>Escríbenos por WhatsApp.</p>
             <div className="mt-8">
-              <a href={ACCESO_HREF("cierre")} className={BOTON}>
+              <a href={ACCESO_HREF("cierre")} target="_blank" rel="noopener noreferrer" className={BOTON}>
                 Pedir acceso <ArrowRight className="size-4" aria-hidden />
               </a>
             </div>
