@@ -11,6 +11,7 @@ Everything in this folder runs **for free** (it doesn't call the model) unless s
 | `file_cases.json` | 25 `classify_file` cases (document 09): what the node receives (message, file name, open operations) and the expected type and operation. All written from the specification; the old bot has only 4 real files |
 | `request_cases.json` | 24 `interpret_document_request` cases (request 8): what the node receives (message, open operations) and the expected type and operation. All written from the specification |
 | `run_node_cases.py` | Runs a node's cases against a REAL model (`--node`, `--provider`, `--model` (default: the model the node runs on in production, `PRODUCTION_MODEL`: the router is Sonnet 5.5, the others use the adapter's default), `--runs N`, `--only <id prefixes>`) with a hard spend cap; reports serious errors (WRONG) apart from asking too much (ASKED), and how often each case failed across runs |
+| `agent_personas.py` | 44 multi-turn scenarios by TYPE of salesperson (incomplete `inc_`, changeable `cam_`, demanding `exi_`, adversarial `adv_`, database edge cases `db_`) through the whole graph with the real front-door agent and the simulated salesperson (`sim_person.py`). The verdict is the state of the database plus plain code on what the bot said, never a model judging a model. Real model: about $0.15 for the whole battery once; run it by profile (`--profile inc`) to stay under the $0.20 cap. To add one: a `Scenario(...)` line in its profile |
 | `rules.json` | Rule-to-case table: each confirmed rule from `docs/staff-bot/` with the cases that exercise it |
 | `validate_rules.py` | Checks that every cited case exists and lists the rules with NO CASE, the partial ones and the conflicts |
 
@@ -38,3 +39,8 @@ python evals/staff_v2/validate_rules.py
 - `python evals/staff_v2/sin_contratos_huecos.py`: every field of the graph state declared in document 20 has a writer and a reader, or is a declared deviation with its reason (2026-09-30: `active_operation` had none and the conversation memory was missing).
 - `python evals/crm/sin_nombres_rotos.py` and `python evals/crm/sin_puntos_ciegos.py`.
 
+
+## The personas battery (2026-10-22)
+
+`python evals/staff_v2/agent_personas.py --list` lists them; `--profile inc,cam,exi,adv,db`, `--only <part of a name>`, `--runs N`, `--show` (print every conversation, not only the failed ones). A scenario that fails is a **finding to read**, not a verdict: it can be the bot, the check or the specification.
+Two traps found while building it, both now guarded: (1) a check that passes while a proposal still waits for a tap ends the run BEFORE the tap and never sees what it writes: `settled` keeps the conversation going until no proposal is pending; (2) a check that encodes a rule the design does not have: «a payment never goes over the price» was wrong, the design says «Queda un saldo a favor» (document 20).
