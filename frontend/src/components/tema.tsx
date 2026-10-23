@@ -49,24 +49,6 @@ export function TemaInicial() {
   return null;
 }
 
-/**
- * La página pública (`/`) es siempre rosa (Edgar, 2026-10-23): un solo color de marca y sin selector. Se pone al montar y, al salir hacia el
- * panel, se devuelve el color que la persona tenía guardado: sin tocar su elección. El guion del `<head>` hace lo mismo antes de pintar.
- */
-export function TemaLanding() {
-  useEffect(() => {
-    document.documentElement.setAttribute("data-tema", "rosa");
-    return () => {
-      let guardado: string | null = null;
-      try {
-        guardado = window.localStorage.getItem(CLAVE_TEMA);
-      } catch {}
-      document.documentElement.setAttribute("data-tema", guardado === "rosa" ? "rosa" : "cian");
-    };
-  }, []);
-  return null;
-}
-
 /** Los dos círculos que cambian el color. Cada uno mide al menos 44 × 44 px de toque. */
 export function SelectorDeTema({ className }: { className?: string }) {
   const tema = useSyncExternalStore(suscribir, temaActual, () => "cian" as Tema);

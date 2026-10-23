@@ -78,7 +78,7 @@ const PANEL_DESDE = { registrar: 5, preguntar: 4, comisiones: 2 } as const;
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
   const mia = paso.quien === "persona";
   const c = paso.contenido;
-  const base = mia ? "ml-auto rounded-2xl rounded-br-sm bg-cyan-600 text-white" : "mr-auto rounded-2xl rounded-bl-sm bg-white text-slate-800 shadow-sm";
+  const base = mia ? "ml-auto rounded-2xl rounded-br-sm bg-[#005C4B] text-zinc-50" : "mr-auto rounded-2xl rounded-bl-sm bg-[#202C33] text-zinc-100 shadow-sm";
   return (
     <motion.li
       layout
@@ -96,19 +96,19 @@ function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
       ) : null}
       {c.tipo === "tarjeta" ? (
         <span className="block">
-          <span className="block text-[11px] font-medium text-slate-500">{c.titulo}</span>
+          <span className="block text-[11px] font-medium text-zinc-400">{c.titulo}</span>
           <dl className="mt-1.5 space-y-1">
             {c.filas.map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4">
-                <dt className="text-slate-500">{k}</dt>
-                <dd className="font-medium text-slate-900">{v}</dd>
+                <dt className="text-zinc-400">{k}</dt>
+                <dd className="font-medium text-zinc-50">{v}</dd>
               </div>
             ))}
           </dl>
-          <span className="mt-2.5 block text-[12px] font-medium text-slate-700">¿La registro así?</span>
+          <span className="mt-2.5 block text-[12px] font-medium text-zinc-200">¿La registro así?</span>
           <span className="mt-1.5 flex gap-2" aria-hidden>
-            <span className="rounded-md bg-cyan-600 px-3 py-1.5 text-[12px] font-semibold text-white">Confirmar</span>
-            <span className="rounded-md border border-slate-300 px-3 py-1.5 text-[12px] font-medium text-slate-700">Corregir</span>
+            <span className="rounded-md bg-indigo-600 px-3 py-1.5 text-[12px] font-semibold text-white">Confirmar</span>
+            <span className="rounded-md border border-zinc-600 px-3 py-1.5 text-[12px] font-medium text-zinc-200">Corregir</span>
           </span>
         </span>
       ) : null}
@@ -118,25 +118,27 @@ function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
 
 function Escribiendo() {
   return (
-    <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mr-auto flex items-center gap-1 rounded-2xl rounded-bl-sm bg-white px-3.5 py-3 shadow-sm" aria-label="Voyage está escribiendo">
+    <motion.li initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mr-auto flex items-center gap-1 rounded-2xl rounded-bl-sm bg-[#202C33] px-3.5 py-3 shadow-sm" aria-label="Voyage está escribiendo">
       {[0, 1, 2].map((i) => (
-        <motion.span key={i} className="size-1.5 rounded-full bg-slate-400" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.18 }} />
+        <motion.span key={i} className="size-1.5 rounded-full bg-zinc-400" animate={{ opacity: [0.3, 1, 0.3] }} transition={{ duration: 1, repeat: Infinity, delay: i * 0.18 }} />
       ))}
     </motion.li>
   );
 }
 
-const ETIQUETA = "font-mono text-[10px] uppercase tracking-[.16em] text-slate-500";
+const ETIQUETA = "font-mono text-[10px] uppercase tracking-[.16em] text-zinc-400";
 
 function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean }) {
   return (
-    <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}>
+    <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-indigo-400/50 bg-indigo-500/15" : "border-zinc-800 bg-zinc-900/60"}`}>
       <p className={ETIQUETA}>{etiqueta}</p>
-      <p className="mt-1 text-lg font-semibold tracking-tight text-slate-950">{valor}</p>
-      {pie ? <p className="text-[11px] text-slate-500">{pie}</p> : null}
+      <p className="mt-1 text-lg font-semibold tracking-tight text-zinc-50">{valor}</p>
+      {pie ? <p className="text-[11px] text-zinc-400">{pie}</p> : null}
     </motion.div>
   );
 }
+
+const INSIGNIA: Record<string, string> = { "Cotización": "bg-indigo-500/15 text-indigo-300", Pagado: "bg-emerald-500/15 text-emerald-300", Pendiente: "bg-amber-500/15 text-amber-300" };
 
 function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; destino: string; monto: string; estado: string; nueva?: boolean }) {
   return (
@@ -144,16 +146,16 @@ function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; 
       layout
       initial={nueva ? { opacity: 0, y: -12 } : false}
       animate={{ opacity: 1, y: 0 }}
-      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}
+      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-indigo-400/50 bg-indigo-500/15" : "border-zinc-800 bg-zinc-900/60"}`}
     >
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-medium text-slate-600">{nombre.split(" ").map((p) => p[0]).slice(0, 2).join("")}</span>
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[11px] font-medium text-zinc-300">{nombre.split(" ").map((p) => p[0]).slice(0, 2).join("")}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium text-slate-900">{nombre}</span>
-        <span className="block truncate text-[11px] text-slate-500">{destino}</span>
+        <span className="block truncate text-[13px] font-medium text-zinc-50">{nombre}</span>
+        <span className="block truncate text-[11px] text-zinc-400">{destino}</span>
       </span>
       <span className="text-right">
-        <span className="block text-[13px] font-medium text-slate-900">{monto}</span>
-        <span className="text-[11px] text-slate-500">{estado}</span>
+        <span className="block text-[13px] font-medium text-zinc-50">{monto}</span>
+        <span className={`inline-block rounded-full px-1.5 py-px text-[11px] font-medium ${INSIGNIA[estado.startsWith("Saldo") ? "Pendiente" : estado] ?? "text-zinc-400"}`}>{estado}</span>
       </span>
     </motion.li>
   );
@@ -163,8 +165,8 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   const id = vista === "viajes" ? "registrar" : vista === "ventas" ? "preguntar" : "comisiones";
   const listo = mostrados >= PANEL_DESDE[id];
   return (
-    <div className="flex h-full flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-      <p className="border-b border-slate-200 pb-2 text-[13px] font-semibold text-slate-900">Voyage · Panel</p>
+    <div className="flex h-full flex-col gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
+      <p className="border-b border-zinc-800 pb-2 text-[13px] font-semibold text-zinc-50">Voyage · Panel</p>
       {vista === "viajes" ? (
         <>
           <Cifra etiqueta="Cotizaciones abiertas" valor={listo ? "3" : "2"} resaltada={listo} />
@@ -198,16 +200,16 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
             <Cifra etiqueta="Por cobrar" valor="$5,000" pie="del mayorista" resaltada={listo} />
           </div>
           <p className={ETIQUETA}>Comisión por venta</p>
-          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white text-[12px]">
-            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 border-b border-slate-200 bg-slate-100 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[.12em] text-slate-500">
+          <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60 text-[12px]">
+            <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 border-b border-zinc-800 bg-zinc-800/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[.12em] text-zinc-400">
               <span>Venta</span><span className="text-right">Comisión</span><span className="text-right">Cobrada</span><span className="text-right">Falta</span>
             </div>
             {[["Norma Beltrán", "$4,000", "$1,500", "$2,500"], ["Luis Ramos", "$2,500", "$0", "$2,500"]].map(([venta, comision, cobrada, falta]) => (
-              <div key={venta} className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 border-b border-slate-100 px-3 py-2 last:border-0">
-                <span className="truncate font-medium text-slate-900">{venta}</span>
+              <div key={venta} className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 border-b border-zinc-800 px-3 py-2 last:border-0">
+                <span className="truncate font-medium text-zinc-50">{venta}</span>
                 <span className="text-right tabular-nums">{comision}</span>
-                <span className="text-right tabular-nums text-slate-500">{cobrada}</span>
-                <motion.span animate={{ color: listo ? "#b45309" : "#0f172a" }} className="text-right font-medium tabular-nums">{falta}</motion.span>
+                <span className="text-right tabular-nums text-zinc-400">{cobrada}</span>
+                <motion.span animate={{ color: listo ? "#FBBF24" : "#FAFAFA" }} className="text-right font-medium tabular-nums">{falta}</motion.span>
               </div>
             ))}
           </div>
@@ -221,10 +223,10 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
 function Cierre({ numero }: { numero: string }) {
   const enlace = (texto: string) => `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-cyan-200 bg-white p-4 shadow-md">
-      <p className="text-[15px] font-semibold text-slate-900">¿Lo quieres en tu agencia?</p>
-      <p className="mt-0.5 text-[13px] text-slate-600">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
-      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#E11D48] px-5 text-[14px] font-medium text-white transition hover:bg-[#BE123C]">
+    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-xl">
+      <p className="text-[15px] font-semibold text-zinc-50">¿Lo quieres en tu agencia?</p>
+      <p className="mt-0.5 text-[13px] text-zinc-300">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
+      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-indigo-600 px-5 text-[14px] font-medium text-white transition hover:bg-indigo-500">
         Pedir acceso <ArrowRight className="size-4" aria-hidden />
       </a>
     </motion.div>
@@ -311,7 +313,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
       <AnimatePresence>
         {abierto ? (
           <motion.div
-            className="fixed inset-0 z-50 flex items-stretch justify-center bg-slate-950/55 backdrop-blur-sm sm:items-center sm:p-6"
+            className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-6"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -326,23 +328,23 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               aria-modal="true"
               aria-label="Demostración de Voyage"
               tabIndex={-1}
-              className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden bg-stone-50 text-slate-900 shadow-2xl outline-none sm:rounded-3xl"
+              className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden border border-zinc-800/80 bg-zinc-900/80 text-zinc-50 shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl"
               initial={{ opacity: 0, y: 24, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
               transition={{ duration: 0.25, ease: "easeOut" }}
             >
-              <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 bg-zinc-900/60 px-4 py-3 sm:px-6">
                 <div>
                   <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage</h2>
-                  <p className="text-[12.5px] text-slate-500">Elige un caso. Ejemplo con datos ficticios: nada se guarda.</p>
+                  <p className="text-[12.5px] text-zinc-400">Elige un caso. Ejemplo con datos ficticios: nada se guarda.</p>
                 </div>
-                <button type="button" onClick={cerrar} aria-label="Cerrar la demostración" className="flex size-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
+                <button type="button" onClick={cerrar} aria-label="Cerrar la demostración" className="flex size-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-50">
                   <X className="size-5" aria-hidden />
                 </button>
               </div>
 
-              <div role="tablist" aria-label="Casos de la demostración" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6">
+              <div role="tablist" aria-label="Casos de la demostración" className="flex gap-2 overflow-x-auto border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5 sm:px-6">
                 {ESCENARIOS.map((e, i) => (
                   <button
                     key={e.id}
@@ -353,7 +355,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                       setIndice(i);
                       setCorrida((c) => c + 1);
                     }}
-                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200" : "border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:bg-zinc-800"}`}
                   >
                     <span className="block text-[13px] font-semibold">{e.nombre}</span>
                     <span className="block text-[11.5px] opacity-75">{e.resumen}</span>
@@ -362,8 +364,8 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               </div>
 
               <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
-                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#ece5dd]">
-                  <div className="flex items-center gap-2 bg-cyan-700 px-4 py-2.5 text-white">
+                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0B141A]">
+                  <div className="flex items-center gap-2 bg-[#202C33] px-4 py-2.5 text-zinc-50">
                     <MessageCircle className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">Voyage</span>
                     <span className="ml-auto text-[11px] opacity-80">WhatsApp</span>
@@ -376,7 +378,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                     {termino ? (
                       <li className="mt-1">
                         <Cierre numero={numero} />
-                        <button type="button" onClick={() => setCorrida((c) => c + 1)} className="mx-auto mt-2 flex min-h-11 items-center gap-1.5 px-3 text-[12.5px] font-medium text-slate-600 hover:text-slate-900">
+                        <button type="button" onClick={() => setCorrida((c) => c + 1)} className="mx-auto mt-2 flex min-h-11 items-center gap-1.5 px-3 text-[12.5px] font-medium text-zinc-400 hover:text-zinc-50">
                           <RotateCcw className="size-3.5" aria-hidden /> Ver otra vez
                         </button>
                       </li>
