@@ -33,12 +33,13 @@ type Contenido =
 
 type Paso = { quien: "persona" | "voyage"; espera: number; contenido: Contenido };
 type VistaPanel = "viajes" | "ventas" | "comisiones";
-type Escenario = { id: string; nombre: string; resumen: string; pasos: Paso[]; panel: VistaPanel };
+type Escenario = { id: string; nombre: string; corto: string; resumen: string; pasos: Paso[]; panel: VistaPanel };
 
 const ESCENARIOS: Escenario[] = [
   {
     id: "registrar",
     nombre: "Registrar desde un PDF",
+    corto: "Registrar",
     resumen: "Reenvía lo que te mandó el mayorista",
     panel: "viajes",
     pasos: [
@@ -52,7 +53,8 @@ const ESCENARIOS: Escenario[] = [
   {
     id: "preguntar",
     nombre: "Pregúntale a tu CRM",
-    resumen: "Pregunta en español",
+    corto: "Preguntar",
+    resumen: "Pregunta por tus ventas",
     panel: "ventas",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "¿Cuánto llevo vendido este mes?" } },
@@ -64,6 +66,7 @@ const ESCENARIOS: Escenario[] = [
   {
     id: "comisiones",
     nombre: "Mis comisiones",
+    corto: "Comisiones",
     resumen: "Lo ganado y lo que falta cobrar",
     panel: "comisiones",
     pasos: [
@@ -143,13 +146,13 @@ function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: s
 
 const INSIGNIA: Record<string, string> = { "Cotización": "bg-cyan-100 text-cyan-800", Pagado: "bg-emerald-50 text-emerald-700", Pendiente: "bg-amber-50 text-amber-700" };
 
-function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; destino: string; monto: string; estado: string; nueva?: boolean }) {
+function FilaViaje({ nombre, destino, monto, estado, nueva, aparte }: { nombre: string; destino: string; monto: string; estado: string; nueva?: boolean; aparte?: boolean }) {
   return (
     <motion.li
       layout
       initial={nueva ? { opacity: 0, y: -12 } : false}
       animate={{ opacity: 1, y: 0 }}
-      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}
+      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${aparte ? "max-sm:hidden" : ""} ${nueva ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}
     >
       <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-medium text-slate-600">{nombre.split(" ").map((p) => p[0]).slice(0, 2).join("")}</span>
       <span className="min-w-0 flex-1">
@@ -168,7 +171,7 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   const id = vista === "viajes" ? "registrar" : vista === "ventas" ? "preguntar" : "comisiones";
   const listo = mostrados >= PANEL_DESDE[id];
   return (
-    <div className="flex h-full flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+    <div className="flex h-full flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 max-sm:gap-2 max-sm:p-3">
       <p className="border-b border-slate-200 pb-2 text-[13px] font-semibold text-slate-900">Voyage · Panel</p>
       {vista === "viajes" ? (
         <>
@@ -178,8 +181,8 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
             <AnimatePresence initial={false}>
               {listo ? <FilaViaje key="nueva" nombre="Bianca Maya" destino="Cancún · 20 dic" monto="$45,000" estado="Cotización" nueva /> : null}
             </AnimatePresence>
-            <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="Pagado" />
-            <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="Pendiente" />
+            <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="Pagado" aparte />
+            <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="Pendiente" aparte />
           </ul>
         </>
       ) : null}
@@ -192,7 +195,7 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
           <p className={ETIQUETA}>Ventas</p>
           <ul className="space-y-2">
             <FilaViaje nombre="Norma Beltrán Ríos" destino="Los Cabos · abonado $10,000" monto="$50,000" estado={listo ? "Saldo $40,000" : "Venta"} nueva={listo} />
-            <FilaViaje nombre="Marisol Gómez Rey" destino="Cancún · pagada" monto="$40,000" estado="Pagado" />
+            <FilaViaje nombre="Marisol Gómez Rey" destino="Cancún · pagada" monto="$40,000" estado="Pagado" aparte />
           </ul>
         </>
       ) : null}
@@ -315,7 +318,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
       <AnimatePresence>
         {abierto ? (
           <motion.div
-            className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-6"
+            className="fixed inset-x-0 top-0 z-50 flex h-dvh items-stretch justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-6"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -336,7 +339,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
               transition={{ duration: 0.25, ease: "easeOut" }}
             >
-              <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 sm:px-6 sm:py-3">
                 <div>
                   <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage <span className="ml-1.5 align-middle text-[12px] font-normal text-slate-500">· datos ficticios</span></h2>
                 </div>
@@ -345,7 +348,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                 </button>
               </div>
 
-              <div role="tablist" aria-label="Casos de la demostración" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6">
+              <div role="tablist" aria-label="Casos de la demostración" className="flex gap-2 overflow-x-auto border-b border-slate-200 bg-white px-4 py-2 sm:px-6 sm:py-2.5">
                 {ESCENARIOS.map((e, i) => (
                   <button
                     key={e.id}
@@ -356,16 +359,16 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                       setIndice(i);
                       setCorrida((c) => c + 1);
                     }}
-                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+                    className={`min-h-11 flex-1 rounded-lg border px-2 py-1.5 text-center transition sm:flex-none sm:shrink-0 sm:px-3.5 sm:text-left ${i === indice ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
                   >
-                    <span className="block text-[13px] font-semibold">{e.nombre}</span>
-                    <span className="block text-[11.5px] opacity-75">{e.resumen}</span>
+                    <span className="block text-[13px] font-semibold"><span className="sm:hidden">{e.corto}</span><span className="max-sm:hidden">{e.nombre}</span></span>
+                    <span className="block text-[11.5px] opacity-75 max-sm:hidden">{e.resumen}</span>
                   </button>
                 ))}
               </div>
 
-              <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
-                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#ece5dd]">
+              <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2 max-sm:grid-rows-[minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
+                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#ece5dd] max-sm:min-h-0">
                   <div className="flex items-center gap-2 bg-[#075E54] px-4 py-2.5 text-white">
                     <MessageCircle className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">Voyage</span>

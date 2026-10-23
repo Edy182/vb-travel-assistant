@@ -8,7 +8,7 @@
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
- * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, qué puedes hacer desde WhatsApp (la cuadrícula con las mismas frases que se teclean), el control y cierre.
+ * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, qué puedes hacer desde WhatsApp (la cuadrícula: lo mismo que la línea que se teclea, en infinitivo), el control y cierre.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso, de velocidad o de ahorro de tiempo (no se han medido; el p90 real de una respuesta pasa de 20 s),
  * «prueba gratis», precios (no están decididos), PDFs de cotización (Voyage no los genera), avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
@@ -56,18 +56,29 @@ import { SelectorDeTema } from "@/components/tema";
 const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración y el cierre terminan en un chat con él
 const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + encodeURIComponent(`Hola, quiero pedir acceso a Voyage para mi agencia (ref: ${ref})`);
 
-/** Lo que hace Voyage (Edgar, 2026-10-23). El mismo texto va en la línea que se teclea bajo el título y en la cuadrícula «Qué puedes hacer desde WhatsApp»: cada frase es una oración completa. Todo es lo que el producto hace hoy. */
-const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
-  { icono: FileText, texto: "Registra cotizaciones y ventas" },
-  { icono: MessageCircle, texto: "Responde preguntas sobre el CRM" },
-  { icono: FolderOpen, texto: "Guarda los itinerarios y comprobantes de cada venta" },
-  { icono: Wallet, texto: "Anota cada abono y te dice cuánto falta" },
-  { icono: Receipt, texto: "Lleva tus comisiones, cobradas y por cobrar" },
-  { icono: Bell, texto: "Recuerda a quién dar seguimiento" },
-  { icono: CalendarClock, texto: "Avisa qué pagos están por vencer" },
-  { icono: ListChecks, texto: "Todo sin llenar formularios" },
+/** La línea que se teclea bajo el título (Edgar, 2026-10-23): tercera persona, porque continúa «Voyage pone tu agencia en orden desde WhatsApp». Cada frase es una oración completa. */
+const FRASES = [
+  "Registra cotizaciones y ventas",
+  "Responde preguntas sobre el CRM",
+  "Guarda los itinerarios y comprobantes de cada venta",
+  "Anota abonos",
+  "Lleva tus comisiones, cobradas y por cobrar",
+  "Recuerda a quién dar seguimiento",
+  "Avisa qué pagos están por vencer",
+  "Todo sin llenar formularios",
 ];
-const FRASES = CAPACIDADES.map((c) => c.texto);
+
+/** La cuadrícula «Qué puedes hacer desde WhatsApp»: infinitivos, porque completan ese título (con la tercera persona de arriba no se leían: «Anota cada abono y te dice cuánto falta» bajo «Qué puedes hacer…»). Edgar, 2026-10-23. Todo es lo que el producto hace hoy. */
+const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
+  { icono: FileText, texto: "Registrar cotizaciones y ventas" },
+  { icono: MessageCircle, texto: "Hacer preguntas sobre el CRM" },
+  { icono: FolderOpen, texto: "Guardar itinerarios y comprobantes de cada venta" },
+  { icono: Wallet, texto: "Anotar abonos y saber cuánto falta" },
+  { icono: Receipt, texto: "Llevar tus comisiones, cobradas y por cobrar" },
+  { icono: Bell, texto: "Saber a quién dar seguimiento" },
+  { icono: CalendarClock, texto: "Recibir aviso de los pagos por vencer" },
+  { icono: ListChecks, texto: "Hacerlo todo sin llenar formularios" },
+];
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: ClipboardPaste, texto: "Mensaje de texto" },
   { icono: Mic, texto: "Nota de voz" },
@@ -259,7 +270,7 @@ export function Landing() {
               <Pieza icono={Receipt} titulo="Comisiones" texto="Cuánto ganas por comisiones, mes con mes, y cuáles faltan por cobrar.">
                 <MiniComisiones />
               </Pieza>
-              <Pieza icono={Search} titulo="Consultas" texto="Pregunta en español lo que quieras saber de tus ventas.">
+              <Pieza icono={Search} titulo="Consultas" texto="Pregunta lo que quieras saber de tus ventas.">
                 <MiniConsulta />
               </Pieza>
             </ul>
@@ -288,7 +299,7 @@ export function Landing() {
               <Users className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
               <div>
                 <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
-                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Cada vendedor ve solo sus comisiones, salvo que la administración le dé acceso a las del resto.</p>
+                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona.</p>
               </div>
             </div>
           </div>
