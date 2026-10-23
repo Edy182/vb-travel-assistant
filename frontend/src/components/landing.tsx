@@ -59,10 +59,10 @@ const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + 
 /** La línea que se teclea bajo el título (Edgar, 2026-10-23): tercera persona, porque continúa «Voyage pone tu agencia en orden desde WhatsApp». Cada frase es una oración completa. */
 const FRASES = [
   "Registra cotizaciones y ventas",
-  "Responde preguntas sobre el CRM",
+  "Responde preguntas sobre ventas",
   "Guarda itinerarios y comprobantes",
-  "Anota abonos y calcula el saldo",
-  "Lleva la cuenta de comisiones",
+  "Anota abonos y calcula saldos",
+  "Controla comisiones",
   "Recuerda a quién dar seguimiento",
   "Avisa de pagos por vencer",
   "Todo sin llenar formularios",
@@ -71,10 +71,10 @@ const FRASES = [
 /** La cuadrícula «Qué puedes hacer desde WhatsApp»: infinitivos, porque completan ese título (con la tercera persona de arriba no se leían: «Anota cada abono y te dice cuánto falta» bajo «Qué puedes hacer…»). Edgar, 2026-10-23. Todo es lo que el producto hace hoy. */
 const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
   { icono: FileText, texto: "Registrar cotizaciones y ventas" },
-  { icono: MessageCircle, texto: "Hacer preguntas sobre el CRM" },
+  { icono: MessageCircle, texto: "Hacer preguntas sobre ventas" },
   { icono: FolderOpen, texto: "Guardar itinerarios y comprobantes" },
-  { icono: Wallet, texto: "Anotar abonos y calcular el saldo" },
-  { icono: Receipt, texto: "Llevar la cuenta de comisiones" },
+  { icono: Wallet, texto: "Anotar abonos y calcular saldos" },
+  { icono: Receipt, texto: "Controlar comisiones" },
   { icono: Bell, texto: "Saber a quién dar seguimiento" },
   { icono: CalendarClock, texto: "Recibir avisos de pagos por vencer" },
   { icono: ListChecks, texto: "Hacerlo todo sin llenar formularios" },
