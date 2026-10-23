@@ -86,8 +86,6 @@ function useMovimientoReducido(): boolean {
 
 export function HeroEscena() {
   const video = useRef<HTMLVideoElement | null>(null);
-  const escena = useRef<HTMLDivElement | null>(null);
-  const [escala, setEscala] = useState(1);   // en un celular la escena se achica para que quepa entera sin bajar: lo que va encima se achica en la misma proporción (se diseñó para 350 px de ancho)
   const reducido = useMovimientoReducido();
 
   const [sonido, setSonido] = useState(false);
@@ -101,16 +99,6 @@ export function HeroEscena() {
     if (!v.muted && v.paused) v.play().catch(() => { v.muted = true; setSonido(false); });
   };
 
-  useEffect(() => {
-    const el = escena.current;
-    if (!el) return;
-    const medir = () => setEscala(el.clientWidth > 0 && el.clientWidth < 350 ? el.clientWidth / 350 : 1);
-    medir();
-    const observador = new ResizeObserver(medir);
-    observador.observe(el);
-    return () => observador.disconnect();
-  }, []);
-
   const t = useTiempoDelClip(video, reducido);
   const chat = t >= MOMENTO.archivo && t < MOMENTO.tarjeta - 0.3;
   const tarjeta = t >= MOMENTO.tarjeta && t < MOMENTO.panel;
@@ -119,9 +107,8 @@ export function HeroEscena() {
   const filaNueva = panel && t >= MOMENTO.fila;
 
   return (
-    <div className="mx-auto w-full max-w-xl max-sm:w-[min(100%,max(14rem,calc(100svh-22rem)))] [--alto:min(calc(100svh-12rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
+    <div className="mx-auto w-full max-w-xl max-sm:w-[min(100%,calc(100svh-20rem))] [--alto:min(calc(100svh-12rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
       <div
-        ref={escena}
         className="relative aspect-square overflow-hidden rounded-[2rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] sm:rounded-[2.5rem] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]"
         role="img"
         aria-label="Ejemplo: una agente de viajes en la playa reenvía un PDF y una nota de voz por WhatsApp; Voyage los lee, propone la cotización y ella la confirma."
@@ -143,11 +130,7 @@ export function HeroEscena() {
         )}
 
         {/* Las burbujas: a la derecha, sobre el mar, junto a la agente. */}
-        <div
-          className="pointer-events-none absolute right-3 top-[14%] w-[56%] max-w-[17rem] text-[13px] leading-tight sm:right-4 sm:w-[54%]"
-          style={escala < 1 ? { width: 196, maxWidth: "none", right: 12 * escala, transform: `scale(${escala})`, transformOrigin: "top right" } : undefined}
-          aria-hidden
-        >
+        <div className="pointer-events-none absolute right-3 top-[14%] w-[56%] max-w-[17rem] text-[13px] leading-tight sm:right-4 sm:w-[54%]" aria-hidden>
           <div className="relative">
             <div className={`flex flex-col items-end gap-2 transition-opacity duration-300 ${chat ? "opacity-100" : "opacity-0"}`}>
               <Pieza visible={chat && t >= MOMENTO.archivo} className={`flex w-fit items-center gap-2 rounded-2xl rounded-br-sm ${TONO_BURBUJA} px-3.5 py-2.5 text-white shadow-lg backdrop-blur-sm`}>
