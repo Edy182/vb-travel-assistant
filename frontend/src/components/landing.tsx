@@ -233,7 +233,7 @@ export function Landing() {
 
         <section className={`border-y ${BORDE}`}>
           <div className="mx-auto max-w-6xl px-5 py-10">
-            <p className={ETIQUETA}>Reenvía lo que ya tienes</p>
+            <p className={ETIQUETA}>Reenvía lo que tienes</p>
             <ul className="mt-4 flex flex-wrap gap-2.5">
               {FORMAS.map(({ icono: Icono, texto }) => (
                 <li key={texto} className={`flex min-h-11 items-center gap-2 rounded-full border ${BORDE} bg-zinc-900/60 px-4 text-sm ${INK}`}>
