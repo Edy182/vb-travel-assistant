@@ -228,7 +228,7 @@ class AgentTools:
             value = getattr(data, key)
             if value not in (None, ""):
                 shown[key] = str(value)
-        return {"draft_id": draft_id, "kind": data.kind.value, "fields": shown, "missing": [f.value for f in missing(data, self.today)], "problems": [p.code for p in problems(data)]}
+        return {"draft_id": draft_id, "kind": data.kind.value, "fields": shown, "missing": [f.value for f in missing(data, self.today)], "problems": [p.code for p in problems(data, self.today)]}
 
     def _visible(self, owner_id: int | None) -> bool:
         return self.only_person is None or owner_id == self.person
@@ -442,7 +442,7 @@ class AgentTools:
             return {"error": "that draft is not open"}
         data, doubts = register_flow._adopt_supplier(self.conn, self.tenant, found.data, dict(found.doubts))
         if not ready_to_confirm(data, self.today):
-            return {"error": "not complete", "missing": [f.value for f in missing(data, self.today)], "problems": [p.code for p in problems(data)]}
+            return {"error": "not complete", "missing": [f.value for f in missing(data, self.today)], "problems": [p.code for p in problems(data, self.today)]}
         with self.conn.cursor() as cur:
             cur.execute("SELECT operation_id FROM drafts WHERE id = %s AND tenant_id = %s", (draft_id, self.tenant))
             (converts,) = cur.fetchone()

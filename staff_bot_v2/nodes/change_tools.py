@@ -228,7 +228,8 @@ def _as_data(operation: OperationForChange, values: dict) -> OperationData:
 PROBLEM_TEXT = {"return_before_departure": "la fecha de regreso quedaría antes de la de salida", "price_not_positive": "el precio tiene que ser mayor a cero",
                 "commission_negative": "la comisión no puede ser negativa", "commission_not_below_price": "la comisión tiene que ser menor al precio",
                 "due_after_departure": "la fecha límite de pago quedaría después de la salida", "currency_unknown": "esa moneda no la manejo",
-                "count_negative": "ese número no puede ser negativo"}
+                "count_negative": "ese número no puede ser negativo", "departure_before_the_quote": "la salida quedaría antes del día en que se hizo la cotización",
+                "operation_date_in_the_future": "esa fecha todavía no llega"}
 
 
 def settle_year(operation: OperationForChange, changes: list[Change], said: str) -> list[Change]:

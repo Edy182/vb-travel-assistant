@@ -537,6 +537,14 @@ def test_every_problem_the_rules_can_report_has_a_way_to_be_settled():
             codes.add(problem.code)
             assert problem.field in register_flow.CLEARED_BY, problem
             assert problem.code in register_flow.PROBLEM_NOTE, problem
+    today = date(2026, 9, 29)   # the two rules about dates (2026-10-22): one needs today, the other needs a QUOTE
+    for kind, fields in ((Kind.SALE, dict(operation_date=date(2030, 1, 1))), (Kind.QUOTE, dict(operation_date=today, departure_date=date(2026, 2, 5)))):
+        found = problems(OperationData(kind=kind, **fields), today)
+        assert found, fields
+        for problem in found:
+            codes.add(problem.code)
+            assert problem.field in register_flow.CLEARED_BY, problem
+            assert problem.code in register_flow.PROBLEM_NOTE, problem
     assert codes == set(register_flow.PROBLEM_NOTE)  # and no note is left over for a code that no longer exists
 
 
@@ -804,8 +812,9 @@ def test_a_sale_that_already_says_the_day_it_was_closed_does_not_ask_it(scene):
 
 def test_a_quote_asks_the_day_it_was_made_when_it_was_not_said(scene):
     supplier(scene, "Mayoreo Sol")
-    scene.model.will(route(1), reading(**dict(PAST_FULL, commission=FULL["commission"])))
-    asked = scene.say(PAST.replace("Venta", "Cotización"))
+    # a quote of a trip still to come (2026-10-22: with the trip already gone the quote cannot be «today»: `departure_before_the_quote`, test_date_rules.py)
+    scene.model.will(route(1), reading(**dict(WITHOUT_COMMISSION, operation_date=NONE, commission=FULL["commission"])))
+    asked = scene.say(MESSAGE.replace("La cotización fue el 10 de septiembre de 2026. ", ""))
     assert "¿Qué día se hizo la cotización?" in bodies(asked)[0] and "¿Qué día se vendió?" not in bodies(asked)[0] and operations(scene) == []
     scene.model.will(route(answers=AP.YES), reading(operation_date=got("2026-09-29", "hoy")))
     proposed = scene.say("hoy")

@@ -230,9 +230,19 @@ def missing(data: OperationData, today: date | None = None) -> list[Field]:
     return absent
 
 
-def problems(data: OperationData) -> list[Problem]:
-    """Values that are wrong even if nothing is missing (REG-11 and the sanity of amounts). Only looks at what is present."""
+def problems(data: OperationData, today: date | None = None) -> list[Problem]:
+    """Values that are wrong even if nothing is missing (REG-11 and the sanity of amounts). Only looks at what is present. With `today`, a day that has not come yet cannot be the day an operation was made (2026-10-22).
+
+    Two rules about dates found by the personas battery (`evals/staff_v2/agent_personas.py`) and decided by Edgar: (1) «del 5 al 9 de febrero», said in September, was saved as FEBRUARY OF THE SAME YEAR in 4 of 8 runs, with no question: a QUOTE cannot leave
+    before the day it was made (`departure_before_the_quote`; the person is asked the dates again, which is how the year gets said). It does not apply to a sale (a trip can be registered after it happened) nor when the day of the operation is
+    only a month or unknown (nothing to compare). (2) A quote dated in the future was accepted after the bot's own warning (`operation_date_in_the_future`): a rule of the code, like the date of a commission receipt.
+    """
     found: list[Problem] = []
+    made_on = data.operation_date if data.operation_date_precision is None else None   # a month alone or «no me acuerdo» is not a day to compare with
+    if made_on is not None and today is not None and made_on > today:
+        found.append(Problem(Field.OPERATION_DATE, "operation_date_in_the_future"))
+    if data.kind == Kind.QUOTE and made_on is not None and data.departure_date and data.departure_date < made_on:
+        found.append(Problem(Field.DEPARTURE_DATE, "departure_before_the_quote"))
     if data.departure_date and data.return_date and data.return_date < data.departure_date:
         found.append(Problem(Field.RETURN_DATE, "return_before_departure"))
     if data.price is not None and data.price <= 0:
@@ -257,4 +267,4 @@ def problems(data: OperationData) -> list[Problem]:
 
 
 def ready_to_confirm(data: OperationData, today: date | None = None) -> bool:
-    return not missing(data, today) and not problems(data)
+    return not missing(data, today) and not problems(data, today)

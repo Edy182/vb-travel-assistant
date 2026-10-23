@@ -87,9 +87,11 @@ PROBLEM_NOTE = {
     "child_age_out_of_range": "Las edades de los menores deben estar entre 0 y 17 años.",
     "count_negative": "Un número de viajeros salió negativo.",
     "currency_unknown": "No reconozco esa moneda.",
+    "departure_before_the_quote": "La salida quedó antes del día en que se hizo la cotización. ¿Es del año siguiente? Dime las fechas con su año.",
+    "operation_date_in_the_future": "Esa fecha todavía no llega.",
 }
 # What is emptied when a value is wrong (a tuple's empty value is `()`, everything else None).
-CLEARED_BY = {Field.RETURN_DATE: ("return_date",), Field.PRICE: ("price",), Field.COMMISSION: ("commission",),
+CLEARED_BY = {Field.DEPARTURE_DATE: ("departure_date", "return_date"), Field.OPERATION_DATE: ("operation_date", "operation_date_precision"), Field.RETURN_DATE: ("return_date",), Field.PRICE: ("price",), Field.COMMISSION: ("commission",),
               Field.PAYMENT_DUE_DATE: ("payment_due_date",), Field.CHILDREN: ("children", "children_ages"),
               Field.CURRENCY: ("currency",), Field.ADULTS: ("adults",)}
 EMPTY_TUPLES = ("children_ages",)
@@ -360,19 +362,19 @@ def _adopt_supplier(conn, tenant_id: int, data: OperationData, doubts: dict) -> 
     return data, doubts
 
 
-def _first_problem(data: OperationData):
-    found = problems(data)
+def _first_problem(data: OperationData, today: date | None = None):
+    found = problems(data, today)
     return found[0] if found else None
 
 
-def _settle_problems(data: OperationData) -> tuple[OperationData, Field | None, str | None, list[str]]:
+def _settle_problems(data: OperationData, today: date | None = None) -> tuple[OperationData, Field | None, str | None, list[str]]:
     """Empties every wrong value. One that the operation REQUIRES is asked again (the first such, with the reason); one it does not
     (a payment date on a quote, the children) is removed and the person is told so, instead of being asked for something optional
     with no way to say "there is none"."""
     required = set(required_fields(data.kind))
     notices: list[str] = []
     for _ in range(MAX_PROBLEMS):
-        problem = _first_problem(data)
+        problem = _first_problem(data, today)
         if problem is None:
             return data, None, None, notices
         names = CLEARED_BY[problem.field]  # a problem always has its entry: a test walks every code `problems` can return
@@ -410,7 +412,7 @@ def advance(conn, user: User, draft_id: int, data: OperationData, doubts: dict, 
         data = data.with_(alternative_of=None, alternative_answer=None)
     data, doubts = _adopt_supplier(conn, tenant_id, data, doubts)
     data = clear_stale_unknown_date(data)   # «no me acuerdo» is only a mark while there is no date: a day or a month that arrives replaces it
-    data, asked, note, notices = _settle_problems(data)  # REG-11: a wrong value is never kept nor guessed
+    data, asked, note, notices = _settle_problems(data, today)  # REG-11: a wrong value is never kept nor guessed
     if not drafts.update_draft(conn, tenant_id, person, draft_id, data, doubts):
         return _not_done("ese borrador ya no está vigente. Mándame los datos otra vez.")
 
