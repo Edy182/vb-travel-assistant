@@ -81,11 +81,9 @@ function colorDe(ini: string) {
   return COLORES[suma % COLORES.length];
 }
 
-/** «2 opciones · principal: Opción 2»: lo único que la lista dice de las demás; el detalle está en el cajón. */
-function textoDeOpciones(v: Viaje, hijasDe: Map<number, Viaje[]>): string {
-  if (!v.opciones) return "";
-  const numero = [v, ...(hijasDe.get(v.id) ?? [])].sort((a, b) => a.id - b.id).findIndex((o) => o.id === v.id) + 1;
-  return `${v.opciones} opciones · principal: Opción ${numero}`;
+/** «2 opciones»: lo único que la lista dice de las demás; el detalle está en las pestañas del cajón. */
+function textoDeOpciones(v: Viaje): string {
+  return v.opciones ? `${v.opciones} opciones` : "";
 }
 
 export default function ViajesPage() {
@@ -292,7 +290,7 @@ export default function ViajesPage() {
                   </p>
                   <div className="space-y-2.5">
                     {delMes.map((v) => {
-                      const opcionesTexto = textoDeOpciones(v, hijasDe);
+                      const opcionesTexto = textoDeOpciones(v);
                       const falta = (v.precio_venta || 0) - (v.abonado || 0);
                       const c = cuando(v.fecha_limite_pago);
                       const numero = (v.cliente_telefono || "").replace(/\D/g, "");
@@ -390,7 +388,7 @@ export default function ViajesPage() {
                         </TableHeaderCell>
                       </TableRow>
                       {delMes.map((v) => {
-                        const opcionesTexto = textoDeOpciones(v, hijasDe);
+                        const opcionesTexto = textoDeOpciones(v);
                         const falta = (v.precio_venta || 0) - (v.abonado || 0);
                         const c = cuando(v.fecha_limite_pago);
                         return (
