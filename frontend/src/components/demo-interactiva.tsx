@@ -130,7 +130,7 @@ const ETIQUETA = "font-mono text-[10px] uppercase tracking-[.16em] text-zinc-400
 
 function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean }) {
   return (
-    <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-indigo-400/50 bg-indigo-500/15" : "border-zinc-800 bg-zinc-900/60"}`}>
+    <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-indigo-400/50 bg-indigo-500/15" : "border-zinc-700 bg-zinc-800/70"}`}>
       <p className={ETIQUETA}>{etiqueta}</p>
       <p className="mt-1 text-lg font-semibold tracking-tight text-zinc-50">{valor}</p>
       {pie ? <p className="text-[11px] text-zinc-400">{pie}</p> : null}
@@ -146,7 +146,7 @@ function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; 
       layout
       initial={nueva ? { opacity: 0, y: -12 } : false}
       animate={{ opacity: 1, y: 0 }}
-      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-indigo-400/50 bg-indigo-500/15" : "border-zinc-800 bg-zinc-900/60"}`}
+      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-indigo-400/50 bg-indigo-500/15" : "border-zinc-700 bg-zinc-800/70"}`}
     >
       <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[11px] font-medium text-zinc-300">{nombre.split(" ").map((p) => p[0]).slice(0, 2).join("")}</span>
       <span className="min-w-0 flex-1">
@@ -165,8 +165,8 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   const id = vista === "viajes" ? "registrar" : vista === "ventas" ? "preguntar" : "comisiones";
   const listo = mostrados >= PANEL_DESDE[id];
   return (
-    <div className="flex h-full flex-col gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
-      <p className="border-b border-zinc-800 pb-2 text-[13px] font-semibold text-zinc-50">Voyage · Panel</p>
+    <div className="flex h-full flex-col gap-3 rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
+      <p className="border-b border-zinc-700 pb-2 text-[13px] font-semibold text-zinc-50">Voyage · Panel</p>
       {vista === "viajes" ? (
         <>
           <Cifra etiqueta="Cotizaciones abiertas" valor={listo ? "3" : "2"} resaltada={listo} />
@@ -200,7 +200,7 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
             <Cifra etiqueta="Por cobrar" valor="$5,000" pie="del mayorista" resaltada={listo} />
           </div>
           <p className={ETIQUETA}>Comisión por venta</p>
-          <div className="overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60 text-[12px]">
+          <div className="overflow-hidden rounded-lg border border-zinc-700 bg-zinc-800/70 text-[12px]">
             <div className="grid grid-cols-[1fr_auto_auto_auto] gap-x-3 border-b border-zinc-800 bg-zinc-800/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[.12em] text-zinc-400">
               <span>Venta</span><span className="text-right">Comisión</span><span className="text-right">Cobrada</span><span className="text-right">Falta</span>
             </div>
@@ -313,7 +313,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
       <AnimatePresence>
         {abierto ? (
           <motion.div
-            className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-6"
+            className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/75 backdrop-blur-md sm:items-center sm:p-6"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -328,13 +328,13 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               aria-modal="true"
               aria-label="Demostración de Voyage"
               tabIndex={-1}
-              className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden border border-zinc-800/80 bg-zinc-900/80 text-zinc-50 shadow-2xl backdrop-blur-xl outline-none sm:rounded-2xl"
+              className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden border border-white/20 bg-zinc-800 text-zinc-50 shadow-[0_0_0_1px_rgba(255,255,255,.06),0_30px_90px_-20px_rgba(99,102,241,.45)] outline-none sm:rounded-2xl"
               initial={{ opacity: 0, y: 24, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
               transition={{ duration: 0.25, ease: "easeOut" }}
             >
-              <div className="flex items-start justify-between gap-3 border-b border-zinc-800 bg-zinc-900/60 px-4 py-3 sm:px-6">
+              <div className="flex items-start justify-between gap-3 border-b border-zinc-700 bg-zinc-800 px-4 py-3 sm:px-6">
                 <div>
                   <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage</h2>
                   <p className="text-[12.5px] text-zinc-400">Elige un caso. Ejemplo con datos ficticios: nada se guarda.</p>
@@ -344,7 +344,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                 </button>
               </div>
 
-              <div role="tablist" aria-label="Casos de la demostración" className="flex gap-2 overflow-x-auto border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5 sm:px-6">
+              <div role="tablist" aria-label="Casos de la demostración" className="flex gap-2 overflow-x-auto border-b border-zinc-700 bg-zinc-800 px-4 py-2.5 sm:px-6">
                 {ESCENARIOS.map((e, i) => (
                   <button
                     key={e.id}
@@ -355,7 +355,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                       setIndice(i);
                       setCorrida((c) => c + 1);
                     }}
-                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200" : "border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:bg-zinc-800"}`}
+                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200" : "border-zinc-700 bg-zinc-900/50 text-zinc-300 hover:bg-zinc-700/60"}`}
                   >
                     <span className="block text-[13px] font-semibold">{e.nombre}</span>
                     <span className="block text-[11.5px] opacity-75">{e.resumen}</span>
@@ -364,7 +364,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
               </div>
 
               <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
-                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-gradient-to-b from-zinc-900 to-zinc-950">
+                <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-zinc-700 bg-gradient-to-b from-zinc-900 to-zinc-950">
                   <div className="flex items-center gap-2 bg-gradient-to-r from-indigo-600 to-indigo-500 px-4 py-2.5 text-white">
                     <MessageCircle className="size-4" aria-hidden />
                     <span className="text-[13px] font-semibold">Voyage</span>
