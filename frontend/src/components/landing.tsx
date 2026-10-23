@@ -8,7 +8,7 @@
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
- * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, lo que hace Voyage (la cuadrícula con las mismas frases que se teclean), el control y cierre.
+ * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, funciones (la cuadrícula con las mismas frases que se teclean), el control y cierre.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso, de velocidad o de ahorro de tiempo (no se han medido; el p90 real de una respuesta pasa de 20 s),
  * «prueba gratis», precios (no están decididos), PDFs de cotización (Voyage no los genera), avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
@@ -54,7 +54,7 @@ import { FrasesHero } from "@/components/frases-hero";
 const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración y el cierre terminan en un chat con él
 const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + encodeURIComponent(`Hola, quiero pedir acceso a Voyage para mi agencia (ref: ${ref})`);
 
-/** Lo que hace Voyage (Edgar, 2026-10-23). El mismo texto va en la línea que se teclea bajo el título y en la cuadrícula «Lo que hace Voyage»: cada frase es una oración completa. Todo es lo que el producto hace hoy. */
+/** Lo que hace Voyage (Edgar, 2026-10-23). El mismo texto va en la línea que se teclea bajo el título y en la cuadrícula «Funciones»: cada frase es una oración completa. Todo es lo que el producto hace hoy. */
 const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
   { icono: FileText, texto: "Registra cotizaciones y ventas" },
   { icono: MessageCircle, texto: "Responde preguntas sobre el CRM" },
@@ -280,7 +280,7 @@ export function Landing() {
         </section>
 
         <section className={SECCION}>
-          <h2 className={TITULO}>Lo que hace Voyage</h2>
+          <h2 className={TITULO}>Funciones</h2>
           <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {CAPACIDADES.map(({ icono: Icono, texto }) => (
               <li key={texto} className={`${TARJETA} p-5`}>
