@@ -9,7 +9,7 @@ const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
 
-/** Los colores de las burbujas de la persona y del botón Confirmar (índigo, el acento de la página: más vivos que el verde oscuro de WhatsApp, que se veía opaco, Edgar 2026-10-23). Fijos, no siguen al tema del panel (Edgar, 2026-10-23: rediseño oscuro). Para cambiarlos: estas dos líneas. */
+/** El color de las burbujas de la persona y del botón Confirmar: el índigo de la página (Edgar, 2026-10-23). Fijo, no sigue al tema del panel. Para cambiarlo: estas dos líneas. */
 const TONO_BURBUJA = "bg-indigo-600/95";
 const TONO_BOTON = "bg-indigo-600";
 
@@ -48,21 +48,21 @@ function Pieza({ visible, className = "", children }: { visible: boolean; classN
 
 /** Una fila de «Viajes recientes» del panel, compacta. La nueva entra desde arriba y se resalta: es la cotización que acaba de confirmarse. */
 function FilaPanel({ nombre, destino, monto, estado, visible, nueva = false }: { nombre: string; destino: string; monto: string; estado: "cotizacion" | "pagado" | "pendiente"; visible: boolean; nueva?: boolean }) {
-  const insignia = { cotizacion: "bg-indigo-500/15 text-indigo-300", pagado: "bg-emerald-500/15 text-emerald-300", pendiente: "bg-amber-500/15 text-amber-300" }[estado];
+  const insignia = { cotizacion: "bg-indigo-100 text-indigo-800", pagado: "bg-emerald-100 text-emerald-800", pendiente: "bg-amber-100 text-amber-800" }[estado];
   const texto = { cotizacion: "Cotización", pagado: "Pagado", pendiente: "Pendiente" }[estado];
   const iniciales = nombre.split(" ").map((parte) => parte[0]).slice(0, 2).join("");
   return (
     <li
       data-visible={visible}
-      className={`flex -translate-y-3 items-center gap-2 rounded-lg border px-2 py-1.5 opacity-0 transition duration-500 ease-out data-[visible=true]:translate-y-0 data-[visible=true]:opacity-100 ${nueva ? "border-indigo-400/50 bg-indigo-500/15 ring-1 ring-indigo-400/30" : "border-white/10 bg-zinc-900/70"}`}
+      className={`flex -translate-y-3 items-center gap-2 rounded-lg border px-2 py-1.5 opacity-0 transition duration-500 ease-out data-[visible=true]:translate-y-0 data-[visible=true]:opacity-100 ${nueva ? "border-indigo-300 bg-indigo-50/70 ring-1 ring-indigo-200" : "border-slate-200/80 bg-white/90"}`}
     >
-      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-medium text-zinc-300">{iniciales}</span>
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-medium text-slate-600">{iniciales}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-medium text-zinc-50">{nombre}</span>
-        <span className="block truncate text-[10px] text-zinc-400">{destino}</span>
+        <span className="block truncate text-[12px] font-medium text-slate-900">{nombre}</span>
+        <span className="block truncate text-[10px] text-slate-500">{destino}</span>
       </span>
       <span className="text-right">
-        <span className="block text-[11px] font-medium text-zinc-50">{monto}</span>
+        <span className="block text-[11px] font-medium text-slate-900">{monto}</span>
         <span className={`inline-block rounded-full px-1.5 py-px text-[9px] font-medium ${insignia}`}>{texto}</span>
       </span>
     </li>
@@ -109,7 +109,7 @@ export function HeroEscena() {
   return (
     <div className="mx-auto w-full max-w-xl [--alto:min(calc(100svh-12rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
       <div
-        className="relative aspect-square overflow-hidden rounded-[2rem] border border-white/10 shadow-[0_30px_70px_rgba(0,0,0,0.5)] sm:rounded-[2.5rem] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]"
+        className="relative aspect-square overflow-hidden rounded-[2rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] sm:rounded-[2.5rem] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]"
         role="img"
         aria-label="Ejemplo: una agente de viajes en la playa reenvía un PDF y una nota de voz por WhatsApp; Voyage los lee, propone la cotización y ella la confirma."
       >
@@ -146,51 +146,51 @@ export function HeroEscena() {
                 </span>
                 <span className="text-xs">0:12</span>
               </Pieza>
-              <Pieza visible={chat && t >= MOMENTO.leyendo} className="flex w-fit items-center gap-2 self-start rounded-2xl rounded-bl-sm bg-zinc-900/85 px-3.5 py-2.5 text-zinc-200 shadow-lg backdrop-blur-sm">
+              <Pieza visible={chat && t >= MOMENTO.leyendo} className="flex w-fit items-center gap-2 self-start rounded-2xl rounded-bl-sm bg-white/90 px-3.5 py-2.5 text-slate-700 shadow-lg backdrop-blur-sm">
                 <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-indigo-400/60" />
-                  <span className="relative inline-flex size-2 rounded-full bg-indigo-400" />
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-indigo-500/60" />
+                  <span className="relative inline-flex size-2 rounded-full bg-indigo-500" />
                 </span>
                 Voyage está leyendo…
               </Pieza>
             </div>
 
-            <Pieza visible={tarjeta} className="absolute inset-x-0 top-0 rounded-2xl border border-white/10 bg-zinc-900/80 p-3.5 shadow-xl backdrop-blur-xl">
-              <p className="text-[11px] font-medium text-zinc-400">¿La registro así?</p>
-              <p className="mt-2 font-mono text-[10px] uppercase tracking-[.16em] text-zinc-400">Cotización</p>
+            <Pieza visible={tarjeta} className="absolute inset-x-0 top-0 rounded-2xl border border-white/60 bg-white/75 p-3.5 shadow-xl backdrop-blur-xl">
+              <p className="text-[11px] font-medium text-slate-500">¿La registro así?</p>
+              <p className="mt-2 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Cotización</p>
               <dl className="mt-2 space-y-1.5">
-                <div className="flex justify-between gap-3"><dt className="text-zinc-400">Cliente</dt><dd className="font-medium text-zinc-50">Abel Blanco</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-zinc-400">Destino</dt><dd className="font-medium text-zinc-50">Cancún</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-zinc-400">Monto</dt><dd className="font-medium text-zinc-50">$45,000 MXN</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-zinc-400">Comisión</dt><dd className="font-medium text-zinc-50">$4,500 MXN</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Cliente</dt><dd className="font-medium text-slate-900">Abel Blanco</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Destino</dt><dd className="font-medium text-slate-900">Cancún</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Monto</dt><dd className="font-medium text-slate-900">$45,000 MXN</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Comisión</dt><dd className="font-medium text-slate-900">$4,500 MXN</dd></div>
               </dl>
               <div className="relative mt-3 h-9">
                 <div className={`absolute inset-0 flex gap-2 transition-opacity duration-300 ${confirmada ? "opacity-0" : "opacity-100"}`}>
                   <span className={`flex flex-1 items-center justify-center rounded-lg ${TONO_BOTON} text-xs font-semibold text-white transition-transform duration-200 ${t >= MOMENTO.confirmar - 0.3 && !confirmada ? "scale-95" : ""}`}>Confirmar</span>
-                  <span className="flex flex-1 items-center justify-center rounded-lg border border-zinc-600 bg-zinc-800 text-xs font-medium text-zinc-200">Corregir</span>
+                  <span className="flex flex-1 items-center justify-center rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700">Corregir</span>
                 </div>
-                <div className={`absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-500/15 text-xs font-semibold text-emerald-300 transition-opacity duration-300 ${confirmada ? "opacity-100" : "opacity-0"}`}>
+                <div className={`absolute inset-0 flex items-center justify-center gap-2 rounded-lg bg-emerald-100 text-xs font-semibold text-emerald-800 transition-opacity duration-300 ${confirmada ? "opacity-100" : "opacity-0"}`}>
                   <Check className="size-4" /> Guardada en el panel
                 </div>
               </div>
             </Pieza>
 
-            <Pieza visible={panel} className="absolute inset-x-0 top-0 rounded-2xl border border-white/10 bg-zinc-900/80 p-3 shadow-xl backdrop-blur-xl">
-              <div className="flex items-center gap-2 border-b border-white/10 pb-2">
-                <VoyageLogo size={20} className="text-indigo-400" />
-                <p className="text-[11px] font-semibold text-zinc-50">Voyage · Panel</p>
+            <Pieza visible={panel} className="absolute inset-x-0 top-0 rounded-2xl border border-white/60 bg-white/80 p-3 shadow-xl backdrop-blur-xl">
+              <div className="flex items-center gap-2 border-b border-slate-200/70 pb-2">
+                <VoyageLogo size={20} className="text-indigo-600" />
+                <p className="text-[11px] font-semibold text-slate-900">Voyage · Panel</p>
               </div>
               <div className="mt-2 flex items-end justify-between gap-2">
                 <div>
-                  <p className="font-mono text-[9px] uppercase tracking-[.16em] text-zinc-400">Comisión</p>
-                  <p className="text-base font-semibold tracking-tight text-zinc-50">$16,700</p>
-                  <p className="text-[10px] text-emerald-400">↗ +18% vs mes pasado</p>
+                  <p className="font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">Comisión</p>
+                  <p className="text-base font-semibold tracking-tight text-slate-950">$16,700</p>
+                  <p className="text-[10px] text-emerald-700">↗ +18% vs mes pasado</p>
                 </div>
                 <svg viewBox="0 0 100 30" className="h-7 w-14 shrink-0" fill="none">
-                  <polyline points="0,26 18,20 36,22 54,12 72,15 100,3" className="stroke-emerald-400" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <polyline points="0,26 18,20 36,22 54,12 72,15 100,3" className="stroke-emerald-600" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               </div>
-              <p className="mb-1.5 mt-2.5 font-mono text-[9px] uppercase tracking-[.16em] text-zinc-400">Viajes recientes</p>
+              <p className="mb-1.5 mt-2.5 font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
               <ul className="space-y-1.5">
                 <FilaPanel nombre="Abel Blanco" destino="Cancún" monto="$45,000" estado="cotizacion" visible={filaNueva} nueva />
                 <FilaPanel nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="pagado" visible />
@@ -200,7 +200,7 @@ export function HeroEscena() {
           </div>
         </div>
       </div>
-      <p className="mt-4 text-center text-xs text-zinc-400">Ejemplo con datos ficticios</p>
+      <p className="mt-4 text-center text-xs text-slate-500">Ejemplo con datos ficticios</p>
     </div>
   );
 }

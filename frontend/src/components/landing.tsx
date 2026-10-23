@@ -19,9 +19,9 @@
  * (`components/demo-interactiva.tsx`: tres casos guionados con las frases que el bot de verdad escribe; es una simulación, no el bot en vivo); al final de la demostración y en el cierre,
  * «Pedir acceso», un chat de WhatsApp con el texto escrito y una referencia (`ref: demo`, `ref: cierre`) para saber por dónde llegan.
  *
- * Diseño (Edgar, 2026-10-23: de elite, oscuro): fondo `#09090B`, tarjetas de vidrio oscuro con borde sutil, texto `#FAFAFA` y gris `#A1A1AA`, un acento índigo para las acciones, esmeralda para el dinero
- * y los estados con colores de finanzas (cotización índigo, pagado verde, pendiente ámbar, vencido rojo). Geist. Los colores van fijos en este archivo (no usan la escala `cyan` que el tema del panel cambia),
- * y la página no tiene selector de color.
+ * Diseño (Edgar, 2026-10-23: «Light Tech Premium», claro; se probó el oscuro y no gustó): fondo blanco con secciones alternas en `slate-50`, tarjetas blancas con borde `slate-200` y sombra suave, texto `slate-900` y `slate-600`/`slate-500`, un acento índigo para las acciones,
+ * esmeralda para el dinero y los estados en colores pastel de finanzas (cotización índigo, pagado verde, pendiente ámbar, vencido rojo). Geist. Los colores van fijos en este archivo (no usan la escala `cyan` que el tema del panel cambia),
+ * y la página no tiene selector de color. La ventana del demo (`demo-interactiva.tsx`) es la que ya estaba: clara, con el chat como WhatsApp.
  *
  * Es un componente de servidor (el hero es un componente de cliente aparte, porque sigue al video). `globals.css` deja la raíz al 62.5% (la escala del panel); aquí la clase `landing-raiz` la devuelve al 100% para toda la
  * página, así que las medidas de Tailwind (letra, espacios, anchos) son las normales. Las demás animaciones son solo CSS.
@@ -73,21 +73,21 @@ const FORMAS: { icono: LucideIcon; texto: string }[] = [
 ];
 
 // Colores y medidas de la página. Texto: títulos INK, cuerpo CUERPO, apoyo APOYO (todos ≥ 7:1 sobre el fondo; el botón índigo-600 con texto blanco ≈ 6.3:1).
-const INK = "text-[#FAFAFA]";
-const CUERPO = "text-zinc-300";
-const APOYO = "text-[#A1A1AA]";
-const BORDE = "border-zinc-800";
+const INK = "text-slate-900";
+const CUERPO = "text-slate-600";
+const APOYO = "text-slate-500";
+const BORDE = "border-slate-200";
 const SECCION = "mx-auto max-w-6xl px-5 py-20 md:py-28";
 const TITULO = `max-w-2xl text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-4xl`;
 const ETIQUETA = `font-mono text-xs uppercase tracking-[.16em] ${APOYO}`;
-const BOTON = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-indigo-600 px-7 text-base font-medium text-white shadow-[0_0_0_1px_rgba(255,255,255,.08)_inset,0_8px_24px_-8px_rgba(99,102,241,.6)] transition hover:bg-indigo-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400";
-const TARJETA = `rounded-2xl border ${BORDE} bg-zinc-900/60 shadow-[0_20px_50px_-20px_rgba(0,0,0,.6)] backdrop-blur-md`;
-const MINI = `mt-5 rounded-xl border ${BORDE} bg-zinc-950/70 p-4`;
+const BOTON = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-indigo-600 px-7 text-base font-medium text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
+const TARJETA = `rounded-2xl border ${BORDE} bg-white shadow-sm`;
+const MINI = `mt-5 rounded-xl border ${BORDE} bg-slate-50 p-4`;
 
 function Marca() {
   return (
     <div className="flex items-center gap-2.5">
-      <VoyageLogo size={28} className="text-indigo-400" />
+      <VoyageLogo size={28} className="text-indigo-600" />
       <span className={`text-sm font-semibold tracking-tight ${INK}`}>Voyage</span>
     </div>
   );
@@ -107,14 +107,14 @@ function MiniSeguimientos() {
   return (
     <div className={MINI}>
       <EtiquetaPanel>Cotizaciones por seguir</EtiquetaPanel>
-      <ul className="mt-3 divide-y divide-zinc-800">
+      <ul className="mt-3 divide-y divide-slate-200">
         {filas.map(({ nombre, destino, hace }) => (
           <li key={nombre} className="flex items-center gap-3 py-2.5 text-sm">
             <span className="min-w-0 flex-1">
               <span className={`block truncate font-medium ${INK}`}>{nombre}</span>
               <span className={`block truncate text-xs ${APOYO}`}>{destino} · {hace}</span>
             </span>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-indigo-500/10 text-indigo-300" aria-hidden>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600" aria-hidden>
               <MessageCircle className="size-4" />
             </span>
           </li>
@@ -134,12 +134,12 @@ function MiniComisiones() {
     <div className={MINI}>
       <EtiquetaPanel>Comisión</EtiquetaPanel>
       <p className={`mt-1 text-2xl font-semibold tracking-tight ${INK}`}>$16,700 <span className={`text-xs font-normal ${APOYO}`}>MXN</span></p>
-      <p className="text-xs text-emerald-400">↗ +18% · vs mes pasado</p>
+      <p className="text-xs text-emerald-600">↗ +18% · vs mes pasado</p>
       <div className="mt-4 flex items-end gap-3">
         {meses.map(({ mes, alto, valor }) => (
           <div key={mes} className="flex flex-1 flex-col items-center justify-end gap-1">
             <span className={`text-xs ${APOYO}`}>{valor}</span>
-            <div className="w-full rounded-t-md bg-gradient-to-t from-emerald-600 to-emerald-400" style={{ height: alto }} />
+            <div className="w-full rounded-t-md bg-emerald-500" style={{ height: alto }} />
             <span className={`text-xs ${APOYO}`}>{mes}</span>
           </div>
         ))}
@@ -150,14 +150,14 @@ function MiniComisiones() {
 
 function MiniCobros() {
   const filas = [
-    { nombre: "Diego Ríos", dato: "Pagó $62,000", insignia: "Pagado", clase: "bg-emerald-500/10 text-emerald-400" },
-    { nombre: "Carmen Ortega", dato: "Falta $31,000", insignia: "Esta semana", clase: "bg-amber-500/10 text-amber-400" },
-    { nombre: "Abraham Salas", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-500/10 text-red-400" },
+    { nombre: "Diego Ríos", dato: "Pagó $62,000", insignia: "Pagado", clase: "bg-emerald-100 text-emerald-800" },
+    { nombre: "Carmen Ortega", dato: "Falta $31,000", insignia: "Esta semana", clase: "bg-amber-100 text-amber-800" },
+    { nombre: "Abraham Salas", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-100 text-red-800" },
   ];
   return (
     <div className={MINI}>
       <EtiquetaPanel>Cobros</EtiquetaPanel>
-      <ul className="mt-3 divide-y divide-zinc-800">
+      <ul className="mt-3 divide-y divide-slate-200">
         {filas.map(({ nombre, dato, insignia, clase }) => (
           <li key={nombre} className="flex items-center gap-3 py-2.5 text-sm">
             <span className="min-w-0 flex-1">
@@ -168,11 +168,11 @@ function MiniCobros() {
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex items-center gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-sm">
-        <Bell className="size-4 shrink-0 text-amber-400" aria-hidden />
+      <div className="mt-3 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm">
+        <Bell className="size-4 shrink-0 text-amber-600" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className={`block font-medium ${INK}`}>Pagar a Expedia</span>
-          <span className="block text-xs text-amber-300">Vence el viernes 24</span>
+          <span className="block text-xs text-amber-700">Vence el viernes 24</span>
         </span>
       </div>
     </div>
@@ -182,7 +182,7 @@ function MiniCobros() {
 function Pieza({ icono: Icono, titulo, texto, children }: { icono: LucideIcon; titulo: string; texto: string; children?: React.ReactNode }) {
   return (
     <li className={`${TARJETA} flex flex-col p-6`}>
-      <span className="flex size-10 items-center justify-center rounded-full bg-indigo-500/10 text-indigo-300">
+      <span className="flex size-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
         <Icono className="size-5" aria-hidden />
       </span>
       <h3 className={`mt-4 text-lg font-semibold ${INK}`}>{titulo}</h3>
@@ -194,20 +194,20 @@ function Pieza({ icono: Icono, titulo, texto, children }: { icono: LucideIcon; t
 
 export function Landing() {
   return (
-    <div className={`landing-raiz min-h-screen overflow-x-hidden bg-[#09090B] ${INK} [color-scheme:dark] selection:bg-indigo-500/40`}>
-      <header className={`sticky top-0 z-20 border-b ${BORDE} bg-[#09090B]/80 backdrop-blur-md`}>
+    <div className={`landing-raiz min-h-screen overflow-x-hidden bg-white ${INK} selection:bg-indigo-200`}>
+      <header className={`sticky top-0 z-20 border-b ${BORDE} bg-white/80 backdrop-blur-md`}>
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
           <Marca />
           <nav className="flex items-center gap-1">
-            <a href="#producto" className={`hidden min-h-11 items-center px-3 text-sm ${APOYO} transition hover:text-white sm:flex`}>Producto</a>
-            <Link href="/login" className={`flex min-h-11 items-center px-3 text-sm font-medium ${INK} transition hover:text-indigo-300`}>Entrar</Link>
+            <a href="#producto" className={`hidden min-h-11 items-center px-3 text-sm ${APOYO} transition hover:text-slate-900 sm:flex`}>Producto</a>
+            <Link href="/login" className={`flex min-h-11 items-center px-3 text-sm font-medium ${INK} transition hover:text-indigo-600`}>Entrar</Link>
           </nav>
         </div>
       </header>
 
       <main>
         <section className="relative">
-          <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-indigo-600/15 blur-3xl" />
+          <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-indigo-200/50 blur-3xl" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
@@ -233,8 +233,8 @@ export function Landing() {
             <p className={ETIQUETA}>Reenvía lo que tienes</p>
             <ul className="mt-4 flex flex-wrap gap-2.5">
               {FORMAS.map(({ icono: Icono, texto }) => (
-                <li key={texto} className={`flex min-h-11 items-center gap-2 rounded-full border ${BORDE} bg-zinc-900/60 px-4 text-sm ${INK}`}>
-                  <Icono className="size-4 text-indigo-400" aria-hidden />
+                <li key={texto} className={`flex min-h-11 items-center gap-2 rounded-full border ${BORDE} bg-white px-4 text-sm ${INK}`}>
+                  <Icono className="size-4 text-indigo-600" aria-hidden />
                   {texto}
                 </li>
               ))}
@@ -250,15 +250,15 @@ export function Landing() {
               <p className={`mt-3 text-xl font-semibold ${INK}`}>Los clientes escriben a todas horas.</p>
               <p className={`mt-2 leading-relaxed ${CUERPO}`}>Una cotización se entierra entre cientos de mensajes. Cuando la buscas, el cliente ya se enfrió.</p>
             </div>
-            <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-7 backdrop-blur-md">
-              <p className="font-mono text-xs uppercase tracking-[.16em] text-indigo-300">Con Voyage</p>
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-7">
+              <p className="font-mono text-xs uppercase tracking-[.16em] text-indigo-700">Con Voyage</p>
               <p className={`mt-3 text-xl font-semibold ${INK}`}>Reenvías el mensaje y queda en orden.</p>
               <p className={`mt-2 leading-relaxed ${CUERPO}`}>Quién es, a dónde va, cuánto es y qué falta cobrar. Todo en un solo lugar.</p>
             </div>
           </div>
         </section>
 
-        <section id="producto" className={`scroll-mt-16 border-y ${BORDE} bg-zinc-900/30`}>
+        <section id="producto" className={`scroll-mt-16 border-y ${BORDE} bg-slate-50`}>
           <div className={SECCION}>
             <h2 className={TITULO}>La operación, a la vista</h2>
             <ul className="mt-12 grid gap-5 md:grid-cols-3">
@@ -281,14 +281,14 @@ export function Landing() {
           <p className={`mt-4 max-w-2xl text-lg leading-relaxed ${CUERPO}`}>Voyage procesa el mensaje, pero nada se guarda hasta confirmar.</p>
           <div className="mt-10 grid gap-10 md:grid-cols-2">
             <div className="flex gap-4">
-              <ShieldCheck className="mt-1 size-6 shrink-0 text-indigo-400" aria-hidden />
+              <ShieldCheck className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
               <div>
                 <h3 className={`text-xl font-semibold ${INK}`}>Corrección antes de guardar</h3>
                 <p className={`mt-2 leading-relaxed ${CUERPO}`}>Si algo no quedó bien, se cambia en el mismo chat.</p>
               </div>
             </div>
             <div className="flex gap-4">
-              <Users className="mt-1 size-6 shrink-0 text-indigo-400" aria-hidden />
+              <Users className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
               <div>
                 <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
                 <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
@@ -297,8 +297,8 @@ export function Landing() {
           </div>
         </section>
 
-        <section className="relative overflow-hidden border-t border-zinc-800">
-          <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600/15 blur-3xl" />
+        <section className="relative overflow-hidden border-t border-slate-200 bg-slate-50">
+          <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-200/50 blur-3xl" />
           <div className="relative mx-auto max-w-3xl px-5 py-20 text-center md:py-28">
             <h2 className={`text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-5xl`}>Lleva Voyage a tu agencia.</h2>
             <p className={`mt-4 text-lg ${APOYO}`}>Escríbenos por WhatsApp.</p>
@@ -315,8 +315,8 @@ export function Landing() {
         <div className={`mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 text-sm ${APOYO}`}>
           <Marca />
           <nav className="flex items-center gap-1">
-            <Link href="/privacy" className="flex min-h-11 items-center px-3 transition hover:text-white">Privacidad</Link>
-            <Link href="/terms" className="flex min-h-11 items-center px-3 transition hover:text-white">Términos</Link>
+            <Link href="/privacy" className="flex min-h-11 items-center px-3 transition hover:text-slate-900">Privacidad</Link>
+            <Link href="/terms" className="flex min-h-11 items-center px-3 transition hover:text-slate-900">Términos</Link>
           </nav>
         </div>
       </footer>
