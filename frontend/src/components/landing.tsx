@@ -212,18 +212,18 @@ export function Landing() {
               <p className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
-              <h1 className={`mt-3 text-[1.9rem] font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:mt-4 sm:text-5xl lg:text-[2.75rem]`}>
+              <h1 className={`mt-3 text-[1.65rem] font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:mt-4 sm:text-5xl lg:text-[2.75rem]`}>
                 Voyage pone tu agencia <span className={ACENTO_TEXTO}>en orden</span> desde <span className={ACENTO_TEXTO}>WhatsApp</span>
               </h1>
               <p className="mt-3 text-xl font-medium tracking-[-0.02em] sm:mt-4 sm:text-3xl">
                 <FrasesHero frases={FRASES} />
               </p>
             </div>
-            <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <div className="order-last lg:order-none lg:col-start-2 lg:row-span-2 lg:row-start-1">
               <HeroEscena />
             </div>
             <div className="lg:col-start-1 lg:row-start-2 lg:self-start">
-              <div className="mt-8">
+              <div className="sm:mt-8">
                 <AbrirDemo className={BOTON} numero={CONTACTO_NUMERO} />
               </div>
             </div>
