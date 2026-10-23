@@ -60,11 +60,11 @@ const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + 
 const FRASES = [
   "Registra cotizaciones y ventas",
   "Responde preguntas sobre el CRM",
-  "Guarda los itinerarios y comprobantes de cada venta",
-  "Anota cada abono y te dice cuánto falta",
-  "Lleva tus comisiones, cobradas y por cobrar",
+  "Guarda itinerarios y comprobantes",
+  "Anota abonos y calcula el saldo",
+  "Lleva la cuenta de comisiones",
   "Recuerda a quién dar seguimiento",
-  "Avisa qué pagos están por vencer",
+  "Avisa de pagos por vencer",
   "Todo sin llenar formularios",
 ];
 
@@ -72,11 +72,11 @@ const FRASES = [
 const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
   { icono: FileText, texto: "Registrar cotizaciones y ventas" },
   { icono: MessageCircle, texto: "Hacer preguntas sobre el CRM" },
-  { icono: FolderOpen, texto: "Guardar itinerarios y comprobantes de cada venta" },
-  { icono: Wallet, texto: "Anotar abonos y saber cuánto falta" },
-  { icono: Receipt, texto: "Llevar tus comisiones, cobradas y por cobrar" },
+  { icono: FolderOpen, texto: "Guardar itinerarios y comprobantes" },
+  { icono: Wallet, texto: "Anotar abonos y calcular el saldo" },
+  { icono: Receipt, texto: "Llevar la cuenta de comisiones" },
   { icono: Bell, texto: "Saber a quién dar seguimiento" },
-  { icono: CalendarClock, texto: "Recibir aviso de los pagos por vencer" },
+  { icono: CalendarClock, texto: "Recibir avisos de pagos por vencer" },
   { icono: ListChecks, texto: "Hacerlo todo sin llenar formularios" },
 ];
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
