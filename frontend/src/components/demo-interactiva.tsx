@@ -5,7 +5,7 @@
  *
  * Un botón abre una ventana con dos mitades: a la izquierda la conversación de WhatsApp con Voyage y a la derecha el panel del CRM que se llena con ella. Hay tres escenarios (los que más pesan de lo que el producto hace hoy):
  * 1. **Registrar desde lo que ya tienen**: un PDF o una captura, Voyage propone la cotización y la persona confirma. Voyage REGISTRA la cotización del mayorista, no la genera ni le pone precio.
- * 2. **Pregúntale a tu CRM**: «¿cuánto llevo vendido este mes?», «¿cuánto me debe Norma?», en español, con las cifras de la base.
+ * 2. **Pregúntale a tu CRM**: «¿cuánto llevo vendido este mes?», «¿cuál es el saldo de Norma?», en español, con las cifras de la base.
  * 3. **Mis comisiones**: lo que llevas ganado, y en el panel lo que el mayorista ya pagó y lo que falta cobrar (por venta, y privado: solo la ve quien registró la venta y el dueño).
  *
  * **Es una simulación guionada, no el bot en vivo, a propósito.** Un cuadro de texto libre conectado al modelo en una página pública es un gasto sin tope y una puerta de abuso (instrucciones escondidas, uso por terceros); además, lo que se ve aquí
@@ -44,7 +44,6 @@ const ESCENARIOS: Escenario[] = [
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
-      { quien: "persona", espera: 900, contenido: { tipo: "texto", texto: "Es para Bianca Maya, mi comisión es de 4,500 pesos" } },
       { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Bianca Maya"], ["Destino", "Cancún"], ["Salida", "20 dic 2026"], ["Precio", "$45,000 MXN"], ["Comisión", "$4,500 MXN"]] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Confirmar" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, registré la cotización de Bianca Maya a Cancún (20 dic 2026)." } },
@@ -59,8 +58,8 @@ const ESCENARIOS: Escenario[] = [
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "¿Cuánto llevo vendido este mes?" } },
       { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Este mes llevas vendido $90,000 en 2 ventas." } },
-      { quien: "persona", espera: 1300, contenido: { tipo: "texto", texto: "¿Y cuánto me debe Norma?" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Norma Beltrán Ríos debe $40,000 de su venta a Los Cabos: lleva abonados $10,000 de $50,000." } },
+      { quien: "persona", espera: 1300, contenido: { tipo: "texto", texto: "¿Y cuál es el saldo de Norma?" } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Norma Beltrán Ríos tiene un saldo de $40,000 en su venta a Los Cabos: lleva abonados $10,000 de $50,000." } },
     ],
   },
   {
@@ -78,7 +77,7 @@ const ESCENARIOS: Escenario[] = [
 ];
 
 /** Cuántos pasos hay que haber mostrado para que cada pieza del panel aparezca (las filas nuevas y los resaltados). */
-const PANEL_DESDE = { registrar: 5, preguntar: 4, comisiones: 2 } as const;
+const PANEL_DESDE = { registrar: 4, preguntar: 4, comisiones: 2 } as const;
 
 
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
