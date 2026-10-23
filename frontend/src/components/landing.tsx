@@ -288,7 +288,7 @@ export function Landing() {
               <Users className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
               <div>
                 <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
-                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. La información de tu agencia no se mezcla con la de otras.</p>
+                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Cada agencia ve solo su propia información.</p>
               </div>
             </div>
           </div>
