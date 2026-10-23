@@ -4,7 +4,7 @@
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
  * CRM que se llena solo a partir de cómo ya trabajan. Es una herramienta para el equipo de la agencia: NO atiende a los clientes de la agencia, y la página nunca lo dice así.
  *
- * Título (Edgar, 2026-10-23): «Voyage, el asistente de tu agencia en WhatsApp» y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
+ * Título (Edgar, 2026-10-23): «Voyage, el asistente para tu agencia de viajes en WhatsApp» y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
@@ -37,7 +37,6 @@ import {
   Link2,
   MessageCircle,
   Mic,
-  Plane,
   Receipt,
   ShieldCheck,
   Users,
@@ -211,11 +210,8 @@ export function Landing() {
           <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-indigo-600/15 blur-3xl" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
-              <p className="inline-flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-1.5 text-sm font-medium text-indigo-300">
-                <Plane className="size-4" aria-hidden /> Para agencias de viajes
-              </p>
-              <h1 className={`mt-4 text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage, el asistente de tu agencia en WhatsApp
+              <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
+                Voyage, el asistente para tu agencia de viajes en WhatsApp
               </h1>
               <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
                 <FrasesHero frases={FRASES} />
