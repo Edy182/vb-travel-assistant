@@ -706,7 +706,7 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     def crm_reminder_resend(tenant_id, reminder_id):
         """«Reenviar ahora»: the owner sends again a reminder they set that went out and got no answer (`panel_reminders.resend_now`; the clock sends it within a minute)."""
         try:
-            return jsonify(resend_now(db(), tenant_id, session.get("vendedor_id"), reminder_id))
+            return jsonify(resend_now(db(), tenant_id, session.get("vendedor_id"), reminder_id, confirmed=bool((request.get_json(silent=True) or {}).get("confirmado"))))
         except EditProblem as problem:
             return _edit_failed(problem)
 

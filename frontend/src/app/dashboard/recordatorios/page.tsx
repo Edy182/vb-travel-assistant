@@ -39,15 +39,26 @@ const VARIANTE: Record<RecordatorioPuesto["estado"], "default" | "success" | "ne
 };
 
 function Estado({ r }: { r: RecordatorioPuesto }) {
+  const rendido = r.estado === "sent" && (r.reenvios_automaticos ?? 0) >= 3;   // el bot ya no insiste: le toca al dueño
+  const etiqueta = r.estado === "sent" ? (rendido ? "Sin respuesta" : "Esperando respuesta") : r.estado_texto;
+  const avisos = r.avisos ?? 1;
   return (
-    <span className="flex flex-wrap items-center gap-1.5">
-      <Badge variant={VARIANTE[r.estado]}>{r.estado_texto}</Badge>
-      {r.estado === "sent" && salio(r.enviado) ? <span className="text-xs text-slate-500">Salió el {salio(r.enviado)}</span> : null}
-      {r.veces_pospuesto > 0 && (
-        <Badge variant={r.veces_pospuesto >= 2 ? "warning" : "neutral"}>
-          Pospuesto {r.veces_pospuesto} {r.veces_pospuesto === 1 ? "vez" : "veces"}
-        </Badge>
-      )}
+    <span className="flex flex-col items-start gap-1">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <Badge variant={rendido ? "warning" : VARIANTE[r.estado]}>{etiqueta}</Badge>
+        {r.veces_pospuesto > 0 && (
+          <Badge variant={r.veces_pospuesto >= 2 ? "warning" : "neutral"}>
+            Pospuesto {r.veces_pospuesto} {r.veces_pospuesto === 1 ? "vez" : "veces"}
+          </Badge>
+        )}
+      </span>
+      {r.estado === "sent" ? (
+        <span className="text-xs text-slate-500">
+          Enviado {avisos} {avisos === 1 ? "vez" : "veces"}
+          {salio(r.enviado) ? ` · última: ${salio(r.enviado)}` : ""}
+          <span className="block">{rendido ? "Ya no se reenvía solo" : r.proximo_aviso ? `Próximo aviso: ${cuando(r.proximo_aviso)}` : ""}</span>
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -72,7 +83,14 @@ function Reenviar({ r, alTerminar }: { r: RecordatorioPuesto; alTerminar: () => 
         onClick={async (e) => {
           e.stopPropagation();
           setEnviando(true);
-          const respuesta = await reenviarRecordatorio(r.id).catch(() => ({ ok: false as const, error: "No se pudo reenviar. Intenta de nuevo." }));
+          let respuesta = await reenviarRecordatorio(r.id).catch(() => ({ ok: false as const, error: "No se pudo reenviar. Intenta de nuevo.", confirmar: false }));
+          if (!respuesta.ok && respuesta.confirmar) {   // ya salió hace menos de un día: se le pregunta al dueño antes de mandarle otro a la persona
+            if (!window.confirm(respuesta.error)) {
+              setEnviando(false);
+              return;
+            }
+            respuesta = await reenviarRecordatorio(r.id, true).catch(() => ({ ok: false as const, error: "No se pudo reenviar. Intenta de nuevo.", confirmar: false }));
+          }
           setMensaje(respuesta.ok ? respuesta.mensaje : respuesta.error);
           setEnviando(false);
           if (respuesta.ok) alTerminar();
@@ -106,7 +124,7 @@ export default function RecordatoriosPuestosPage() {
         <Encabezado eyebrow="Gestión" titulo="Recordatorios que puse" detalle={cargando ? "Cargando…" : `${abiertos} ${abiertos === 1 ? "abierto" : "abiertos"}`} />
         <div className="space-y-5">
           <p className="rounded-lg border border-slate-200/80 bg-white p-4 text-xs leading-relaxed text-slate-600 shadow-sm">
-            Los recordatorios que le pusiste a alguien de tu equipo por WhatsApp, y cómo van: si ya se mandaron, si los marcaron como hechos y cuántas veces los pospusieron. Si nadie contesta, el bot lo vuelve a mandar al día siguiente a las 9:00, hasta tres veces; después se detiene y aquí queda «Sin respuesta». «Reenviar ahora» lo manda en el momento.
+            Lo que le pediste a tu equipo por WhatsApp, y cómo va.
           </p>
           {!cargando && recordatorios.length === 0 ? (
             <Vacio texto="Todavía no le has puesto ningún recordatorio a tu equipo. Pídeselo al bot por WhatsApp, por ejemplo «recuérdale a Paola mañana llamar a Javier»." />
