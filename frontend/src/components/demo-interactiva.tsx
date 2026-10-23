@@ -52,7 +52,7 @@ const ESCENARIOS: Escenario[] = [
   {
     id: "preguntar",
     nombre: "Pregúntale a tu CRM",
-    resumen: "En español, con las cifras reales",
+    resumen: "Pregunta en español",
     panel: "ventas",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "¿Cuánto llevo vendido este mes?" } },
@@ -338,8 +338,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
             >
               <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
                 <div>
-                  <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage</h2>
-                  <p className="text-[12.5px] text-slate-500">Elige un caso. Ejemplo con datos ficticios: nada se guarda.</p>
+                  <h2 className="text-base font-semibold sm:text-lg">Así trabaja Voyage <span className="ml-1.5 align-middle text-[12px] font-normal text-slate-500">· datos ficticios</span></h2>
                 </div>
                 <button type="button" onClick={cerrar} aria-label="Cerrar la demostración" className="flex size-11 shrink-0 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-900">
                   <X className="size-5" aria-hidden />
