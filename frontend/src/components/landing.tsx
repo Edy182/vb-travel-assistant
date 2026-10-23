@@ -4,11 +4,11 @@
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
  * CRM que se llena solo a partir de cómo ya trabajan. Es una herramienta para el equipo de la agencia: NO atiende a los clientes de la agencia, y la página nunca lo dice así.
  *
- * Título (Edgar, 2026-10-23): «Voyage, el asistente para tu agencia de viajes en WhatsApp» y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
+ * Título (Edgar, 2026-10-23): «Voyage, el asistente de WhatsApp para tu agencia de viajes» y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
- * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, funciones (la cuadrícula con las mismas frases que se teclean), el control y cierre.
+ * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, qué puedes hacer desde WhatsApp (la cuadrícula con las mismas frases que se teclean), el control y cierre.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso, de velocidad o de ahorro de tiempo (no se han medido; el p90 real de una respuesta pasa de 20 s),
  * «prueba gratis», precios (no están decididos), PDFs de cotización (Voyage no los genera), avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
@@ -54,7 +54,7 @@ import { FrasesHero } from "@/components/frases-hero";
 const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración y el cierre terminan en un chat con él
 const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + encodeURIComponent(`Hola, quiero pedir acceso a Voyage para mi agencia (ref: ${ref})`);
 
-/** Lo que hace Voyage (Edgar, 2026-10-23). El mismo texto va en la línea que se teclea bajo el título y en la cuadrícula «Funciones»: cada frase es una oración completa. Todo es lo que el producto hace hoy. */
+/** Lo que hace Voyage (Edgar, 2026-10-23). El mismo texto va en la línea que se teclea bajo el título y en la cuadrícula «Qué puedes hacer desde WhatsApp»: cada frase es una oración completa. Todo es lo que el producto hace hoy. */
 const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
   { icono: FileText, texto: "Registra cotizaciones y ventas" },
   { icono: MessageCircle, texto: "Responde preguntas sobre el CRM" },
@@ -214,7 +214,7 @@ export function Landing() {
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage, el asistente de WhatsApp y CRM para tu agencia de viajes
+                Voyage, el asistente de WhatsApp para tu agencia de viajes
               </h1>
               <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
                 <FrasesHero frases={FRASES} />
@@ -280,7 +280,7 @@ export function Landing() {
         </section>
 
         <section className={SECCION}>
-          <h2 className={TITULO}>Funciones</h2>
+          <h2 className={TITULO}>Qué puedes hacer desde WhatsApp</h2>
           <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {CAPACIDADES.map(({ icono: Icono, texto }) => (
               <li key={texto} className={`${TARJETA} p-5`}>
