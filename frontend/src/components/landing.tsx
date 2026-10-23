@@ -4,7 +4,7 @@
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
  * CRM que se llena solo a partir de cómo ya trabajan. Es una herramienta para el equipo de la agencia: NO atiende a los clientes de la agencia, y la página nunca lo dice así.
  *
- * Título (Edgar, 2026-10-23): «Voyage, el CRM de tu agencia de viajes en WhatsApp» (Edgar quiso que el título anunciara también el CRM; «asistente» lo muestran los verbos que se teclean) y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
+ * Título (Edgar, 2026-10-23): «Voyage, el CRM para tu agencia en WhatsApp» con «CRM» y «WhatsApp» resaltados en el color de la marca, y encima la píldora «Para agencias de viajes» (Edgar quiso que el título anunciara también el CRM; «asistente» lo muestran los verbos que se teclean) y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
@@ -40,6 +40,7 @@ import {
   ListChecks,
   MessageCircle,
   Mic,
+  Plane,
   Receipt,
   ShieldCheck,
   Users,
@@ -81,6 +82,7 @@ const INK = "text-slate-900";
 const CUERPO = "text-slate-600";
 const APOYO = "text-slate-500";
 const BORDE = "border-slate-200";
+const ACENTO_TEXTO = "bg-gradient-to-r from-cyan-600 to-blue-600 bg-clip-text text-transparent";   // las palabras que se resaltan en el título: azul o rosa según el selector
 const SECCION = "mx-auto max-w-6xl px-5 py-20 md:py-28";
 const TITULO = `max-w-2xl text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-4xl`;
 const ETIQUETA = `font-mono text-xs uppercase tracking-[.16em] ${APOYO}`;
@@ -215,8 +217,11 @@ export function Landing() {
           <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-cyan-200/50 blur-3xl" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
-              <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage, el CRM de tu agencia de viajes en WhatsApp
+              <p className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
+                <Plane className="size-4" aria-hidden /> Para agencias de viajes
+              </p>
+              <h1 className={`mt-4 text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
+                Voyage, el <span className={ACENTO_TEXTO}>CRM</span> para tu agencia en <span className={ACENTO_TEXTO}>WhatsApp</span>
               </h1>
               <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
                 <FrasesHero frases={FRASES} />
