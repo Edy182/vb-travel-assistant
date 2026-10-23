@@ -63,7 +63,7 @@ const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
   { icono: FolderOpen, texto: "Guarda los itinerarios y comprobantes de cada venta" },
   { icono: Wallet, texto: "Anota cada abono y te dice cuánto falta" },
   { icono: Receipt, texto: "Lleva tus comisiones, cobradas y por cobrar" },
-  { icono: Bell, texto: "Recuerda qué cotizaciones seguir" },
+  { icono: Bell, texto: "Recuerda a quién dar seguimiento" },
   { icono: CalendarClock, texto: "Avisa qué pagos están por vencer" },
   { icono: ListChecks, texto: "Todo sin llenar formularios" },
 ];
