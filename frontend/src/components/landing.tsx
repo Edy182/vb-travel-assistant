@@ -4,7 +4,8 @@
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
  * CRM que se llena solo a partir de cómo ya trabajan. Es una herramienta para el equipo de la agencia: NO atiende a los clientes de la agencia, y la página nunca lo dice así.
  *
- * Título (Edgar, 2026-10-23): «El asistente inteligente que, desde WhatsApp y en segundos, …» y siete frases que giran (`FRASES`, `components/frases-hero.tsx`). Sin subtítulo: las frases hacen ese trabajo.
+ * Título (Edgar, 2026-10-23): «Voyage, el asistente de tu agencia en WhatsApp» y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
+ * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
  * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, el control y cierre.
@@ -50,15 +51,15 @@ import { FrasesHero } from "@/components/frases-hero";
 const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración y el cierre terminan en un chat con él
 const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + encodeURIComponent(`Hola, quiero pedir acceso a Voyage para mi agencia (ref: ${ref})`);
 
-/** Las frases que giran después de «El asistente inteligente que, desde WhatsApp y en segundos,» (Edgar, 2026-10-23). Todas en tercera persona: completan la oración. */
+/** Las frases que giran debajo del título (Edgar, 2026-10-23). Cada una es una oración completa: no dependen del título. */
 const FRASES = [
-  "registra cotizaciones y ventas",
-  "responde preguntas sobre el CRM",
-  "guarda itinerarios, comprobantes y documentos",
-  "anota abonos",
-  "lleva la cuenta de las comisiones",
-  "recuerda a quién dar seguimiento",
-  "avisa de los pagos por vencer",
+  "Registra cotizaciones y ventas",
+  "Responde preguntas sobre el CRM",
+  "Guarda itinerarios, comprobantes y documentos",
+  "Anota abonos",
+  "Lleva la cuenta de las comisiones",
+  "Recuerda a quién dar seguimiento",
+  "Avisa de los pagos por vencer",
 ];
 
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
@@ -209,11 +210,11 @@ export function Landing() {
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                El asistente inteligente que, desde WhatsApp y en segundos,
-                <span className="mt-1 block">
-                  <FrasesHero frases={FRASES} />
-                </span>
+                Voyage, el asistente de tu agencia en WhatsApp
               </h1>
+              <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
+                <FrasesHero frases={FRASES} />
+              </p>
             </div>
             <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
               <HeroEscena />

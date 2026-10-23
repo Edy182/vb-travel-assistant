@@ -3,10 +3,10 @@
 import { useEffect, useState } from "react";
 
 /**
- * Las frases que cambian en el título del hero (Edgar, 2026-10-23): «El asistente inteligente que, desde WhatsApp y en segundos, …» y la frase de turno.
+ * La línea que cambia debajo del título del hero (Edgar, 2026-10-23): una oración completa de turno.
  *
  * Todas las frases ocupan la misma celda de una cuadrícula y solo cambia cuál se ve, así que el título mide siempre lo de la frase más larga y la página no salta.
- * Para quien lee con lector de pantalla el título lleva todas las frases como texto fijo (`sr-only`) y las animadas se esconden (`aria-hidden`).
+ * Para quien lee con lector de pantalla el párrafo lleva todas las frases como texto fijo (`sr-only`) y las animadas se esconden (`aria-hidden`).
  * Con «reducir movimiento» no gira: se queda en la primera.
  */
 export function FrasesHero({ frases, cadaMs = 3200 }: { frases: string[]; cadaMs?: number }) {
