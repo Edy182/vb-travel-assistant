@@ -104,3 +104,13 @@ Edgar (2026-10-19, after Gisela postponed a reminder he set four times in five d
 | `aviso_equipo_v1` | Aviso de Voyage: {{1}} hizo esto con un recordatorio tuyo: {{2}}. Recordatorio: «{{3}}». | 1 the person's first name, 2 what they did («lo marcó como hecho», «lo pospuso para el dom 18 oct 2026, 10:12», «lo cambió para el …», «lo quitó»), 3 the reminder's text | none |
 
 **The wording differs from the first draft shown to Edgar** («{{1}} {{2}} el recordatorio «{{3}}»»): Meta refuses a template whose variables sit next to each other, so a fixed phrase goes between the name and the action. Same content. Submitted by the Content API (`scripts/plantilla_aviso_equipo.py`), `twilio/text`, category requested UTILITY, language `es_MX`. **The code is inert until the template is approved and its sid is in `TWILIO_TEMPLATE_SIDS`** (`twilio_content.template_configured`): without it nothing is queued outside the window, as before. Inside the window the owner still gets the normal message, free. **Cost:** a UTILITY template outside the window is MX$0.1565 (Meta, Mexico, 2026-07-01 lowest tier); MX$0.5614 if Meta reclassifies it as MARKETING, as it did with three of the first six. **Status:** to be filled in when submitted.
+
+## Another template, 2026-10-23: telling a person they were given access (`acceso_equipo_v1`)
+
+Edgar (2026-10-23) asked for it after it came up that, when the owner adds someone in «Equipo», the bot does not write to them first: the person has to write «hola» and that opens the 24-hour window. This template would let Voyage write first. **Nothing in the code uses it yet**; it only exists so that, if Meta approves it, the option is there without another wait. Recommendation given to Edgar: do not build the send yet (if Meta reclassifies it as MARKETING it costs about 3.6 times more) and keep «write hola first» in the activation script.
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `acceso_equipo_v1` | Aviso de Voyage: {{1}} te dio acceso al equipo de {{2}}. Escríbeme por aquí para empezar. | 1 the owner's first name, 2 the agency name | none |
+
+Content SID: `HX0ddbf20c49bb9c0cf8270c33e67d6e5c`. Submitted as UTILITY with `scripts/plantilla_acceso_equipo.py --enviar`. Status when submitted: `received`. Note: `aviso_equipo_v1` (2026-10-19) was still `received` on 2026-10-23, four days later. Twilio documents `received` as «not yet in review by WhatsApp» and says it generally submits immediately, so a stay that long looks stuck on Twilio's side; a Twilio Support ticket is the next step if `acceso_equipo_v1` behaves the same.
