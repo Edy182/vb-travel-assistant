@@ -45,6 +45,8 @@ PROBLEM_TEXT = {
     "currency_unknown": "Solo se manejan pesos (MXN), dólares (USD) y euros (EUR).",
     "due_after_departure": "La fecha límite de pago no puede ser después de la salida.",
     "count_negative": "No puede ser negativo.",
+    "departure_before_the_quote": "La salida no puede ser antes del día en que se hizo la cotización.",
+    "operation_date_in_the_future": "Esa fecha todavía no llega.",
 }
 
 
@@ -148,7 +150,7 @@ def create_operation(conn, tenant_id: int, salesperson_id: int, body: dict, *, o
     if not errors:
         for field in missing(data, today):
             errors.setdefault(FORM_KEY_OF.get(field, str(field.value)), _asked(FORM_KEY_OF.get(field, "")))
-        for problem in problems(data):
+        for problem in problems(data, today):
             errors.setdefault(FORM_KEY_OF.get(problem.field, str(problem.field.value)), PROBLEM_TEXT.get(problem.code, "Un dato salió mal."))
     if errors:
         raise CreateProblem("Revisa los datos marcados.", 422, errores=errors)
@@ -196,7 +198,7 @@ def choose_option(conn, tenant_id: int, salesperson_id: int, is_owner: bool, ope
     if not errors:
         for field in missing(data, today):
             errors.setdefault(FORM_KEY_OF.get(field, str(field.value)), _asked(FORM_KEY_OF.get(field, "")))
-        for problem in problems(data):
+        for problem in problems(data, today):
             errors.setdefault(FORM_KEY_OF.get(problem.field, str(problem.field.value)), PROBLEM_TEXT.get(problem.code, "Un dato salió mal."))
     if errors:
         raise CreateProblem("Revisa los datos marcados.", 422, errores=errors)

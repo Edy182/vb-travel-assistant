@@ -229,7 +229,7 @@ def write_operation(conn, tenant_id: int, salesperson_id: int, data: OperationDa
     """`commit=False` leaves the transaction open for the caller (the confirmation writes the operation and marks its
     proposal executed in ONE transaction, so a crash between the two can't leave a written operation with a proposal that
     still looks pending, and a second tap can't write it again)."""
-    absent, wrong = missing(data, today), problems(data)
+    absent, wrong = missing(data, today), problems(data, today)
     if absent or wrong:
         raise NotReadyError(f"not ready to write: missing {[f.value for f in absent]}, problems {[p.code for p in wrong]}")
     is_sale = data.kind == Kind.SALE

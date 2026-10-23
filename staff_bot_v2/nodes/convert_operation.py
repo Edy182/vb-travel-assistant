@@ -141,7 +141,7 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
 def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, data: OperationData, *, operation_id: int, version_read: int, today: date,
                   proposal_id: int | None = None, commit: bool = True) -> ConvertedOperation:
     """Writes the conversion. `commit=False` leaves the transaction to the caller (the confirmation writes this and marks its proposal executed in ONE transaction)."""
-    absent, wrong = missing(data, today), problems(data)
+    absent, wrong = missing(data, today), problems(data, today)
     if data.kind != Kind.SALE or absent or wrong:
         raise NotReadyError(f"not ready to convert: missing {[f.value for f in absent]}, problems {[p.code for p in wrong]}")
     try:

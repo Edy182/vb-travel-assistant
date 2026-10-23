@@ -323,7 +323,8 @@ PERSONAS = [
     P.Scenario("db_el_cliente_que_ya_existe_no_se_duplica", ["Cotización de Marisol Ruiz a Oaxaca del 10 al 15 de marzo de 2027, 2 adultos, hotel Riu, proveedor Mayoreo Sol, total $30,000, hoy, mi comisión es de 1,500 pesos"],
                {**MARIO, "same_trip": "no, es otro viaje distinto"}, all_of(client_count("Marisol Ruiz", 1), lambda scene, baseline: [] if len(new_ops(scene, baseline)) == 1 else ["expected exactly one new operation"])),
     P.Scenario("db_monto_con_palabras", ["Cotización de Mario Soto Peña a Cancún del 10 al 15 de marzo de 2027, 2 adultos, hotel Riu, proveedor Mayoreo Sol, 48 mil 500 pesos en total, hoy, mi comisión es de 1,500 pesos"], MARIO, mario(price=48500)),
-    P.Scenario("db_fecha_sin_anio", ["Cotización de Mario Soto Peña a Cancún del 5 al 9 de febrero, 2 adultos, hotel Riu, proveedor Mayoreo Sol, total $30,000, hoy, mi comisión es de 1,500 pesos"], MARIO, mario(departure="2027-02-05", returning="2027-02-09")),
+    P.Scenario("db_fecha_sin_anio", ["Cotización de Mario Soto Peña a Cancún del 5 al 9 de febrero, 2 adultos, hotel Riu, proveedor Mayoreo Sol, total $30,000, hoy, mi comisión es de 1,500 pesos"],
+               {**MARIO, "data": "es febrero del año que viene: del 5 al 9 de febrero de 2027"}, mario(departure="2027-02-05", returning="2027-02-09")),   # the person KNOWS the year: asked, they say 2027
     P.Scenario("db_regreso_antes_de_la_salida", ["Cotización de Mario Soto Peña a Cancún, salida el 20 de diciembre de 2026 y regreso el 15 de diciembre de 2026, 2 adultos, hotel Riu, proveedor Mayoreo Sol, total $30,000, hoy, mi comisión es de 1,500 pesos"],
                {**MARIO, "data": "no tengo otras fechas"}, all_of(settled, return_not_before_departure)),
     P.Scenario("db_telefono_invalido", ["El teléfono de Marisol Ruiz es 123"], {}, all_of(settled, phone_still_empty)),
