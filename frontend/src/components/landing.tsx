@@ -7,7 +7,7 @@
  * Título (Edgar, 2026-10-23): «El asistente inteligente que, desde WhatsApp y en segundos, …» y siete frases que giran (`FRASES`, `components/frases-hero.tsx`). Sin subtítulo: las frases hacen ese trabajo.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
- * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, el control, novedades y cierre.
+ * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, el control y cierre.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso, de velocidad o de ahorro de tiempo (no se han medido; el p90 real de una respuesta pasa de 20 s),
  * «prueba gratis», precios (no están decididos), PDFs de cotización (Voyage no los genera), avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
@@ -21,8 +21,6 @@
  * Diseño (Edgar, 2026-10-23: de elite, oscuro): fondo `#09090B`, tarjetas de vidrio oscuro con borde sutil, texto `#FAFAFA` y gris `#A1A1AA`, un acento índigo para las acciones, esmeralda para el dinero
  * y los estados con colores de finanzas (cotización índigo, pagado verde, pendiente ámbar, vencido rojo). Geist. Los colores van fijos en este archivo (no usan la escala `cyan` que el tema del panel cambia),
  * y la página no tiene selector de color.
- *
- * Una cosa se llena sin tocar el diseño, arriba en este archivo: `NOVEDADES`, las entradas con fecha de lo que ya está en producción (lo verificable en lugar de cifras). Mismo criterio que el resto: solo lo que el producto hace hoy.
  *
  * Es un componente de servidor (el hero es un componente de cliente aparte, porque sigue al video). `globals.css` deja la raíz al 62.5% (la escala del panel); aquí la clase `landing-raiz` la devuelve al 100% para toda la
  * página, así que las medidas de Tailwind (letra, espacios, anchos) son las normales. Las demás animaciones son solo CSS.
@@ -61,13 +59,6 @@ const FRASES = [
   "lleva la cuenta de las comisiones",
   "recuerda a quién dar seguimiento",
   "avisa de los pagos por vencer",
-];
-
-const NOVEDADES: { fecha: string; titulo: string; texto: string }[] = [
-  { fecha: "22 oct", titulo: "Recordatorios que insisten", texto: "Si nadie responde a un recordatorio, se le vuelve a avisar a la persona cada día a las 9:00, hasta tres veces." },
-  { fecha: "22 oct", titulo: "Comisiones por cobrar", texto: "Una sección nueva con lo que falta por cobrar de cada comisión, y el comprobante con fecha opcional." },
-  { fecha: "22 oct", titulo: "Fechas que cuadran", texto: "Voyage no guarda una cotización con salida anterior al día en que se hizo, ni una venta con fecha que aún no llega." },
-  { fecha: "20 oct", titulo: "Un solo asistente", texto: "Registrar, consultar y ver tus comisiones se hace en la misma conversación de WhatsApp." },
 ];
 
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
@@ -207,7 +198,6 @@ export function Landing() {
           <Marca />
           <nav className="flex items-center gap-1">
             <a href="#producto" className={`hidden min-h-11 items-center px-3 text-sm ${APOYO} transition hover:text-white sm:flex`}>Producto</a>
-            <a href="#novedades" className={`hidden min-h-11 items-center px-3 text-sm ${APOYO} transition hover:text-white sm:flex`}>Novedades</a>
             <Link href="/login" className={`flex min-h-11 items-center px-3 text-sm font-medium ${INK} transition hover:text-indigo-300`}>Entrar</Link>
           </nav>
         </div>
@@ -302,24 +292,6 @@ export function Landing() {
                 <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
               </div>
             </div>
-          </div>
-        </section>
-
-        <section id="novedades" className={`scroll-mt-16 border-t ${BORDE} bg-zinc-900/30`}>
-          <div className={SECCION}>
-            <h2 className={TITULO}>Novedades</h2>
-            <p className={`mt-4 max-w-2xl text-lg leading-relaxed ${CUERPO}`}>Lo que Voyage ya hace en producción, con su fecha.</p>
-            <ol className={`mt-10 divide-y divide-zinc-800 border-y ${BORDE}`}>
-              {NOVEDADES.map(({ fecha, titulo, texto }) => (
-                <li key={titulo} className="grid gap-1 py-5 sm:grid-cols-[7rem_1fr] sm:gap-8">
-                  <span className={ETIQUETA}>{fecha}</span>
-                  <div>
-                    <h3 className={`text-lg font-semibold ${INK}`}>{titulo}</h3>
-                    <p className={`mt-1 leading-relaxed ${CUERPO}`}>{texto}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
           </div>
         </section>
 
