@@ -42,7 +42,6 @@ import {
   Mic,
   Plane,
   Receipt,
-  ShieldCheck,
   Users,
   Wallet,
   type LucideIcon,
@@ -303,21 +302,11 @@ export function Landing() {
         <section className={`border-y ${BORDE} bg-slate-50`}>
           <div className={SECCION}>
             <h2 className={TITULO}>El control es de la agencia.</h2>
-            <p className={`mt-4 max-w-2xl text-lg leading-relaxed ${CUERPO}`}>Voyage procesa el mensaje, pero nada se guarda hasta confirmar.</p>
-            <div className="mt-10 grid gap-10 md:grid-cols-2">
-              <div className="flex gap-4">
-                <ShieldCheck className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
-                <div>
-                  <h3 className={`text-xl font-semibold ${INK}`}>Corrección antes de guardar</h3>
-                  <p className={`mt-2 leading-relaxed ${CUERPO}`}>Si algo no quedó bien, se cambia en el mismo chat.</p>
-                </div>
-              </div>
-              <div className="flex gap-4">
-                <Users className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
-                <div>
-                  <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
-                  <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
-                </div>
+            <div className="mt-10 flex max-w-2xl gap-4">
+              <Users className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
+              <div>
+                <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
+                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
               </div>
             </div>
           </div>
