@@ -12,6 +12,9 @@
  * (no están decididos), PDFs de cotización (Voyage no los genera) ni avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
  * y los envía la persona). Los datos de las miniaturas son de ejemplo y la página lo dice.
  *
+ * El botón principal del hero abre la **demostración interactiva** (`components/demo-interactiva.tsx`): tres casos guionados (registrar desde un PDF, preguntarle al CRM, mis comisiones) con las frases que el bot de verdad escribe, y al final dos caminos que
+ * son un chat de WhatsApp con texto escrito (franquicias de Viajes Bumeran piden acceso; otras agencias piden una demostración). Es una simulación, no el bot en vivo: sin gasto de modelo ni superficie de abuso, y sin cifras de tiempo que no se han medido.
+ *
  * Dos cosas se llenan sin tocar el diseño, arriba en este archivo:
  * - `VIDEOS`: la ruta del video de la sección «Míralo en acción», un archivo en `frontend/public/landing/`. Sin ruta, esa sección no aparece (nunca un cuadro vacío que diga «próximamente»).
  *   El hero lleva el clip de una agente en la playa (`public/landing/hero_playa.mp4`) y la conversación de Voyage sale en burbujas sobre la misma escena, hechas con código y
@@ -41,9 +44,11 @@ import {
 } from "lucide-react";
 import { MarcaVoyage } from "@/components/logo";
 import { HeroEscena } from "@/components/hero-escena";
+import { AbrirDemo } from "@/components/demo-interactiva";
 import { SelectorDeTema } from "@/components/tema";
 
 const VIDEOS: { demo: string | null } = { demo: null };
+const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración interactiva termina en un chat con él
 const CONTACTO_HREF: string | null = "https://wa.me/525518542255?text=" + encodeURIComponent("Hola, quiero ver una demostración de Voyage");   // el WhatsApp de Edgar (2026-10-18)
 
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
@@ -207,7 +212,7 @@ export function Landing() {
                 Voyage es el asistente inteligente que convierte tus chats en un CRM ordenado con cotizaciones, ventas y comisiones, sin registros manuales.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <BotonDemo className={BOTON_PRIMARIO} />
+                <AbrirDemo className={BOTON_PRIMARIO} numero={CONTACTO_NUMERO} />
                 <a href="#producto" className={BOTON_SECUNDARIO}>Ver el producto</a>
               </div>
               <p className="mt-4 text-sm text-slate-500">Nada se guarda sin confirmación.</p>
