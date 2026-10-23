@@ -61,7 +61,7 @@ const FRASES = [
   "Registra cotizaciones y ventas",
   "Responde preguntas sobre el CRM",
   "Guarda los itinerarios y comprobantes de cada venta",
-  "Anota abonos",
+  "Anota cada abono y te dice cuánto falta",
   "Lleva tus comisiones, cobradas y por cobrar",
   "Recuerda a quién dar seguimiento",
   "Avisa qué pagos están por vencer",
@@ -207,15 +207,15 @@ export function Landing() {
       <main>
         <section className="relative">
           <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-cyan-200/50 blur-3xl" />
-          <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
+          <div className="relative mx-auto grid max-w-6xl items-center gap-4 px-5 py-4 sm:gap-6 sm:py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <p className="inline-flex items-center gap-2 rounded-full border border-cyan-200 bg-cyan-50 px-3.5 py-1.5 text-sm font-medium text-cyan-800">
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
-              <h1 className={`mt-4 text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
+              <h1 className={`mt-3 text-[1.9rem] font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:mt-4 sm:text-5xl lg:text-[2.75rem]`}>
                 Voyage pone tu agencia <span className={ACENTO_TEXTO}>en orden</span> desde <span className={ACENTO_TEXTO}>WhatsApp</span>
               </h1>
-              <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
+              <p className="mt-3 text-xl font-medium tracking-[-0.02em] sm:mt-4 sm:text-3xl">
                 <FrasesHero frases={FRASES} />
               </p>
             </div>
