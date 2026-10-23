@@ -44,8 +44,6 @@ import {
   TableRow,
 } from "@/components/tremor/Table";
 import { CajonViaje } from "@/components/tabla/cajon-viaje";
-import { ChevronRight } from "lucide-react";
-import { EtiquetaOpcion, IconoOpcion, numeroDeOpcion } from "@/components/opciones-viaje";
 import { exportarViajes } from "@/lib/exportar-viajes";
 import { seSigueElPago, type Viaje } from "@/components/tabla/columnas-viajes";
 import { cx } from "@/lib/tremor";
@@ -83,6 +81,13 @@ function colorDe(ini: string) {
   return COLORES[suma % COLORES.length];
 }
 
+/** «2 opciones · principal: Opción 2»: lo único que la lista dice de las demás; el detalle está en el cajón. */
+function textoDeOpciones(v: Viaje, hijasDe: Map<number, Viaje[]>): string {
+  if (!v.opciones) return "";
+  const numero = [v, ...(hijasDe.get(v.id) ?? [])].sort((a, b) => a.id - b.id).findIndex((o) => o.id === v.id) + 1;
+  return `${v.opciones} opciones · principal: Opción ${numero}`;
+}
+
 export default function ViajesPage() {
   const { datos: sueltos, cargando, recargar } = useDatos<Viaje[]>(getVentas, []);
   // Las cotizaciones de un mismo viaje (opciones) se marcan: cada fila sabe cuántas tiene su viaje y cuáles son las otras.
@@ -118,7 +123,6 @@ export default function ViajesPage() {
   const [mesElegido, setMesElegido] = useState(TODOS);
   const [elegido, setElegido] = useState<Viaje | null>(null);
   const [abierto, setAbierto] = useState(false);
-  const [desplegados, setDesplegados] = useState<Set<number>>(new Set());   // los viajes con varias opciones que se abrieron en la lista
 
   const gente = useMemo(
     () => [...new Set(viajes.map((v) => v.vendedor_nombre).filter(Boolean))],
@@ -144,8 +148,8 @@ export default function ViajesPage() {
     });
   }, [viajes, busqueda, staff, estatus, mesElegido]);
 
-  // Un viaje con varias opciones es UNA fila (la que cuenta: la venta si ya hay, si no la cotización abierta más reciente) y las demás cuelgan de ella al abrirla.
-  const { unidades, hijasDe, hijas } = useMemo(() => {
+  // Un viaje con varias opciones es UNA fila, la de la opción principal (la venta si ya hay, si no la cotización abierta más reciente), como HubSpot con su cotización principal; las demás se ven en el cajón, en la tarjeta «Opciones del viaje».
+  const { unidades, hijasDe } = useMemo(() => {
     const porViaje = new Map<number, Viaje[]>();
     for (const v of filtrados) {
       if (!v.opciones || v.grupo_viaje == null) continue;
@@ -165,7 +169,7 @@ export default function ViajesPage() {
       hijasDe.set(rep.id, otras);
       for (const v of otras) hijas.add(v.id);
     }
-    return { unidades: filtrados.filter((v) => !hijas.has(v.id)), hijasDe, hijas };
+    return { unidades: filtrados.filter((v) => !hijas.has(v.id)), hijasDe };
   }, [filtrados]);
 
   // Agrupados por mes de reserva, del más reciente al más viejo.
@@ -287,13 +291,13 @@ export default function ViajesPage() {
                     {mes(clave) || "Sin fecha"} <span className="ml-1 text-slate-400">{delMes.length}</span>
                   </p>
                   <div className="space-y-2.5">
-                    {delMes.flatMap((v) => [v, ...(desplegados.has(v.id) ? hijasDe.get(v.id) ?? [] : [])]).map((v) => {
-                      const hija = hijas.has(v.id);
+                    {delMes.map((v) => {
+                      const opcionesTexto = textoDeOpciones(v, hijasDe);
                       const falta = (v.precio_venta || 0) - (v.abonado || 0);
                       const c = cuando(v.fecha_limite_pago);
                       const numero = (v.cliente_telefono || "").replace(/\D/g, "");
                       return (
-                        <div key={v.id} className={cx("flex items-stretch gap-1 rounded-xl border border-gray-200/70 bg-white shadow-sm", hija && "ml-4 bg-gray-50/70")}>
+                        <div key={v.id} className="flex items-stretch gap-1 rounded-xl border border-gray-200/70 bg-white shadow-sm">
                           <button
                             type="button"
                             onClick={() => {
@@ -303,10 +307,10 @@ export default function ViajesPage() {
                             className="min-w-0 flex-1 p-3.5 text-left transition active:scale-[.99]"
                           >
                             <span className="flex items-center gap-2.5">
-                              {hija ? <IconoOpcion estatus={v.estatus} className="size-5 shrink-0" /> : <Avatar nombre={v.cliente_nombre} />}
+                              <Avatar nombre={v.cliente_nombre} />
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate text-sm font-medium text-slate-950">{hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}</span>
-                                {hija ? <EtiquetaOpcion estatus={v.estatus} /> : v.opciones ? <span className="block text-xs text-gray-400">{v.opciones} opciones</span> : null}
+                                <span className="block truncate text-sm font-medium text-slate-950">{v.cliente_nombre}</span>
+                                {opcionesTexto ? <span className="block truncate text-xs text-gray-400">{opcionesTexto}</span> : null}
                                 <span className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500">
                                   <PaisDestino destino={v.destino} />
                                   <span className="truncate">
@@ -343,24 +347,6 @@ export default function ViajesPage() {
                               >
                                 <RiWhatsappLine className="size-5" aria-hidden />
                               </a>
-                            ) : null}
-                            {v.opciones && !hija ? (
-                              <button
-                                type="button"
-                                aria-expanded={desplegados.has(v.id)}
-                                onClick={() =>
-                                  setDesplegados((antes) => {
-                                    const ahora = new Set(antes);
-                                    if (ahora.has(v.id)) ahora.delete(v.id);
-                                    else ahora.add(v.id);
-                                    return ahora;
-                                  })
-                                }
-                                aria-label={desplegados.has(v.id) ? "Ocultar las opciones de este viaje" : "Mostrar las opciones de este viaje"}
-                                className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-gray-400 transition active:scale-95"
-                              >
-                                <ChevronRight className={cx("size-5 transition-transform", desplegados.has(v.id) && "rotate-90")} aria-hidden />
-                              </button>
                             ) : null}
                           </span>
                         </div>
@@ -403,8 +389,8 @@ export default function ViajesPage() {
                           </span>
                         </TableHeaderCell>
                       </TableRow>
-                      {delMes.flatMap((v) => [v, ...(desplegados.has(v.id) ? hijasDe.get(v.id) ?? [] : [])]).map((v) => {
-                        const hija = hijas.has(v.id);
+                      {delMes.map((v) => {
+                        const opcionesTexto = textoDeOpciones(v, hijasDe);
                         const falta = (v.precio_venta || 0) - (v.abonado || 0);
                         const c = cuando(v.fecha_limite_pago);
                         return (
@@ -414,38 +400,14 @@ export default function ViajesPage() {
                               setElegido(v);
                               setAbierto(true);
                             }}
-                            className={cx("cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900", hija && "bg-gray-50/70 dark:bg-gray-900/40")}
+                            className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
                           >
                             <TableCell className="font-medium text-gray-900 dark:text-gray-50">
-                              <div className={cx("flex items-center gap-2.5", hija && "ml-8 border-l-2 border-gray-200 pl-3 dark:border-gray-800")}>
-                                {!hija && hijasDe.size > 0 ? (
-                                  v.opciones ? (
-                                    <button
-                                      type="button"
-                                      aria-expanded={desplegados.has(v.id)}
-                                      aria-label={desplegados.has(v.id) ? "Ocultar las opciones de este viaje" : "Mostrar las opciones de este viaje"}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setDesplegados((antes) => {
-                                          const ahora = new Set(antes);
-                                          if (ahora.has(v.id)) ahora.delete(v.id);
-                                          else ahora.add(v.id);
-                                          return ahora;
-                                        });
-                                      }}
-                                      className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"
-                                    >
-                                      <ChevronRight className={cx("size-4 transition-transform", desplegados.has(v.id) && "rotate-90")} aria-hidden />
-                                    </button>
-                                  ) : (
-                                    <span className="-ml-1 size-6 shrink-0" aria-hidden />
-                                  )
-                                ) : null}
-                                {hija ? <IconoOpcion estatus={v.estatus} className="size-5 shrink-0" /> : <Avatar nombre={v.cliente_nombre} />}
-                                <div className={cx(hija && v.estatus !== "vendida" && (v.estatus === "perdida" || v.estatus === "cancelada") && "text-gray-500")}>
-                                  {hija ? `Opción ${numeroDeOpcion(v)}${v.proveedor ? ` · ${v.proveedor}` : ""}` : v.cliente_nombre}
-                                  {hija ? <EtiquetaOpcion estatus={v.estatus} /> : null}
-                                  {v.opciones && !hija ? <span className="block text-xs font-normal text-gray-400">{v.opciones} opciones</span> : null}
+                              <div className="flex items-center gap-2.5">
+                                <Avatar nombre={v.cliente_nombre} />
+                                <div>
+                                  {v.cliente_nombre}
+                                  {opcionesTexto ? <span className="block text-xs font-normal text-gray-400">{opcionesTexto}</span> : null}
                                   {v.falta_proveedor ? (
                                     <span className="block text-xs font-normal text-amber-600">Falta proveedor</span>
                                   ) : null}

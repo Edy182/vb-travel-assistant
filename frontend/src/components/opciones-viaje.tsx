@@ -3,8 +3,10 @@
  *
  * Así se llaman y se ven (Edgar, 2026-10-21, después de mirar cómo lo hacen los CRM de agencias de viajes): el viaje es
  * el contenedor, cada cotización es «Opción 1», «Opción 2»… en el orden en que se registraron, con un ícono de estado
- * (abierta, elegida, cerrada) y sin números internos a la vista. TripLoft las llama pestañas de propuestas con un
- * círculo vacío, una palomita verde y un círculo tachado; Travefy, propuestas lado a lado.
+ * (abierta, elegida, cerrada) y sin números internos a la vista. La lista muestra UNA fila por viaje, con la opción
+ * principal, como HubSpot con su cotización principal; las demás van en una tarjeta del cajón (la ayuda de HubSpot lo
+ * describe así; la de Travefy habla de propuestas lado a lado). Los íconos de estado son nuestros: no los copiamos de
+ * ningún CRM de viajes (2026-10-22: de TripLoft no se pudo leer nada).
  *
  * Todo sale de los datos que el panel ya tiene (`grupo_viaje`, `hermanas`, `estatus`): nada de esto es una regla nueva
  * del servidor.
@@ -24,12 +26,10 @@ export function numeroDeOpcion(viaje: Viaje): number {
   return opcionesDe(viaje).find((o) => o.viaje.id === viaje.id)?.numero ?? 1;
 }
 
-/** La que define el monto del viaje cuando hay varias abiertas: la más reciente (la regla de los reportes). */
+/** La opción principal del viaje: la misma que representa al viaje en la lista (la elegida si ya hay, si no la abierta más reciente, si no la más reciente). Como la cotización principal de HubSpot: el viaje cuenta con sus datos. */
 export function esPrincipal(viaje: Viaje): boolean {
-  const abiertas = opcionesDe(viaje)
-    .map((o) => o.viaje)
-    .filter((v) => v.estatus === "cotizada");
-  return abiertas.length > 1 && Math.max(...abiertas.map((v) => v.id)) === viaje.id;
+  const todas = opcionesDe(viaje).map((o) => o.viaje);
+  return todas.length > 1 && representanteDe(todas).id === viaje.id;
 }
 
 /**
