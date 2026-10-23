@@ -107,7 +107,7 @@ export function HeroEscena() {
   const filaNueva = panel && t >= MOMENTO.fila;
 
   return (
-    <div className="mx-auto w-full max-w-xl [--alto:min(calc(100svh-12rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
+    <div className="mx-auto w-full max-w-xl max-sm:w-[min(100%,calc(100svh-20rem))] [--alto:min(calc(100svh-12rem),44rem)] lg:mx-0 lg:ml-auto lg:w-fit lg:max-w-none">
       <div
         className="relative aspect-square overflow-hidden rounded-[2rem] border border-slate-200/80 shadow-[0_30px_70px_rgba(0,0,0,0.12)] sm:rounded-[2.5rem] lg:aspect-auto lg:h-[var(--alto)] lg:w-[calc(var(--alto)*0.8)]"
         role="img"
