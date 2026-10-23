@@ -225,13 +225,13 @@ function Cierre({ numero }: { numero: string }) {
       <p className="text-[15px] font-semibold text-slate-900">¿Lo quieres en tu agencia?</p>
       <p className="mt-0.5 text-[13px] text-slate-600">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
       <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-        <a href={enlace("Hola, soy de una franquicia de Viajes Bumeran y quiero activar Voyage en mi cuenta (ref: demo-bumeran)")} className="flex min-h-12 flex-col justify-center rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2 text-white shadow-[0_8px_22px_rgba(6,182,212,0.25)] transition hover:brightness-110">
-          <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">Pedir acceso <ArrowRight className="size-4" aria-hidden /></span>
-          <span className="text-[11.5px] text-white/85">Franquicias Viajes Bumeran</span>
+        <a href={enlace("Hola, soy de una franquicia de Viajes Bumeran y quiero activar Voyage en mi cuenta (ref: demo-bumeran)")} className="flex flex-col justify-center rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3.5 py-1.5 text-white shadow-[0_6px_16px_rgba(6,182,212,0.22)] transition hover:brightness-110">
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold">Pedir acceso <ArrowRight className="size-4" aria-hidden /></span>
+          <span className="text-[12.5px] font-semibold text-white">Franquicias Viajes Bumeran</span>
         </a>
-        <a href={enlace("Hola, tengo una agencia de viajes y quiero unirme a la lista de espera de Voyage (ref: lista-espera)")} className="flex min-h-12 flex-col justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-slate-800 transition hover:bg-slate-50">
-          <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">Unirme a la lista de espera <ArrowRight className="size-4" aria-hidden /></span>
-          <span className="text-[11.5px] text-slate-500">Para otras agencias</span>
+        <a href={enlace("Hola, tengo una agencia de viajes y quiero unirme a la lista de espera de Voyage (ref: lista-espera)")} className="flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-slate-800 transition hover:bg-slate-50">
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold">Lista de espera <ArrowRight className="size-4" aria-hidden /></span>
+          <span className="text-[12.5px] font-medium text-slate-600">Para otras agencias</span>
         </a>
       </div>
     </motion.div>
