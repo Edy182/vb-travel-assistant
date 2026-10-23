@@ -13,7 +13,7 @@
  * y los envía la persona). Los datos de las miniaturas son de ejemplo y la página lo dice.
  *
  * El botón principal del hero abre la **demostración interactiva** (`components/demo-interactiva.tsx`): tres casos guionados (registrar desde un PDF, preguntarle al CRM, mis comisiones) con las frases que el bot de verdad escribe, y al final dos caminos que
- * son un chat de WhatsApp con texto escrito (franquicias de Viajes Bumeran piden acceso; otras agencias piden una demostración). Es una simulación, no el bot en vivo: sin gasto de modelo ni superficie de abuso, y sin cifras de tiempo que no se han medido.
+ * son un chat de WhatsApp con texto escrito (franquicias de Viajes Bumeran piden acceso; las otras agencias se unen a la lista de espera). Es una simulación, no el bot en vivo: sin gasto de modelo ni superficie de abuso, y sin cifras de tiempo que no se han medido.
  *
  * Dos cosas se llenan sin tocar el diseño, arriba en este archivo:
  * - `VIDEOS`: la ruta del video de la sección «Míralo en acción», un archivo en `frontend/public/landing/`. Sin ruta, esa sección no aparece (nunca un cuadro vacío que diga «próximamente»).
@@ -86,7 +86,7 @@ function EtiquetaPanel({ children }: { children: React.ReactNode }) {
 
 function MiniSeguimientos() {
   const filas = [
-    { nombre: "Laura Mendoza", destino: "Cancún", hace: "hace 3 días" },
+    { nombre: "Paola Quintero", destino: "Cancún", hace: "hace 3 días" },
     { nombre: "Carmen Ortega", destino: "Mérida", hace: "hace 5 días" },
     { nombre: "Ana Torres", destino: "Oaxaca", hace: "hace 6 días" },
   ];
@@ -138,7 +138,7 @@ function MiniCobros() {
   const filas = [
     { nombre: "Diego Ríos", dato: "Pagó $62,000", insignia: "Pagado", clase: "bg-emerald-50 text-emerald-700" },
     { nombre: "Carmen Ortega", dato: "Falta $31,000", insignia: "Esta semana", clase: "bg-amber-50 text-amber-700" },
-    { nombre: "Laura Mendoza", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-50 text-red-700" },
+    { nombre: "Paola Quintero", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-50 text-red-700" },
   ];
   return (
     <div className="mt-5 rounded-2xl border border-slate-200/80 bg-white p-4">
@@ -215,7 +215,7 @@ export function Landing() {
                 <AbrirDemo className={BOTON_PRIMARIO} numero={CONTACTO_NUMERO} />
                 <a href="#producto" className={BOTON_SECUNDARIO}>Ver el producto</a>
               </div>
-              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin confirmación.</p>
+              <p className="mt-4 text-sm text-slate-500">Nada se guarda sin confirmación. Piloto por invitación con franquicias Viajes Bumeran.</p>
             </div>
           </div>
         </section>

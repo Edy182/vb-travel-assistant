@@ -12,8 +12,8 @@
  * son las frases que el bot de verdad escribe, y nada que no haga: no hay cifras de tiempo ni de ahorro (no se han medido para esta página), ni «cotiza solo». Los datos son ficticios y la ventana lo dice. Un escenario en vivo, con límites, sería otra
  * versión.
  *
- * **Al terminar un escenario** sale la tarjeta de cierre con dos caminos: las franquicias de Viajes Bumeran piden acceso, y las demás agencias piden una demostración. Los dos son un chat de WhatsApp con el texto ya escrito (Edgar contesta): no hay formulario ni se
- * guarda nada aquí. La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
+ * **Al terminar un escenario** sale la tarjeta de cierre con dos caminos: las franquicias de Viajes Bumeran piden acceso, y las demás agencias se unen a la lista de espera. Los dos son un chat de WhatsApp con el texto ya escrito y una referencia al final (`demo-bumeran`, `lista-espera`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
+ * guarda nada aquí. Las agencias que no son de Viajes Bumeran entran a una lista de espera: el piloto es por invitación (2026-10-23). La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
  *
  * Accesibilidad: es un diálogo (`role="dialog"`, Escape lo cierra, el foco entra y vuelve al botón), con «reducir movimiento» la conversación sale completa y sin esperas, y todo se alcanza con teclado.
  */
@@ -40,10 +40,10 @@ const ESCENARIOS: Escenario[] = [
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
-      { quien: "persona", espera: 900, contenido: { tipo: "texto", texto: "Es para Laura Mendoza, mi comisión es de 4,500 pesos" } },
-      { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Laura Mendoza"], ["Destino", "Cancún"], ["Salida", "20 dic 2026"], ["Precio", "$45,000 MXN"], ["Comisión", "$4,500 MXN"]] } },
+      { quien: "persona", espera: 900, contenido: { tipo: "texto", texto: "Es para Mariana Olvera, mi comisión es de 4,500 pesos" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Mariana Olvera"], ["Destino", "Cancún"], ["Salida", "20 dic 2026"], ["Precio", "$45,000 MXN"], ["Comisión", "$4,500 MXN"]] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Confirmar" } },
-      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, registré la cotización de Laura Mendoza a Cancún (20 dic 2026)." } },
+      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, registré la cotización de Mariana Olvera a Cancún (20 dic 2026)." } },
     ],
   },
   {
@@ -171,7 +171,7 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
           <p className={ETIQUETA}>Viajes recientes</p>
           <ul className="space-y-2">
             <AnimatePresence initial={false}>
-              {listo ? <FilaViaje key="nueva" nombre="Laura Mendoza" destino="Cancún · 20 dic" monto="$45,000" estado="Cotización" nueva /> : null}
+              {listo ? <FilaViaje key="nueva" nombre="Mariana Olvera" destino="Cancún · 20 dic" monto="$45,000" estado="Cotización" nueva /> : null}
             </AnimatePresence>
             <FilaViaje nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="Pagado" />
             <FilaViaje nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="Pendiente" />
@@ -225,12 +225,12 @@ function Cierre({ numero }: { numero: string }) {
       <p className="text-[15px] font-semibold text-slate-900">¿Lo quieres en tu agencia?</p>
       <p className="mt-0.5 text-[13px] text-slate-600">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
       <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-        <a href={enlace("Hola, soy de una franquicia de Viajes Bumeran y quiero activar Voyage en mi cuenta")} className="flex min-h-12 flex-col justify-center rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2 text-white shadow-[0_8px_22px_rgba(6,182,212,0.25)] transition hover:brightness-110">
+        <a href={enlace("Hola, soy de una franquicia de Viajes Bumeran y quiero activar Voyage en mi cuenta (ref: demo-bumeran)")} className="flex min-h-12 flex-col justify-center rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2 text-white shadow-[0_8px_22px_rgba(6,182,212,0.25)] transition hover:brightness-110">
           <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">Pedir acceso <ArrowRight className="size-4" aria-hidden /></span>
           <span className="text-[11.5px] text-white/85">Franquicias Viajes Bumeran</span>
         </a>
-        <a href={enlace("Hola, tengo una agencia de viajes y quiero una demostración personalizada de Voyage")} className="flex min-h-12 flex-col justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-slate-800 transition hover:bg-slate-50">
-          <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">Agendar una demostración <ArrowRight className="size-4" aria-hidden /></span>
+        <a href={enlace("Hola, tengo una agencia de viajes y quiero unirme a la lista de espera de Voyage (ref: lista-espera)")} className="flex min-h-12 flex-col justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-slate-800 transition hover:bg-slate-50">
+          <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">Unirme a la lista de espera <ArrowRight className="size-4" aria-hidden /></span>
           <span className="text-[11.5px] text-slate-500">Para otras agencias</span>
         </a>
       </div>

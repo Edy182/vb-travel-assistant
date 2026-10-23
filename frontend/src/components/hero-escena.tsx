@@ -159,7 +159,7 @@ export function HeroEscena() {
               <p className="text-[11px] font-medium text-slate-500">¿La registro así?</p>
               <p className="mt-2 font-mono text-[10px] uppercase tracking-[.16em] text-slate-500">Cotización</p>
               <dl className="mt-2 space-y-1.5">
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Cliente</dt><dd className="font-medium text-slate-900">Laura Mendoza</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Cliente</dt><dd className="font-medium text-slate-900">Andrés Villalobos</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-slate-500">Destino</dt><dd className="font-medium text-slate-900">Cancún</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-slate-500">Monto</dt><dd className="font-medium text-slate-900">$45,000 MXN</dd></div>
                 <div className="flex justify-between gap-3"><dt className="text-slate-500">Comisión</dt><dd className="font-medium text-slate-900">$4,500 MXN</dd></div>
@@ -192,7 +192,7 @@ export function HeroEscena() {
               </div>
               <p className="mb-1.5 mt-2.5 font-mono text-[9px] uppercase tracking-[.16em] text-slate-500">Viajes recientes</p>
               <ul className="space-y-1.5">
-                <FilaPanel nombre="Laura Mendoza" destino="Cancún" monto="$45,000" estado="cotizacion" visible={filaNueva} nueva />
+                <FilaPanel nombre="Andrés Villalobos" destino="Cancún" monto="$45,000" estado="cotizacion" visible={filaNueva} nueva />
                 <FilaPanel nombre="Diego Ríos" destino="Los Cabos" monto="$62,000" estado="pagado" visible />
                 <FilaPanel nombre="Carmen Ortega" destino="Mérida" monto="$31,000" estado="pendiente" visible />
               </ul>
