@@ -86,7 +86,7 @@ function EtiquetaPanel({ children }: { children: React.ReactNode }) {
 
 function MiniSeguimientos() {
   const filas = [
-    { nombre: "Micaela Bermúdez", destino: "Cancún", hace: "hace 3 días" },
+    { nombre: "Abraham Salas", destino: "Cancún", hace: "hace 3 días" },
     { nombre: "Carmen Ortega", destino: "Mérida", hace: "hace 5 días" },
     { nombre: "Ana Torres", destino: "Oaxaca", hace: "hace 6 días" },
   ];
@@ -138,7 +138,7 @@ function MiniCobros() {
   const filas = [
     { nombre: "Diego Ríos", dato: "Pagó $62,000", insignia: "Pagado", clase: "bg-emerald-50 text-emerald-700" },
     { nombre: "Carmen Ortega", dato: "Falta $31,000", insignia: "Esta semana", clase: "bg-amber-50 text-amber-700" },
-    { nombre: "Micaela Bermúdez", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-50 text-red-700" },
+    { nombre: "Abraham Salas", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-50 text-red-700" },
   ];
   return (
     <div className="mt-5 rounded-2xl border border-slate-200/80 bg-white p-4">
