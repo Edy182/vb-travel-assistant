@@ -232,7 +232,6 @@ export function Landing() {
               <div className="mt-8">
                 <AbrirDemo className={BOTON} numero={CONTACTO_NUMERO} />
               </div>
-              <p className={`mt-4 text-sm ${APOYO}`}>Sin llenar formularios. Nada se guarda sin que lo confirmes.</p>
             </div>
           </div>
         </section>
