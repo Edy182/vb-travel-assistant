@@ -41,7 +41,7 @@ import { Divider } from "@/components/tremor/Divider";
 import { cuando, dinero, equivalente, equivalentePrecio, fecha, mes } from "@/components/panel";
 import { SISTEMA } from "@/components/tremor/shell";
 import type { Viaje } from "@/components/tabla/columnas-viajes";
-import { IconoOpcion, esPrincipal, mensajeParaElCliente, numeroDeOpcion, opcionesDe } from "@/components/opciones-viaje";
+import { EtiquetaOpcion, IconoOpcion, esPrincipal, mensajeParaElCliente, numeroDeOpcion, opcionesDe } from "@/components/opciones-viaje";
 
 const VARIANTE: Record<string, "success" | "warning" | "error" | "neutral"> = {
   vendida: "success",
@@ -253,44 +253,60 @@ export function CajonViaje({
           <DrawerDescription className="mt-1 text-sm">
             {viaje.destino}
             {opciones.length > 1 ? ` · Opción ${numeroDeOpcion(viaje)}` : ""}
-            {esPrincipal(viaje) ? <Badge variant="neutral" className="ml-2">Principal</Badge> : null}
           </DrawerDescription>
-          {!editando && !cerrando && !agregando && !eligiendo && !comparando && (opciones.length > 1 || puedeAgregar) ? (
-            <div className="-mb-2 mt-3">
-              {opciones.length > 1 ? (
-                <div role="tablist" aria-label="Opciones de este viaje" className="flex flex-nowrap items-center gap-1 overflow-x-auto">
-                  {opciones.map(({ viaje: o, numero }) => (
+        </DrawerHeader>
+      {!editando && !cerrando && !agregando && !eligiendo && !comparando && (opciones.length > 1 || puedeAgregar) ? (
+        <div className="mt-4">
+          {opciones.length > 1 ? (
+            <div className="mb-1">
+              <p className="font-mono text-[11px] uppercase tracking-[.14em] text-gray-500">Opciones del viaje · {opciones.length}</p>
+              <ul aria-label="Opciones de este viaje" className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                {opciones.map(({ viaje: o, numero }) => (
+                  <li key={o.id}>
                     <button
-                      key={o.id}
                       type="button"
-                      role="tab"
-                      aria-selected={o.id === viaje.id}
+                      aria-current={o.id === viaje.id ? "true" : undefined}
                       onClick={() => (o.id !== viaje.id ? onElegirOtra?.(o) : undefined)}
-                      className={`inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm ${
-                        o.id === viaje.id ? "border-cyan-600 font-semibold text-cyan-700" : "border-transparent text-gray-600 hover:text-gray-900"
+                      className={`grid min-h-11 w-full grid-cols-[1.25rem_1fr_auto] items-center gap-3 rounded-lg border px-3 py-2 text-left ${
+                        o.id === viaje.id ? "border-cyan-600 bg-cyan-50 dark:bg-cyan-950/40" : "border-gray-200 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-900"
                       }`}
                     >
-                      <IconoOpcion estatus={o.estatus} />
-                      Opción {numero}
+                      <IconoOpcion estatus={o.estatus} className="size-5" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-gray-900 dark:text-gray-50">
+                          Opción {numero}
+                          {o.proveedor ? ` · ${o.proveedor}` : ""}
+                          {esPrincipal(o) ? <Badge variant="neutral" className="ml-2">Principal</Badge> : null}
+                        </span>
+                        {o.hotel ? <span className="block text-xs text-gray-500">{o.hotel}</span> : null}
+                        <EtiquetaOpcion estatus={o.estatus} />
+                      </span>
+                      <span className="text-right text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-50">{dinero(o.precio_venta, o.moneda)}</span>
                     </button>
-                  ))}
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-x-4">
-                {opciones.length > 1 ? (
-                  <button type="button" onClick={() => setComparando(true)} className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-cyan-700 hover:text-cyan-900">
-                    Comparar
-                  </button>
-                ) : null}
-                {puedeAgregar ? (
-                  <button type="button" onClick={() => setAgregando(true)} className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-cyan-700 hover:text-cyan-900">
-                    + Agregar opción
-                  </button>
-                ) : null}
-              </div>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
+                <span className="inline-flex items-center gap-1.5"><IconoOpcion estatus="perdida" className="size-4" /> cerrada</span>
+                <span className="inline-flex items-center gap-1.5"><IconoOpcion estatus="cotizada" className="size-4" /> abierta</span>
+                <span className="inline-flex items-center gap-1.5"><IconoOpcion estatus="vendida" className="size-4" /> elegida</span>
+              </p>
             </div>
           ) : null}
-        </DrawerHeader>
+          <div className="flex flex-wrap items-center gap-x-4">
+            {opciones.length > 1 ? (
+              <button type="button" onClick={() => setComparando(true)} className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                Comparar
+              </button>
+            ) : null}
+            {puedeAgregar ? (
+              <button type="button" onClick={() => setAgregando(true)} className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-cyan-700 hover:text-cyan-900">
+                + Agregar opción
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
         {comparando ? (
           <CompararOpciones
