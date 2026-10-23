@@ -303,8 +303,8 @@ export function Landing() {
         <section className="relative overflow-hidden border-t border-zinc-800">
           <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-600/15 blur-3xl" />
           <div className="relative mx-auto max-w-3xl px-5 py-20 text-center md:py-28">
-            <h2 className={`text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-5xl`}>Pídelo para tu agencia.</h2>
-            <p className={`mt-4 text-lg ${APOYO}`}>Te contesta una persona por WhatsApp.</p>
+            <h2 className={`text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-5xl`}>Lleva Voyage a tu agencia.</h2>
+            <p className={`mt-4 text-lg ${APOYO}`}>Escríbenos por WhatsApp.</p>
             <div className="mt-8">
               <a href={ACCESO_HREF("cierre")} className={BOTON}>
                 Pedir acceso <ArrowRight className="size-4" aria-hidden />
