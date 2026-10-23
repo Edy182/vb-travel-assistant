@@ -61,6 +61,7 @@ const FRASES = [
   "Lleva la cuenta de las comisiones",
   "Recuerda a quién dar seguimiento",
   "Avisa de los pagos por vencer",
+  "Sin llenar formularios",
 ];
 
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
