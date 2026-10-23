@@ -12,8 +12,8 @@
  * son las frases que el bot de verdad escribe, y nada que no haga: no hay cifras de tiempo ni de ahorro (no se han medido para esta página), ni «cotiza solo». Los datos son ficticios y la ventana lo dice. Un escenario en vivo, con límites, sería otra
  * versión.
  *
- * **Al terminar un escenario** sale la tarjeta de cierre con dos caminos: las franquicias de Viajes Bumeran piden acceso, y las demás agencias se unen a la lista de espera. Los dos son un chat de WhatsApp con el texto ya escrito y una referencia al final (`demo-bumeran`, `lista-espera`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
- * guarda nada aquí. Las agencias que no son de Viajes Bumeran entran a una lista de espera: el piloto es por invitación (2026-10-23). La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
+ * **Al terminar un escenario** sale la tarjeta de cierre con un solo botón, «Pedir acceso»: abre un chat de WhatsApp con el texto ya escrito y una referencia al final (`ref: demo`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
+ * guarda nada aquí. Un solo camino para todos (Edgar, 2026-10-23): a quién se le da acceso primero es decisión interna, la página no lo cuenta. La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
  *
  * Accesibilidad: es un diálogo (`role="dialog"`, Escape lo cierra, el foco entra y vuelve al botón), con «reducir movimiento» la conversación sale completa y sin esperas, y todo se alcanza con teclado.
  */
@@ -217,23 +217,16 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   );
 }
 
-/** La tarjeta de cierre: dos caminos, los dos un chat de WhatsApp con el texto escrito (nada se guarda aquí). */
+/** La tarjeta de cierre: un solo botón, un chat de WhatsApp con el texto escrito y su referencia (`ref: demo`); nada se guarda aquí (Edgar, 2026-10-23: un solo camino). */
 function Cierre({ numero }: { numero: string }) {
   const enlace = (texto: string) => `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   return (
     <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-cyan-200 bg-white p-4 shadow-md">
       <p className="text-[15px] font-semibold text-slate-900">¿Lo quieres en tu agencia?</p>
       <p className="mt-0.5 text-[13px] text-slate-600">Te contesta una persona por WhatsApp. Aquí no se guarda nada.</p>
-      <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-        <a href={enlace("Hola, soy de una franquicia de Viajes Bumeran y quiero activar Voyage en mi cuenta (ref: demo-bumeran)")} className="flex flex-col justify-center rounded-lg bg-gradient-to-r from-cyan-500 to-blue-600 px-3.5 py-1.5 text-white shadow-[0_6px_16px_rgba(6,182,212,0.22)] transition hover:brightness-110">
-          <span className="flex items-center gap-1.5 text-[13px] font-semibold">Pedir acceso <ArrowRight className="size-4" aria-hidden /></span>
-          <span className="text-[12.5px] font-semibold text-white">Franquicias Viajes Bumeran</span>
-        </a>
-        <a href={enlace("Hola, tengo una agencia de viajes y quiero unirme a la lista de espera de Voyage (ref: lista-espera)")} className="flex flex-col justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-slate-800 transition hover:bg-slate-50">
-          <span className="flex items-center gap-1.5 text-[13px] font-semibold">Lista de espera <ArrowRight className="size-4" aria-hidden /></span>
-          <span className="text-[12.5px] font-medium text-slate-600">Para otras agencias</span>
-        </a>
-      </div>
+      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#E11D48] px-5 text-[14px] font-medium text-white transition hover:bg-[#BE123C]">
+        Pedir acceso <ArrowRight className="size-4" aria-hidden />
+      </a>
     </motion.div>
   );
 }
