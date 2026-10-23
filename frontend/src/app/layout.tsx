@@ -20,6 +20,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://vb-travel-assistant.vercel.app"),   // para que las imágenes de la vista previa lleven su dirección completa
   title: "Voyage",
   description: "Cotizaciones inteligentes para agencias de viajes",
 };
