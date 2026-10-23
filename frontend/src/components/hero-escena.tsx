@@ -9,9 +9,9 @@ const VIDEO = "/landing/hero_playa.mp4";
 const POSTER = "/landing/hero_playa_poster.jpg";   // el primer fotograma: lo que se ve mientras carga y con «reducir movimiento»
 const DURACION = 10;                                // segundos del clip: el reloj de respaldo da la vuelta aquí
 
-/** El color de las burbujas de la persona y del botón Confirmar: el índigo de la página (Edgar, 2026-10-23). Fijo, no sigue al tema del panel. Para cambiarlo: estas dos líneas. */
-const TONO_BURBUJA = "bg-indigo-600/95";
-const TONO_BOTON = "bg-indigo-600";
+/** El color de las burbujas de la persona y del botón Confirmar: el color de la marca (`cyan`, que el tema rosa cambia por rosa; Edgar, 2026-10-23). Para cambiarlo: estas dos líneas. */
+const TONO_BURBUJA = "bg-cyan-600/95";
+const TONO_BOTON = "bg-cyan-600";
 
 /** Cuándo (en segundos del clip) entra y sale cada pieza de la conversación. Las burbujas salen en la misma escena, como en las películas: no hay una maqueta aparte. */
 const MOMENTO = { archivo: 0.7, nota: 1.5, leyendo: 2.5, tarjeta: 4.0, confirmar: 5.6, guardada: 6.0, panel: 6.9, fila: 7.6, fin: 9.6 } as const;
@@ -48,13 +48,13 @@ function Pieza({ visible, className = "", children }: { visible: boolean; classN
 
 /** Una fila de «Viajes recientes» del panel, compacta. La nueva entra desde arriba y se resalta: es la cotización que acaba de confirmarse. */
 function FilaPanel({ nombre, destino, monto, estado, visible, nueva = false }: { nombre: string; destino: string; monto: string; estado: "cotizacion" | "pagado" | "pendiente"; visible: boolean; nueva?: boolean }) {
-  const insignia = { cotizacion: "bg-indigo-100 text-indigo-800", pagado: "bg-emerald-100 text-emerald-800", pendiente: "bg-amber-100 text-amber-800" }[estado];
+  const insignia = { cotizacion: "bg-cyan-100 text-cyan-800", pagado: "bg-emerald-100 text-emerald-800", pendiente: "bg-amber-100 text-amber-800" }[estado];
   const texto = { cotizacion: "Cotización", pagado: "Pagado", pendiente: "Pendiente" }[estado];
   const iniciales = nombre.split(" ").map((parte) => parte[0]).slice(0, 2).join("");
   return (
     <li
       data-visible={visible}
-      className={`flex -translate-y-3 items-center gap-2 rounded-lg border px-2 py-1.5 opacity-0 transition duration-500 ease-out data-[visible=true]:translate-y-0 data-[visible=true]:opacity-100 ${nueva ? "border-indigo-300 bg-indigo-50/70 ring-1 ring-indigo-200" : "border-slate-200/80 bg-white/90"}`}
+      className={`flex -translate-y-3 items-center gap-2 rounded-lg border px-2 py-1.5 opacity-0 transition duration-500 ease-out data-[visible=true]:translate-y-0 data-[visible=true]:opacity-100 ${nueva ? "border-cyan-300 bg-cyan-50/70 ring-1 ring-cyan-200" : "border-slate-200/80 bg-white/90"}`}
     >
       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-medium text-slate-600">{iniciales}</span>
       <span className="min-w-0 flex-1">
@@ -148,8 +148,8 @@ export function HeroEscena() {
               </Pieza>
               <Pieza visible={chat && t >= MOMENTO.leyendo} className="flex w-fit items-center gap-2 self-start rounded-2xl rounded-bl-sm bg-white/90 px-3.5 py-2.5 text-slate-700 shadow-lg backdrop-blur-sm">
                 <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-indigo-500/60" />
-                  <span className="relative inline-flex size-2 rounded-full bg-indigo-500" />
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-cyan-500/60" />
+                  <span className="relative inline-flex size-2 rounded-full bg-cyan-500" />
                 </span>
                 Voyage está leyendo…
               </Pieza>
@@ -177,7 +177,7 @@ export function HeroEscena() {
 
             <Pieza visible={panel} className="absolute inset-x-0 top-0 rounded-2xl border border-white/60 bg-white/80 p-3 shadow-xl backdrop-blur-xl">
               <div className="flex items-center gap-2 border-b border-slate-200/70 pb-2">
-                <VoyageLogo size={20} className="text-indigo-600" />
+                <VoyageLogo size={20} className="marca-brujula text-cyan-500" />
                 <p className="text-[11px] font-semibold text-slate-900">Voyage · Panel</p>
               </div>
               <div className="mt-2 flex items-end justify-between gap-2">

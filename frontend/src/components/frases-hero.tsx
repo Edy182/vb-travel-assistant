@@ -55,7 +55,7 @@ export function FrasesHero({ frases }: { frases: string[] }) {
 
   return (
     <>
-      <span className="grid text-indigo-600" aria-hidden>
+      <span className="grid text-cyan-700" aria-hidden>
         {frases.map((f) => (
           <span key={f} className="invisible col-start-1 row-start-1">
             {f}
@@ -63,7 +63,7 @@ export function FrasesHero({ frases }: { frases: string[] }) {
         ))}
         <span className="col-start-1 row-start-1">
           {visible}
-          {reducido ? null : <span className="ml-0.5 inline-block h-[0.95em] w-[2px] translate-y-[0.12em] animate-[pulse_1s_steps(2,start)_infinite] bg-indigo-600" />}
+          {reducido ? null : <span className="ml-0.5 inline-block h-[0.95em] w-[2px] translate-y-[0.12em] animate-[pulse_1s_steps(2,start)_infinite] bg-cyan-600" />}
         </span>
       </span>
       <span className="sr-only">{frases.join(", ")}</span>

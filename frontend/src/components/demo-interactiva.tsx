@@ -16,7 +16,7 @@
  * guarda nada aquí. Un solo camino para todos (Edgar, 2026-10-23): a quién se le da acceso primero es decisión interna, la página no lo cuenta. La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
  *
  * Colores (Edgar, 2026-10-23): la ventana es CLARA sobre la página oscura, como el producto real (el panel es claro) y como lo hacen Perk, Stripe, Vercel y Funnelchat con su producto; el chat se ve como WhatsApp de verdad
- * (verde oscuro arriba, burbujas blancas y verde claro sobre el beige) y el índigo, el acento de la página, va en los botones y las filas resaltadas. Se probaron una versión oscura en gris y otra en índigo profundo: no gustaron.
+ * (verde oscuro arriba, burbujas blancas y verde claro sobre el beige) y el color de la marca (azul o rosa, según el selector) va en los botones y las filas resaltadas. Se probaron una versión oscura en gris y otra en índigo profundo: no gustaron.
  *
  * Accesibilidad: es un diálogo (`role="dialog"`, Escape lo cierra, el foco entra y vuelve al botón), con «reducir movimiento» la conversación sale completa y sin esperas, y todo se alcanza con teclado.
  */
@@ -110,7 +110,7 @@ function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
           </dl>
           <span className="mt-2.5 block text-[12px] font-medium text-slate-700">¿La registro así?</span>
           <span className="mt-1.5 flex gap-2" aria-hidden>
-            <span className="rounded-md bg-indigo-600 px-3 py-1.5 text-[12px] font-semibold text-white">Confirmar</span>
+            <span className="rounded-md bg-cyan-600 px-3 py-1.5 text-[12px] font-semibold text-white">Confirmar</span>
             <span className="rounded-md border border-slate-300 px-3 py-1.5 text-[12px] font-medium text-slate-700">Corregir</span>
           </span>
         </span>
@@ -133,7 +133,7 @@ const ETIQUETA = "font-mono text-[10px] uppercase tracking-[.16em] text-slate-50
 
 function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean }) {
   return (
-    <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white"}`}>
+    <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}>
       <p className={ETIQUETA}>{etiqueta}</p>
       <p className="mt-1 text-lg font-semibold tracking-tight text-slate-950">{valor}</p>
       {pie ? <p className="text-[11px] text-slate-500">{pie}</p> : null}
@@ -141,7 +141,7 @@ function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: s
   );
 }
 
-const INSIGNIA: Record<string, string> = { "Cotización": "bg-indigo-50 text-indigo-700", Pagado: "bg-emerald-50 text-emerald-700", Pendiente: "bg-amber-50 text-amber-700" };
+const INSIGNIA: Record<string, string> = { "Cotización": "bg-cyan-100 text-cyan-800", Pagado: "bg-emerald-50 text-emerald-700", Pendiente: "bg-amber-50 text-amber-700" };
 
 function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; destino: string; monto: string; estado: string; nueva?: boolean }) {
   return (
@@ -149,7 +149,7 @@ function FilaViaje({ nombre, destino, monto, estado, nueva }: { nombre: string; 
       layout
       initial={nueva ? { opacity: 0, y: -12 } : false}
       animate={{ opacity: 1, y: 0 }}
-      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white"}`}
+      className={`flex items-center gap-2.5 rounded-lg border px-3 py-2 ${nueva ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}
     >
       <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-medium text-slate-600">{nombre.split(" ").map((p) => p[0]).slice(0, 2).join("")}</span>
       <span className="min-w-0 flex-1">
@@ -226,9 +226,9 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
 function Cierre({ numero }: { numero: string }) {
   const enlace = (texto: string) => `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
   return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-md">
+    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="rounded-2xl border border-cyan-200 bg-white p-4 shadow-md">
       <p className="text-[15px] font-semibold text-slate-900">¿Lo quieres en tu agencia?</p>
-      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-indigo-600 px-5 text-[14px] font-medium text-white transition hover:bg-indigo-500">
+      <a href={enlace("Hola, quiero pedir acceso a Voyage para mi agencia (ref: demo)")} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-cyan-600 to-blue-600 px-5 text-[14px] font-medium text-white transition hover:brightness-110">
         Pedir acceso <ArrowRight className="size-4" aria-hidden />
       </a>
     </motion.div>
@@ -357,7 +357,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                       setIndice(i);
                       setCorrida((c) => c + 1);
                     }}
-                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-indigo-500 bg-indigo-50 text-indigo-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
+                    className={`min-h-11 shrink-0 rounded-lg border px-3.5 py-1.5 text-left transition ${i === indice ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
                   >
                     <span className="block text-[13px] font-semibold">{e.nombre}</span>
                     <span className="block text-[11.5px] opacity-75">{e.resumen}</span>

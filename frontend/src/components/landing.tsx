@@ -4,7 +4,7 @@
  * La idea (Edgar, 2026-10-18): las agencias ya trabajan en WhatsApp y su CRM vive aparte, así que los datos quedan regados y las ventas se pierden enterradas en los chats. Voyage es el
  * CRM que se llena solo a partir de cómo ya trabajan. Es una herramienta para el equipo de la agencia: NO atiende a los clientes de la agencia, y la página nunca lo dice así.
  *
- * Título (Edgar, 2026-10-23): «Voyage, el asistente de WhatsApp para tu agencia de viajes» y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
+ * Título (Edgar, 2026-10-23): «Voyage, el CRM de tu agencia de viajes en WhatsApp» (Edgar quiso que el título anunciara también el CRM; «asistente» lo muestran los verbos que se teclean) y debajo siete frases que giran (`FRASES`, `components/frases-hero.tsx`), cada una una oración completa. Sin subtítulo: las frases hacen ese trabajo.
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
@@ -19,9 +19,9 @@
  * (`components/demo-interactiva.tsx`: tres casos guionados con las frases que el bot de verdad escribe; es una simulación, no el bot en vivo); al final de la demostración y en el cierre,
  * «Pedir acceso», un chat de WhatsApp con el texto escrito y una referencia (`ref: demo`, `ref: cierre`) para saber por dónde llegan.
  *
- * Diseño (Edgar, 2026-10-23: «Light Tech Premium», claro; se probó el oscuro y no gustó): fondo blanco con secciones alternas en `slate-50`, tarjetas blancas con borde `slate-200` y sombra suave, texto `slate-900` y `slate-600`/`slate-500`, un acento índigo para las acciones,
+ * Diseño (Edgar, 2026-10-23: «Light Tech Premium», claro; se probó el oscuro y no gustó): fondo blanco con secciones alternas en `slate-50`, tarjetas blancas con borde `slate-200` y sombra suave, texto `slate-900` y `slate-600`/`slate-500`, el acento sigue al selector de color (azul, el de siempre, o rosa: la escala `cyan`/`blue` que `globals.css` cambia en el tema rosa),
  * esmeralda para el dinero y los estados en colores pastel de finanzas (cotización índigo, pagado verde, pendiente ámbar, vencido rojo). Geist. Los colores van fijos en este archivo (no usan la escala `cyan` que el tema del panel cambia),
- * y la página no tiene selector de color. La ventana del demo (`demo-interactiva.tsx`) es la que ya estaba: clara, con el chat como WhatsApp.
+ * y la página vuelve a tener el selector de color del panel (Edgar, 2026-10-23: ver la página en azul y en rosa). La ventana del demo (`demo-interactiva.tsx`) es la que ya estaba: clara, con el chat como WhatsApp.
  *
  * Es un componente de servidor (el hero es un componente de cliente aparte, porque sigue al video). `globals.css` deja la raíz al 62.5% (la escala del panel); aquí la clase `landing-raiz` la devuelve al 100% para toda la
  * página, así que las medidas de Tailwind (letra, espacios, anchos) son las normales. Las demás animaciones son solo CSS.
@@ -50,6 +50,7 @@ import { VoyageLogo } from "@/components/logo";
 import { HeroEscena } from "@/components/hero-escena";
 import { AbrirDemo } from "@/components/demo-interactiva";
 import { FrasesHero } from "@/components/frases-hero";
+import { SelectorDeTema } from "@/components/tema";
 
 const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración y el cierre terminan en un chat con él
 const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + encodeURIComponent(`Hola, quiero pedir acceso a Voyage para mi agencia (ref: ${ref})`);
@@ -83,14 +84,14 @@ const BORDE = "border-slate-200";
 const SECCION = "mx-auto max-w-6xl px-5 py-20 md:py-28";
 const TITULO = `max-w-2xl text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-4xl`;
 const ETIQUETA = `font-mono text-xs uppercase tracking-[.16em] ${APOYO}`;
-const BOTON = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-indigo-600 px-7 text-base font-medium text-white shadow-sm transition hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
+const BOTON = "inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-cyan-600 to-blue-600 px-7 text-base font-medium text-white shadow-sm shadow-cyan-600/30 transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-600";
 const TARJETA = `rounded-2xl border ${BORDE} bg-white shadow-sm`;
 const MINI = `mt-5 rounded-xl border ${BORDE} bg-slate-50 p-4`;
 
 function Marca() {
   return (
     <div className="flex items-center gap-2.5">
-      <VoyageLogo size={28} className="text-indigo-600" />
+      <VoyageLogo size={28} className="marca-brujula text-cyan-600" />
       <span className={`text-sm font-semibold tracking-tight ${INK}`}>Voyage</span>
     </div>
   );
@@ -117,7 +118,7 @@ function MiniSeguimientos() {
               <span className={`block truncate font-medium ${INK}`}>{nombre}</span>
               <span className={`block truncate text-xs ${APOYO}`}>{destino} · {hace}</span>
             </span>
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600" aria-hidden>
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-cyan-700" aria-hidden>
               <MessageCircle className="size-4" />
             </span>
           </li>
@@ -142,7 +143,7 @@ function MiniComisiones() {
         {meses.map(({ mes, alto, valor }) => (
           <div key={mes} className="flex flex-1 flex-col items-center justify-end gap-1">
             <span className={`text-xs ${APOYO}`}>{valor}</span>
-            <div className="w-full rounded-t-md bg-gradient-to-t from-indigo-600 to-indigo-400" style={{ height: alto }} />
+            <div className="w-full rounded-t-md bg-gradient-to-t from-cyan-600 to-cyan-400" style={{ height: alto }} />
             <span className={`text-xs ${APOYO}`}>{mes}</span>
           </div>
         ))}
@@ -185,7 +186,7 @@ function MiniCobros() {
 function Pieza({ icono: Icono, titulo, texto, children }: { icono: LucideIcon; titulo: string; texto: string; children?: React.ReactNode }) {
   return (
     <li className={`${TARJETA} flex flex-col p-6`}>
-      <span className="flex size-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+      <span className="flex size-10 items-center justify-center rounded-full bg-cyan-50 text-cyan-700">
         <Icono className="size-5" aria-hidden />
       </span>
       <h3 className={`mt-4 text-lg font-semibold ${INK}`}>{titulo}</h3>
@@ -197,24 +198,25 @@ function Pieza({ icono: Icono, titulo, texto, children }: { icono: LucideIcon; t
 
 export function Landing() {
   return (
-    <div className={`landing-raiz min-h-screen overflow-x-hidden bg-white ${INK} selection:bg-indigo-200`}>
+    <div className={`landing-raiz min-h-screen overflow-x-hidden bg-white ${INK} selection:bg-cyan-200`}>
       <header className={`sticky top-0 z-20 border-b ${BORDE} bg-white/80 backdrop-blur-md`}>
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5">
           <Marca />
           <nav className="flex items-center gap-1">
             <a href="#producto" className={`hidden min-h-11 items-center px-3 text-sm ${APOYO} transition hover:text-slate-900 sm:flex`}>Producto</a>
-            <Link href="/login" className={`flex min-h-11 items-center px-3 text-sm font-medium ${INK} transition hover:text-indigo-600`}>Entrar</Link>
+            <SelectorDeTema />
+            <Link href="/login" className={`flex min-h-11 items-center px-3 text-sm font-medium ${INK} transition hover:text-cyan-700`}>Entrar</Link>
           </nav>
         </div>
       </header>
 
       <main>
         <section className="relative">
-          <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-indigo-200/50 blur-3xl" />
+          <div aria-hidden className="pointer-events-none absolute left-1/2 top-0 size-[44rem] -translate-x-1/2 -translate-y-1/3 rounded-full bg-cyan-200/50 blur-3xl" />
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage, el asistente de WhatsApp para tu agencia de viajes
+                Voyage, el CRM de tu agencia de viajes en WhatsApp
               </h1>
               <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
                 <FrasesHero frases={FRASES} />
@@ -237,7 +239,7 @@ export function Landing() {
             <ul className="mt-4 flex flex-wrap gap-2.5">
               {FORMAS.map(({ icono: Icono, texto }) => (
                 <li key={texto} className={`flex min-h-11 items-center gap-2 rounded-full border ${BORDE} bg-white px-4 text-sm ${INK}`}>
-                  <Icono className="size-4 text-indigo-600" aria-hidden />
+                  <Icono className="size-4 text-cyan-700" aria-hidden />
                   {texto}
                 </li>
               ))}
@@ -253,8 +255,8 @@ export function Landing() {
               <p className={`mt-3 text-xl font-semibold ${INK}`}>Los clientes escriben a todas horas.</p>
               <p className={`mt-2 leading-relaxed ${CUERPO}`}>Una cotización se entierra entre cientos de mensajes. Cuando la buscas, el cliente ya se enfrió.</p>
             </div>
-            <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-7">
-              <p className="font-mono text-xs uppercase tracking-[.16em] text-indigo-700">Con Voyage</p>
+            <div className="rounded-2xl border border-cyan-200 bg-cyan-50 p-7">
+              <p className="font-mono text-xs uppercase tracking-[.16em] text-cyan-800">Con Voyage</p>
               <p className={`mt-3 text-xl font-semibold ${INK}`}>Reenvías el mensaje y queda en orden.</p>
               <p className={`mt-2 leading-relaxed ${CUERPO}`}>Quién es, a dónde va, cuánto es y qué falta cobrar. Todo en un solo lugar.</p>
             </div>
@@ -284,7 +286,7 @@ export function Landing() {
           <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {CAPACIDADES.map(({ icono: Icono, texto }) => (
               <li key={texto} className={`${TARJETA} p-5`}>
-                <span className="flex size-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                <span className="flex size-10 items-center justify-center rounded-full bg-cyan-50 text-cyan-700">
                   <Icono className="size-5" aria-hidden />
                 </span>
                 <p className={`mt-4 text-base font-medium leading-snug ${INK}`}>{texto}</p>
@@ -299,14 +301,14 @@ export function Landing() {
             <p className={`mt-4 max-w-2xl text-lg leading-relaxed ${CUERPO}`}>Voyage procesa el mensaje, pero nada se guarda hasta confirmar.</p>
             <div className="mt-10 grid gap-10 md:grid-cols-2">
               <div className="flex gap-4">
-                <ShieldCheck className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
+                <ShieldCheck className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
                 <div>
                   <h3 className={`text-xl font-semibold ${INK}`}>Corrección antes de guardar</h3>
                   <p className={`mt-2 leading-relaxed ${CUERPO}`}>Si algo no quedó bien, se cambia en el mismo chat.</p>
                 </div>
               </div>
               <div className="flex gap-4">
-                <Users className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
+                <Users className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
                 <div>
                   <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
                   <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
@@ -317,7 +319,7 @@ export function Landing() {
         </section>
 
         <section className="relative overflow-hidden">
-          <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-200/50 blur-3xl" />
+          <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-200/50 blur-3xl" />
           <div className="relative mx-auto max-w-3xl px-5 py-20 text-center md:py-28">
             <h2 className={`text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-5xl`}>Lleva Voyage a tu agencia.</h2>
             <p className={`mt-4 text-lg ${APOYO}`}>Escríbenos por WhatsApp.</p>
