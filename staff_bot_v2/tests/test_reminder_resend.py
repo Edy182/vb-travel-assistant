@@ -116,6 +116,7 @@ def test_the_page_says_how_many_times_it_went_out_and_when_the_clock_gave_up(pan
         notify.tick(panel.conn, now_utc=utc_of(datetime(2026, 10, day, 9, 0)))
     (row,) = listed(panel).json["recordatorios"]
     assert (row["estado_texto"], row["avisos"], row["reenvios_automaticos"], row["puede_reenviar"]) == ("Sin respuesta tras 4 avisos", 4, 3, True)   # the clock stopped, the owner can still push
+    assert row["proximo_aviso"] is None                                                           # and the page has nothing to promise
 
 
 def test_resend_now_queues_it_for_this_minute_and_does_not_count_as_an_automatic_one(panel):
@@ -143,3 +144,42 @@ def test_resend_now_is_only_for_the_owner_who_set_it_and_only_for_one_waiting_fo
     close_reminder(conn, panel.tenant, gisela, reminder.id, "done")
     again = panel.client.post(f"/api/crm/recordatorios/{reminder.id}/reenviar")
     assert again.status_code == 409 and "ya no está esperando respuesta" in again.json["error"]   # she did it: nothing to send
+
+
+def test_resend_now_asks_first_when_it_went_out_less_than_a_day_ago(panel):
+    _, reminder = set_and_send(panel)
+    panel.conn.execute("UPDATE notifications SET sent_at = now() - interval '6 minutes' WHERE id = %s", (reminder.id,))
+    panel.conn.commit()
+    as_owner(panel)
+    url = f"/api/crm/recordatorios/{reminder.id}/reenviar"
+    asked = panel.client.post(url)
+    assert asked.status_code == 409 and asked.json["necesita_confirmacion"] is True and "Se le mandó hace 6 minutos. ¿Lo mandas otra vez?" == asked.json["error"]
+    assert status_of_panel(panel, reminder.id) == "sent"                                          # asking changed nothing
+    assert panel.client.post(url, json={"confirmado": False}).status_code == 409
+    assert panel.client.post(url, json={"confirmado": True}).status_code == 200 and status_of_panel(panel, reminder.id) == "pending"
+
+
+def test_after_a_day_resend_now_needs_no_question(panel):
+    _, reminder = set_and_send(panel)
+    panel.conn.execute("UPDATE notifications SET sent_at = now() - interval '25 hours' WHERE id = %s", (reminder.id,))
+    panel.conn.commit()
+    as_owner(panel)
+    assert panel.client.post(f"/api/crm/recordatorios/{reminder.id}/reenviar").status_code == 200
+
+
+def test_the_page_says_when_the_clock_will_send_it_again(panel):
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    _, reminder = set_and_send(panel)
+    panel.conn.execute("UPDATE notifications SET sent_at = now() WHERE id = %s", (reminder.id,))
+    panel.conn.commit()
+    as_owner(panel)
+    (row,) = listed(panel).json["recordatorios"]
+    tomorrow = datetime.now(ZoneInfo(ZONE)).date() + timedelta(days=1)
+    assert row["proximo_aviso"] == f"{tomorrow.isoformat()}T09:00"                                 # sent today: the next one is tomorrow at nine
+
+
+def status_of_panel(panel, reminder_id):
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT status FROM notifications WHERE id = %s", (reminder_id,))
+        return cur.fetchone()[0]

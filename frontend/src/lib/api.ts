@@ -132,6 +132,7 @@ export interface RecordatorioPuesto {
   avisos?: number;                 // cuántas veces salió el recordatorio (el primero y cada reenvío)
   reenvios_automaticos?: number;
   puede_reenviar?: boolean;        // salió y nadie lo contestó: el dueño puede mandarlo otra vez
+  proximo_aviso?: string | null;   // cuándo lo vuelve a mandar el bot solo (hora de la franquicia); vacío si ya se rindió
 }
 
 export async function getRecordatoriosPuestos(): Promise<RecordatorioPuesto[]> {
@@ -140,10 +141,10 @@ export async function getRecordatoriosPuestos(): Promise<RecordatorioPuesto[]> {
 }
 
 /** «Reenviar ahora»: vuelve a mandar un recordatorio que salió y nadie contestó; el reloj del bot lo manda en un minuto. */
-export async function reenviarRecordatorio(id: number): Promise<{ ok: true; mensaje: string } | { ok: false; error: string }> {
-  const res = await fetchAPI(`/api/crm/recordatorios/${id}/reenviar`, { method: "POST" });
+export async function reenviarRecordatorio(id: number, confirmado = false): Promise<{ ok: true; mensaje: string } | { ok: false; error: string; confirmar?: boolean }> {
+  const res = await fetchAPI(`/api/crm/recordatorios/${id}/reenviar`, { method: "POST", body: JSON.stringify({ confirmado }) });
   const datos = await res.json().catch(() => ({}));
-  return res.ok ? { ok: true, mensaje: datos.mensaje ?? "Se manda en un minuto." } : { ok: false, error: datos.error || "No se pudo reenviar." };
+  return res.ok ? { ok: true, mensaje: datos.mensaje ?? "Se manda en un minuto." } : { ok: false, error: datos.error || "No se pudo reenviar.", confirmar: Boolean(datos.necesita_confirmacion) };
 }
 
 /** Una persona del equipo de la franquicia (`/api/crm/equipo`). */
