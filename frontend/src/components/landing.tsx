@@ -42,6 +42,7 @@ import {
   Mic,
   Plane,
   Receipt,
+  Search,
   Users,
   Wallet,
   type LucideIcon,
@@ -153,32 +154,13 @@ function MiniComisiones() {
   );
 }
 
-function MiniCobros() {
-  const filas = [
-    { nombre: "Diego Ríos", dato: "Pagó $62,000", insignia: "Pagado", clase: "bg-emerald-100 text-emerald-800" },
-    { nombre: "Carmen Ortega", dato: "Falta $31,000", insignia: "Esta semana", clase: "bg-amber-100 text-amber-800" },
-    { nombre: "Abraham Salas", dato: "Falta $12,500", insignia: "Vencido", clase: "bg-red-100 text-red-800" },
-  ];
+function MiniConsulta() {
   return (
     <div className={MINI}>
-      <EtiquetaPanel>Cobros</EtiquetaPanel>
-      <ul className="mt-3 divide-y divide-slate-200">
-        {filas.map(({ nombre, dato, insignia, clase }) => (
-          <li key={nombre} className="flex items-center gap-3 py-2.5 text-sm">
-            <span className="min-w-0 flex-1">
-              <span className={`block truncate font-medium ${INK}`}>{nombre}</span>
-              <span className={`block text-xs ${APOYO}`}>{dato}</span>
-            </span>
-            <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${clase}`}>{insignia}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-3 flex items-center gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm">
-        <Bell className="size-4 shrink-0 text-amber-600" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className={`block font-medium ${INK}`}>Pagar a Expedia</span>
-          <span className="block text-xs text-amber-700">Vence el viernes 24</span>
-        </span>
+      <EtiquetaPanel>Pregúntale a tu CRM</EtiquetaPanel>
+      <div className="mt-3 flex flex-col gap-2 rounded-lg bg-[#ECE5DD] p-3 text-[13px] leading-snug">
+        <p className="ml-auto max-w-[88%] rounded-2xl rounded-br-sm bg-[#D9FDD3] px-3 py-2 text-slate-900 shadow-sm">¿Cuánto llevo vendido este mes?</p>
+        <p className="mr-auto max-w-[88%] rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-slate-800 shadow-sm">Este mes llevas vendido $90,000 en 2 ventas.</p>
       </div>
     </div>
   );
@@ -277,8 +259,8 @@ export function Landing() {
               <Pieza icono={Receipt} titulo="Comisiones" texto="Cuánto ganas por comisiones, mes con mes, y cuáles faltan por cobrar.">
                 <MiniComisiones />
               </Pieza>
-              <Pieza icono={Wallet} titulo="Control de cobros" texto="Quién ya pagó, quién falta y qué venció.">
-                <MiniCobros />
+              <Pieza icono={Search} titulo="Consultas" texto="Pregunta en español lo que quieras saber de tus ventas.">
+                <MiniConsulta />
               </Pieza>
             </ul>
             <p className={`mt-6 text-xs ${APOYO}`}>Los nombres y las cifras de estas miniaturas son de ejemplo.</p>
@@ -306,7 +288,7 @@ export function Landing() {
               <Users className="mt-1 size-6 shrink-0 text-cyan-700" aria-hidden />
               <div>
                 <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
-                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
+                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. La información de tu agencia no se mezcla con la de otras.</p>
               </div>
             </div>
           </div>
