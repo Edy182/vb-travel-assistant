@@ -8,7 +8,7 @@
  * Antes decía «El asistente inteligente que, desde WhatsApp y en segundos, …»: «inteligente» no informa, el verbo llegaba en la cuarta línea y «en segundos» no está medido.
  *
  * Voz: frases cortas y español natural, enfocadas en el alivio del agente, sin «capturar» ni «flujos de trabajo».
- * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, el control y cierre.
+ * Secciones: encabezado, hero, formatos, antes y con Voyage, la operación a la vista, lo que hace Voyage (la cuadrícula con las mismas frases que se teclean), el control y cierre.
  *
  * Todo lo que dice sale de lo que el producto hace hoy. Por eso NO hay: cifras de uso, de velocidad o de ahorro de tiempo (no se han medido; el p90 real de una respuesta pasa de 20 s),
  * «prueba gratis», precios (no están decididos), PDFs de cotización (Voyage no los genera), avisos automáticos a clientes (los mensajes de WhatsApp del panel salen ya escritos
@@ -31,10 +31,13 @@ import Link from "next/link";
 import {
   ArrowRight,
   Bell,
+  CalendarClock,
   ClipboardPaste,
   FileText,
+  FolderOpen,
   Image as ImagenIcono,
   Link2,
+  ListChecks,
   MessageCircle,
   Mic,
   Receipt,
@@ -51,18 +54,18 @@ import { FrasesHero } from "@/components/frases-hero";
 const CONTACTO_NUMERO = "525518542255";   // el WhatsApp de Edgar (2026-10-18): la demostración y el cierre terminan en un chat con él
 const ACCESO_HREF = (ref: string) => `https://wa.me/${CONTACTO_NUMERO}?text=` + encodeURIComponent(`Hola, quiero pedir acceso a Voyage para mi agencia (ref: ${ref})`);
 
-/** Las frases que giran debajo del título (Edgar, 2026-10-23). Cada una es una oración completa: no dependen del título. */
-const FRASES = [
-  "Registra cotizaciones y ventas",
-  "Responde preguntas sobre el CRM",
-  "Guarda itinerarios, comprobantes y documentos",
-  "Anota abonos",
-  "Lleva la cuenta de las comisiones",
-  "Recuerda a quién dar seguimiento",
-  "Avisa de los pagos por vencer",
-  "Sin llenar formularios",
+/** Lo que hace Voyage (Edgar, 2026-10-23). El mismo texto va en la línea que se teclea bajo el título y en la cuadrícula «Lo que hace Voyage»: cada frase es una oración completa. Todo es lo que el producto hace hoy. */
+const CAPACIDADES: { icono: LucideIcon; texto: string }[] = [
+  { icono: FileText, texto: "Registra cotizaciones y ventas" },
+  { icono: MessageCircle, texto: "Responde preguntas sobre el CRM" },
+  { icono: FolderOpen, texto: "Guarda los itinerarios y comprobantes de cada venta" },
+  { icono: Wallet, texto: "Anota cada abono y te dice cuánto falta" },
+  { icono: Receipt, texto: "Lleva tus comisiones, cobradas y por cobrar" },
+  { icono: Bell, texto: "Recuerda qué cotizaciones seguir" },
+  { icono: CalendarClock, texto: "Avisa qué pagos están por vencer" },
+  { icono: ListChecks, texto: "Todo sin llenar formularios" },
 ];
-
+const FRASES = CAPACIDADES.map((c) => c.texto);
 const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: ClipboardPaste, texto: "Mensaje de texto" },
   { icono: Mic, texto: "Nota de voz" },
@@ -211,7 +214,7 @@ export function Landing() {
           <div className="relative mx-auto grid max-w-6xl items-center gap-6 px-5 py-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2 lg:gap-x-14 lg:gap-y-0 lg:py-6">
             <div className="lg:col-start-1 lg:row-start-1 lg:self-end">
               <h1 className={`text-4xl font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage, el asistente para tu agencia de viajes en WhatsApp
+                Voyage, el asistente de WhatsApp y CRM para tu agencia de viajes
               </h1>
               <p className="mt-4 text-2xl font-medium tracking-[-0.02em] sm:text-3xl">
                 <FrasesHero frases={FRASES} />
@@ -277,27 +280,43 @@ export function Landing() {
         </section>
 
         <section className={SECCION}>
-          <h2 className={TITULO}>El control es de la agencia.</h2>
-          <p className={`mt-4 max-w-2xl text-lg leading-relaxed ${CUERPO}`}>Voyage procesa el mensaje, pero nada se guarda hasta confirmar.</p>
-          <div className="mt-10 grid gap-10 md:grid-cols-2">
-            <div className="flex gap-4">
-              <ShieldCheck className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
-              <div>
-                <h3 className={`text-xl font-semibold ${INK}`}>Corrección antes de guardar</h3>
-                <p className={`mt-2 leading-relaxed ${CUERPO}`}>Si algo no quedó bien, se cambia en el mismo chat.</p>
+          <h2 className={TITULO}>Lo que hace Voyage</h2>
+          <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {CAPACIDADES.map(({ icono: Icono, texto }) => (
+              <li key={texto} className={`${TARJETA} p-5`}>
+                <span className="flex size-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                  <Icono className="size-5" aria-hidden />
+                </span>
+                <p className={`mt-4 text-base font-medium leading-snug ${INK}`}>{texto}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className={`border-y ${BORDE} bg-slate-50`}>
+          <div className={SECCION}>
+            <h2 className={TITULO}>El control es de la agencia.</h2>
+            <p className={`mt-4 max-w-2xl text-lg leading-relaxed ${CUERPO}`}>Voyage procesa el mensaje, pero nada se guarda hasta confirmar.</p>
+            <div className="mt-10 grid gap-10 md:grid-cols-2">
+              <div className="flex gap-4">
+                <ShieldCheck className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
+                <div>
+                  <h3 className={`text-xl font-semibold ${INK}`}>Corrección antes de guardar</h3>
+                  <p className={`mt-2 leading-relaxed ${CUERPO}`}>Si algo no quedó bien, se cambia en el mismo chat.</p>
+                </div>
               </div>
-            </div>
-            <div className="flex gap-4">
-              <Users className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
-              <div>
-                <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
-                <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
+              <div className="flex gap-4">
+                <Users className="mt-1 size-6 shrink-0 text-indigo-600" aria-hidden />
+                <div>
+                  <h3 className={`text-xl font-semibold ${INK}`}>Permisos por persona</h3>
+                  <p className={`mt-2 leading-relaxed ${CUERPO}`}>El equipo escribe desde WhatsApp y la administración decide qué información ve cada persona. Los datos son solo de la agencia.</p>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="relative overflow-hidden border-t border-slate-200 bg-slate-50">
+        <section className="relative overflow-hidden">
           <div aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 size-[36rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-200/50 blur-3xl" />
           <div className="relative mx-auto max-w-3xl px-5 py-20 text-center md:py-28">
             <h2 className={`text-3xl font-semibold tracking-[-0.03em] ${INK} sm:text-5xl`}>Lleva Voyage a tu agencia.</h2>
