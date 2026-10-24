@@ -1900,6 +1900,11 @@ def _process_whatsapp_message(from_number, to_number, body, media=None, boton=""
 
 @app.route("/whatsapp", methods=["POST"])
 def whatsapp_webhook():
+    # Closed on purpose (security audit, 2026-10-23): this webhook never checked Twilio's signature, so anyone who knew the URL and a number could write as that person,
+    # spend Anthropic tokens and make Twilio try to message that number. Nobody legitimate calls it: the number this bot served was disconnected on 2026-10-10, and the staff bot
+    # (staff_bot_v2/webhook.py) has its own signed endpoint. 410 Gone, before anything in the request is read.
+    abort(410)
+
     from_number = request.form.get("From", "").strip()
     to_number = request.form.get("To", "").strip()
     body = request.form.get("Body", "").strip()
