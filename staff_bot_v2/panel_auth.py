@@ -26,14 +26,13 @@ from functools import wraps
 from flask import jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from staff_bot_v2 import person_numbers
+from staff_bot_v2 import login_throttle, person_numbers
 from staff_bot_v2.panel_api import READ_ONLY_ERROR, access, effective_tenant, staff_person
 
 MAX_FAILS = 5
 LOCK_SECONDS = 300
 MIN_PASSWORD = 8
 DUMMY_HASH = generate_password_hash("not-a-real-password")   # compared against when the email is unknown: the same work either way
-_failures: dict[str, list[float]] = {}
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -53,17 +52,6 @@ def normalize_whatsapp(raw: str | None) -> str | None:
     return None
 
 
-def _locked(email: str) -> bool:
-    now = time.time()
-    recent = [t for t in _failures.get(email, []) if now - t < LOCK_SECONDS]
-    _failures[email] = recent
-    return len(recent) >= MAX_FAILS
-
-
-def _failed(email: str) -> None:
-    _failures.setdefault(email, []).append(time.time())
-
-
 def register(app, *, db) -> None:
     """Adds the routes. `db()` is the request's connection. The session secret was already set by `panel_api.register`."""
 
@@ -76,9 +64,11 @@ def register(app, *, db) -> None:
         password = body.get("password") or ""
         if not email or not password:
             return jsonify({"success": False, "error": "Invalid credentials"}), 401
-        if _locked(email):
-            return jsonify({"success": False, "error": "Too many attempts"}), 429
         conn = db()
+        salt, ip = str(app.secret_key).encode(), login_throttle.client_ip(request)
+        with conn.cursor() as cur:
+            if login_throttle.is_locked(cur, salt, "email", email, MAX_FAILS, LOCK_SECONDS) or (ip and login_throttle.is_locked(cur, salt, "ip", ip, login_throttle.IP_MAX_FAILS, login_throttle.IP_LOCK_SECONDS)):
+                return jsonify({"success": False, "error": "Too many attempts"}), 429   # refused before the password is checked, and nothing is written
         with conn.cursor() as cur:
             cur.execute("SELECT id, name, password_hash, is_admin FROM tenants WHERE lower(email) = %s AND active", (email,))
             door = cur.fetchone()
@@ -92,9 +82,15 @@ def register(app, *, db) -> None:
                     check_password_hash(DUMMY_HASH, password)   # the same work when nothing matched
                     person = None
         if door is None and person is None:
-            _failed(email)
+            with conn.cursor() as cur:
+                login_throttle.record_failure(cur, salt, "email", email)
+                if ip:
+                    login_throttle.record_failure(cur, salt, "ip", ip)
+            conn.commit()
             return jsonify({"success": False, "error": "Invalid credentials"}), 401
-        _failures.pop(email, None)
+        with conn.cursor() as cur:
+            login_throttle.clear(cur, salt, "email", email)   # a good login clears the email's count, NEVER the address's
+        conn.commit()
         session.clear()
         session["authenticated"] = True
         if door is not None:
@@ -375,9 +371,11 @@ def register(app, *, db) -> None:
             return jsonify({"error": f"La contraseña nueva necesita al menos {MIN_PASSWORD} caracteres."}), 400
         tenant_id, person_id = session["tenant_id"], session.get("vendedor_id")
         key = f"cambio:{tenant_id}:{person_id}"
-        if _locked(key):
-            return jsonify({"error": "Demasiados intentos: espera unos minutos."}), 429
         conn = db()
+        salt = str(app.secret_key).encode()
+        with conn.cursor() as cur:
+            if login_throttle.is_locked(cur, salt, "cambio", key, MAX_FAILS, LOCK_SECONDS):
+                return jsonify({"error": "Demasiados intentos: espera unos minutos."}), 429
         with conn.cursor() as cur:
             if person_id:
                 cur.execute("SELECT password_hash FROM vendedores WHERE id = %s AND tenant_id = %s AND activo", (person_id, tenant_id))
@@ -385,7 +383,8 @@ def register(app, *, db) -> None:
                 cur.execute("SELECT password_hash FROM tenants WHERE id = %s AND active", (tenant_id,))
             row = cur.fetchone()
             if not row or not row[0] or not check_password_hash(row[0], current):
-                _failed(key)
+                login_throttle.record_failure(cur, salt, "cambio", key)
+                conn.commit()
                 return jsonify({"error": "La contraseña actual no es correcta."}), 400
             if check_password_hash(row[0], new):
                 return jsonify({"error": "La contraseña nueva es igual a la actual."}), 400
@@ -393,8 +392,9 @@ def register(app, *, db) -> None:
                 cur.execute("UPDATE vendedores SET password_hash = %s WHERE id = %s AND tenant_id = %s", (generate_password_hash(new), person_id, tenant_id))
             else:
                 cur.execute("UPDATE tenants SET password_hash = %s WHERE id = %s", (generate_password_hash(new), tenant_id))
+        with conn.cursor() as cur:
+            login_throttle.clear(cur, salt, "cambio", key)
         conn.commit()
-        _failures.pop(key, None)
         return jsonify({"ok": True})
 
     @app.post("/api/crm/franquicias/<int:franchise_id>/personas")
