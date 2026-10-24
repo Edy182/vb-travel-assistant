@@ -54,6 +54,22 @@ NOTIFY_CHANNEL = "burst_ready"
 # person does not notice it after the other turn ends, long enough not to spin; what would replace it is the measured delay between a turn ending and the next one starting.
 PERSON_BUSY_RETRY_SECONDS = 2
 
+# A ceiling per person (security audit, 2026-10-23): without one, a registered person (or a stolen phone) can send hundreds of messages and spend the whole franchise's AI budget,
+# which then answers «no disponible» to everyone in it. 30 stored messages in 10 minutes is far above a real conversation (a PDF and a few texts is about 5) and is counted in stored rows, so a
+# message with several files counts once per file. HEURISTIC, unmeasured: what would replace it is the measured p99 of messages per person per 10 minutes once several franchises work.
+MESSAGE_LIMIT = 30
+MESSAGE_LIMIT_WINDOW_SECONDS = 600
+
+
+def over_message_limit(conn, tenant_id: int, salesperson_id: int, limit: int = MESSAGE_LIMIT, window_seconds: int = MESSAGE_LIMIT_WINDOW_SECONDS) -> bool:
+    """Whether this person already has `limit` messages stored in the last `window_seconds`: the webhook then drops the new one (logged, never answered), before anything is stored or read."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT count(*) FROM inbox WHERE tenant_id = %s AND vendedor_id = %s AND created_at > now() - make_interval(secs => %s)",
+            (tenant_id, salesperson_id, window_seconds))
+        return cur.fetchone()[0] >= limit
+
+
 
 def receive_message(
     conn,
