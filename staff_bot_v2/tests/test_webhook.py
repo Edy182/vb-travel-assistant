@@ -581,3 +581,25 @@ def test_a_message_that_did_not_arrive_raises_one_alert_with_its_code(site, monk
 
 def test_a_report_of_a_message_we_do_not_know_is_answered_and_ignored(site):
     assert post_status(site, {"MessageSid": "SMnobody", "MessageStatus": "delivered"}).status_code == 204
+
+
+def test_a_person_over_the_message_ceiling_is_dropped_and_the_others_are_not(site, conn):
+    """30 stored messages in 10 minutes is the ceiling (`inbound.MESSAGE_LIMIT`): the 31st is acknowledged to Twilio and stored nowhere; another person of the same franchise is not affected."""
+    for _ in range(inbound.MESSAGE_LIMIT):
+        assert site.post(Body="hola").status_code == 200
+    assert len(site.inbox()) == inbound.MESSAGE_LIMIT
+    assert site.post(Body="uno de más").status_code == 200
+    assert len(site.inbox()) == inbound.MESSAGE_LIMIT
+    other_number = f"521551234{next(_numbers):04d}"
+    make_salesperson(conn, site.tenant, whatsapp=other_number)
+    fields = {"MessageSid": f"SM{next(_sids)}", "From": f"whatsapp:+{other_number}", "Body": "hola"}
+    signature = RequestValidator(TOKEN).compute_signature(f"{BASE}/webhook/whatsapp", fields)
+    assert site.client.post("/webhook/whatsapp", data=fields, headers={"X-Twilio-Signature": signature}).status_code == 200
+    assert len(site.inbox()) == inbound.MESSAGE_LIMIT + 1
+
+
+def test_a_retry_of_a_stored_message_does_not_count_twice_toward_the_ceiling(site):
+    sid = f"SM{next(_sids)}"
+    site.post(MessageSid=sid, Body="hola")
+    site.post(MessageSid=sid, Body="hola")
+    assert len(site.inbox()) == 1

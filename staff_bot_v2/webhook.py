@@ -17,6 +17,7 @@ worker process (`service.py`), which claims the burst this file stored.
   more than one (the same number in two franchises) means the message is ignored and logged, never guessed.
 - **Answering Twilio takes milliseconds.** The file is NOT downloaded here: the message is stored with the file's URL and
   the worker downloads it (`twilio_media.py`), so Twilio's 15 s limit never depends on a download.
+- **A ceiling per person:** `inbound.MESSAGE_LIMIT` stored messages in `MESSAGE_LIMIT_WINDOW_SECONDS` (30 in 10 minutes); past it the message is dropped and logged (security audit, 2026-10-23).
 - **Idempotent by `MessageSid`:** Twilio retries; the inbox's unique key makes a retry a no-op (`receive_message`).
 - **What is stored** follows the convention of `runner.py`: a tap is `{"button": {"id", "label"}}` with no text; a
   file is `{"url", "mime", "name"}`. WhatsApp puts a document's name in `Body`, so a body that looks like a file name is
@@ -152,6 +153,9 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
                         digits(form.get("From", ""))[-4:])
             return _empty()
         tenant_id, salesperson_id = sender
+        if inbound.over_message_limit(conn, tenant_id, salesperson_id):   # a ceiling per person (see `inbound.MESSAGE_LIMIT`): dropped and logged, the person is not answered
+            log.warning("webhook: person %s of franchise %s is over %s messages in %s s, message dropped", salesperson_id, tenant_id, inbound.MESSAGE_LIMIT, inbound.MESSAGE_LIMIT_WINDOW_SECONDS)
+            return _empty()
         with conn.cursor() as cur:
             person_numbers.remember_reply_number(cur, tenant_id, salesperson_id, form.get("From", "").replace("whatsapp:", "").strip())   # the answer goes to the number that wrote (document 48)
         conn.commit()
