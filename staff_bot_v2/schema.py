@@ -54,6 +54,7 @@ def migrate(conn) -> None:
         _add_person_numbers(cur)
         _add_tenant_references(cur)
         _add_person_permissions(cur)
+        _add_login_failures(cur)
 
 
 def _create_directory(cur) -> None:
@@ -765,6 +766,20 @@ def _add_person_numbers(cur) -> None:
             updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+
+
+def _add_login_failures(cur) -> None:
+    """The failed-login counter of the panel (`login_throttle.py`, security audit 2026-10-23). `key` is an HMAC, never the email or the address. No franchise column: a login happens before anyone is known."""
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS login_failures (
+            id         BIGSERIAL PRIMARY KEY,
+            kind       TEXT NOT NULL,
+            key        TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_login_failures_key ON login_failures (kind, key, created_at)")
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_login_failures_age ON login_failures (created_at)")
 
 
 def _add_person_permissions(cur) -> None:

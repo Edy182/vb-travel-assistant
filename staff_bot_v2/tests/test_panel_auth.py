@@ -7,7 +7,7 @@ import uuid
 import pytest
 from werkzeug.security import generate_password_hash
 
-from staff_bot_v2 import panel_auth
+from staff_bot_v2 import login_throttle, panel_auth
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
 from staff_bot_v2.tests.test_convert_quote import quote
 from staff_bot_v2.tests.test_panel_api import Panel
@@ -18,8 +18,11 @@ PASSWORD = "una-contraseña-larga"
 
 
 @pytest.fixture(autouse=True)
-def forget_failures():
-    panel_auth._failures.clear()
+def forget_failures(conn, monkeypatch):
+    monkeypatch.delenv("PANEL_PROXY_SECRET", raising=False)   # the address counter is off unless a test turns it on
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM login_failures")
+    conn.commit()
 
 
 @pytest.fixture()
@@ -506,3 +509,75 @@ def test_only_the_platform_administrator_adds_people_to_a_franchise_and_an_unkno
     other = make_tenant(panel.conn, "Otra franquicia")
     added = panel.client.post(f"/api/crm/franquicias/{other}/personas", json=body)                                    # any franchise, not only the session's own
     assert added.status_code == 201 and added.get_json()["persona"]["nombre"] == "Ana Pérez"
+
+
+# ---- the failed-login counter lives in the database and also counts per address (login_throttle.py) ----
+
+PROXY_SECRET = "s" * 40
+
+
+def login_from(panel, email, password, *, ip=None, secret=None, forwarded=None):
+    headers = {}
+    if ip:
+        headers["X-Voyage-Client-IP"] = ip
+    if secret:
+        headers["X-Voyage-Proxy-Secret"] = secret
+    if forwarded:
+        headers["X-Forwarded-For"] = forwarded
+    return panel.client.post("/login", json={"email": email, "password": password}, headers=headers)
+
+
+def test_the_lock_is_in_the_database_so_a_restart_does_not_forget_it(panel):
+    _, agency = door(panel.conn)
+    for _ in range(panel_auth.MAX_FAILS):
+        login(panel, agency, "mal")
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM login_failures WHERE kind = 'email'")
+        assert cur.fetchone()[0] == panel_auth.MAX_FAILS
+    assert login(panel, agency).status_code == 429   # what a second process (or the same one after a deploy) would read: the same rows
+
+
+def test_nothing_readable_is_stored_neither_the_email_nor_the_address(panel, monkeypatch):
+    monkeypatch.setenv("PANEL_PROXY_SECRET", PROXY_SECRET)
+    typed = "alguien-con-su-contraseña@example.test"
+    login_from(panel, typed, "mal", ip="203.0.113.9", secret=PROXY_SECRET)
+    with panel.conn.cursor() as cur:
+        cur.execute("SELECT kind, key FROM login_failures")
+        rows = cur.fetchall()
+    assert {kind for kind, _ in rows} == {"email", "ip"}
+    assert all("example" not in key and "203.0.113.9" not in key and len(key) == 40 for _, key in rows)
+
+
+def test_twenty_failures_from_one_address_lock_that_address_even_for_a_fresh_email_and_a_good_login_does_not_clear_it(panel, monkeypatch):
+    monkeypatch.setenv("PANEL_PROXY_SECRET", PROXY_SECRET)
+    _, mine = door(panel.conn)
+    for _ in range(login_throttle.IP_MAX_FAILS):
+        assert login_from(panel, mail("x"), "mal", ip="203.0.113.7", secret=PROXY_SECRET).status_code == 401
+    assert login_from(panel, mine, PASSWORD, ip="203.0.113.7", secret=PROXY_SECRET).status_code == 429          # locked even with a correct password and an email never tried
+    assert login_from(panel, mine, PASSWORD, ip="203.0.113.8", secret=PROXY_SECRET).status_code == 200          # another address is not
+
+
+def test_a_good_login_clears_the_email_count_but_never_the_address_count(panel, monkeypatch):
+    monkeypatch.setenv("PANEL_PROXY_SECRET", PROXY_SECRET)
+    _, mine = door(panel.conn)
+    for _ in range(login_throttle.IP_MAX_FAILS - 1):
+        login_from(panel, mail("x"), "mal", ip="203.0.113.20", secret=PROXY_SECRET)
+    assert login_from(panel, mine, PASSWORD, ip="203.0.113.20", secret=PROXY_SECRET).status_code == 200      # signing in to his own account in between...
+    login_from(panel, mail("x"), "mal", ip="203.0.113.20", secret=PROXY_SECRET)
+    assert login_from(panel, mine, PASSWORD, ip="203.0.113.20", secret=PROXY_SECRET).status_code == 429      # ...did not reset the address: the 20th failure locks it
+
+
+def test_the_client_address_header_is_believed_only_with_the_right_secret(panel, monkeypatch):
+    """Anyone can write `X-Voyage-Client-IP` on a direct call; without the secret it must not choose which address is counted (it would let an attacker dodge or aim the lock)."""
+    monkeypatch.setenv("PANEL_PROXY_SECRET", PROXY_SECRET)
+    for n in range(login_throttle.IP_MAX_FAILS):
+        login_from(panel, mail("x"), "mal", ip=f"198.51.100.{n}", secret="wrong", forwarded="203.0.113.50")   # a different forged address every time, a wrong secret, one real address behind it
+    _, mine = door(panel.conn)
+    assert login_from(panel, mine, PASSWORD, ip="198.51.100.250", secret="wrong", forwarded="203.0.113.50").status_code == 429   # counted under the real one, not the forged ones
+
+
+def test_without_the_proxy_secret_only_the_email_is_counted(panel):
+    for _ in range(login_throttle.IP_MAX_FAILS + 5):
+        assert login_from(panel, mail("x"), "mal", ip="203.0.113.99").status_code == 401   # never 429: the address counter is off
+    _, mine = door(panel.conn)
+    assert login_from(panel, mine, PASSWORD, ip="203.0.113.99").status_code == 200
