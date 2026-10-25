@@ -104,6 +104,19 @@ def _create_directory(cur) -> None:
         ON supplier_contacts (supplier_id, phone_e164)
         WHERE deleted_at IS NULL AND phone_e164 IS NOT NULL
     """)
+    # The franchise's portal links (panel_links.py): the supplier portals the team opens, as buttons in the panel. Not a reader table: the bot does not read them.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS portal_links (
+            id          SERIAL PRIMARY KEY,
+            tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+            name        TEXT NOT NULL,
+            url         TEXT NOT NULL,
+            position    INTEGER NOT NULL DEFAULT 0,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_links_name ON portal_links (tenant_id, lower(name))")
 
 
 def _create_core(cur) -> None:
