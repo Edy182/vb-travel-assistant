@@ -44,9 +44,9 @@ type Escenario = { id: string; nombre: string; corto: string; resumen: string; p
 const ESCENARIOS: Escenario[] = [
   {
     id: "registrar",
-    nombre: "Registrar desde un PDF",
+    nombre: "Registrar",
     corto: "Registrar",
-    resumen: "Reenvía lo que te mandó el mayorista",
+    resumen: "Cotizaciones y ventas",
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
