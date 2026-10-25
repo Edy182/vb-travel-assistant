@@ -27,14 +27,13 @@ MAX_URL = 500
 
 
 # The links every franchise is born with (Edgar, 2026-10-25: «esos links van a venir por default en cada franquicia»), from the spreadsheet of Polaris's team. Each franchise can change them: HotelDO's
-# address, for one, carries the agency's own code in the real portal. Three of the spreadsheet's rows are not here by his word (HotelDO + Despegar, Compranet, SAF VENTAS).
+# address, for one, carries the agency's own code in the real portal. Four of the spreadsheet's rows are not here by his word (HotelDO + Despegar, Compranet, SAF VENTAS and, later the same day, Magnicharters).
 DEFAULT_LINKS = [
     ("TRAVEL INN", "https://www.priceagencies.com.mx/"),
     ("HOTEL DO", "https://es-hoteldo.e-agencias.com/"),
     ("Xpedia", "https://www.expediataap.mx/taap/signin"),
-    ("EUROMUNDO", "https://www.euromundoonlineamx.com.mx/login/?returnURL=%2Fdefault.aspx"),
+    ("EUROMUNDO", "https://www.euromundo.com.mx/"),   # Edgar, 2026-10-25: the public page, not the login with its return address
     ("Europamundo", "https://europamundo.euromundo.com.mx/es/security?r=%2Fes%2Fmy-books"),
-    ("Magnicharters", "https://www.magnicharters.com/agencias/"),
     ("Ruta Maya", "https://www.rutamayatravel.com/sur4/"),
     ("RIU PRO", "https://www.riu.com/riupro"),
     ("AOL Xcaret", "https://www.aolxcaret.com/"),

@@ -139,12 +139,12 @@ def test_the_query_agents_read_only_role_has_no_grant_on_the_links(panel):
 
 def test_the_default_links_are_valid_and_their_names_do_not_repeat():
     from staff_bot_v2.panel_links import DEFAULT_LINKS
-    assert len(DEFAULT_LINKS) == 18
+    assert len(DEFAULT_LINKS) == 17
     names = [name.lower() for name, _ in DEFAULT_LINKS]
     assert len(set(names)) == len(names)
     for name, url in DEFAULT_LINKS:
         assert clean_name(name) == name and clean_url(url) == url, (name, url)    # none needs fixing: a typo in the list fails here, not in front of a franchise
-    assert not {"saf ventas", "compranet", "hotel do + despegar", "hotell do + despegar"} & set(names)    # left out by Edgar's word
+    assert not {"saf ventas", "compranet", "hotel do + despegar", "hotell do + despegar", "magnicharters"} & set(names)    # left out by Edgar's word
 
 
 def test_a_new_franchise_is_born_with_the_default_links_in_their_order(conn):
