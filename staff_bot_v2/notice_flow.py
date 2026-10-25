@@ -9,6 +9,8 @@ which sale or quote.
     `notice:<id>:still_interested` quote follow-up: the quote stays open; the answer is written to the dated follow-up history (CNV-05) and the next notice is counted from today (CNV-04).
     `notice:<id>:accepted`         quote follow-up: the quote starts converting into a sale (`register_flow.start_conversion`: it asks only what a sale still lacks, then the usual confirmation).
     `notice:<id>:fell_through`     quote follow-up: the cancel path starts for the quote and asks the reason; confirmed, the quote is closed as lost with it (CNV-06, CAN-01).
+    `draft:<kind>:<operation>:yes|no`  NOT a notice id: the question «¿Te redacto el mensaje para el cliente?» that follows «Sigue interesado» (`client_message`). Yes writes the message the person will copy and send
+                                   themselves (the one place of this file that reads a model, with the front-door agent's); no says «Va.». The notice was closed by the tap that asked the question.
     `notice:<id>:resume`           a draft's notice (PED-07): the draft is asked about again from where it was (`register_flow.resume`).
     `notice:<id>:discard`          a draft's notice: the draft is discarded, nothing is registered (`register_flow.discard_draft`).
     `notice:<id>:close_quote`      the fourth message of the follow-up ("¿La cierro?"): the same cancel path as `fell_through`.
@@ -24,7 +26,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from staff_bot_v2 import change_flow, notify, payment_flow, register_flow, wording
+from staff_bot_v2 import change_flow, client_message, notify, payment_flow, register_flow, spend, wording
 from staff_bot_v2.contracts import ResultType, State, User
 from staff_bot_v2.focus import with_focus
 
@@ -130,7 +132,8 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
     if action == "still_interested":
         days = _days_between_followups(conn, tenant_id)
         more = f"Te vuelvo a avisar en {days} días." if stage < notify.FOLLOWUP_MAX else f"En {days} días te pregunto si la cierro."
-        return with_focus(_result(ResultType.GENERAL_ANSWER, text=f"Anotado: sigue interesado. {more}"), operation_id)
+        client = change_flow.load_operation(conn, tenant_id, operation_id).client
+        return with_focus({"output": [client_message.offer("quote_followup", operation_id, f"Anotado: sigue interesado. {more}", client).model_dump()]}, operation_id)
     if action == "keep_open":
         return with_focus(_result(ResultType.GENERAL_ANSWER, text="Va, la dejo abierta. Ya no te aviso más de esta cotización."), operation_id)
     if action == "accepted":
@@ -138,14 +141,28 @@ def button_step(conn, adapter, user: User, notice_id: int, action: str, *, today
     return change_flow.start_cancel(conn, user, operation_id, trip=True)   # fell_through and close_quote: the reason is asked and the trip's open options are closed as lost on the confirmation
 
 
-def make_notices(get_conn, adapter, storage=None):
-    """The (uncompiled) `StateGraph` of the piece. The connection is never in the state. `adapter` only names the model of the draft a conversion opens: the taps read nothing."""
+def draft_step(conn, adapter, user: User, kind: str, operation_id: int, action: str, *, today: date) -> dict:
+    """«Sí, redáctalo» or «No, gracias» after an answered notice (`client_message`). A spent budget says the service is not available: the message is never replaced by something invented."""
+    if action == "draft_no":
+        return client_message.decline()
+    try:
+        update = client_message.write(conn, adapter, user, kind, operation_id, today=today)
+    except (spend.BudgetExceeded, spend.ProviderCapError):
+        return _result(ResultType.NOT_AVAILABLE)
+    return with_focus(update, operation_id) if "output" in update else update
+
+
+def make_notices(get_conn, adapter, storage=None, message_adapter=None):
+    """The (uncompiled) `StateGraph` of the piece. The connection is never in the state. `adapter` only names the model of the draft a conversion opens: the taps read nothing. `message_adapter` writes the
+    message for a client when the person asks for it (`draft_step`); it defaults to `adapter`."""
     from langgraph.graph import END, START, StateGraph
 
     from staff_bot_v2.register_flow import local_today
 
     def notices(state: State) -> dict:
         shortcut = (state.get("context") or {}).get("shortcut_data") or {}
+        if shortcut["action"] in ("draft_yes", "draft_no"):
+            return draft_step(get_conn(), message_adapter or adapter, state["user"], shortcut["kind"], int(shortcut["operation_id"]), shortcut["action"], today=local_today(state))
         return button_step(get_conn(), adapter, state["user"], int(shortcut["notice_id"]), shortcut["action"], today=local_today(state), storage=storage)
 
     graph = StateGraph(State)

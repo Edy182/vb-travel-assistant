@@ -7,6 +7,7 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
    `c:<proposal>:ok|fix|no`         confirm, correct or discard a proposal
    `notice:<id>:done|postpone`      a reminder's buttons (request 10)
    `notice:<id>:log_payment|cancel_sale|understood|still_interested|accepted|fell_through|close_quote|keep_open|resume|discard`   an automatic notice's buttons (request 14, `notice_flow`)
+   `draft:<kind>:<operation>:yes|no`  «¿Te redacto el mensaje para el cliente?» after an answered notice (`client_message`)
    `p:<question>:<n>` / `l:<question>:<n>`  an option of a pending question
    `q:<turn>:go|drop`               the waiting request's "Sí, sigue" / "Ya no"
    A tap whose id doesn't belong to something still open (an old question, an empty
@@ -47,6 +48,9 @@ from staff_bot_v2.nodes.read_context import PendingQuestionInfo
 GREETING_WORDS = frozenset({"hola", "holi", "hey", "buenas", "buenos", "buen", "dias", "dia", "tardes", "noches",
                             "que", "tal", "saludos"})
 MAX_GREETING_WORDS = 5
+
+# `client_message.KINDS` lists the same kinds (a test keeps them equal): the shortcuts stay pure code and import nothing that touches the model.
+DRAFT_ID = re.compile(r"draft:(quote_followup):(\d+):(yes|no)")
 
 _CONFIRM = {"ok": "confirm_proposal", "fix": "correct_proposal", "no": "discard_proposal"}
 
@@ -96,6 +100,10 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
         notice_id, action = int(match.group(1)), match.group(2)
         route = "reminders" if action in ("done", "postpone") else "notices"   # a reminder's buttons, or a payment notice's (`notice_flow`)
         return Shortcut(route, {"notice_id": notice_id, "action": action})
+
+    match = DRAFT_ID.fullmatch(button_id)
+    if match:   # «¿Te redacto el mensaje para el cliente?» after an answered notice (`client_message`, document 17): the id carries the case, not a notice
+        return Shortcut("notices", {"notice_id": None, "action": f"draft_{match.group(3)}", "kind": match.group(1), "operation_id": int(match.group(2))})
 
     if button_id == "help:upload":
         return Shortcut("upload_link")

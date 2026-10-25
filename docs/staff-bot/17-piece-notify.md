@@ -205,3 +205,19 @@ Retomar / Descartar; "confirmarla" when only the confirmation is left; "la venta
 **`inbox.status` tells the truth.** It said `pending` for every message ever handled (nothing read it). `mark_processed` now writes `processed`, a dead-lettered message `failed`, and the schema migration backfills the old rows once (idempotent). Test: `test_inbound.py`.
 
 **Not done from the audit's first step:** the Meta template for the quote-validity notice (it needs Edgar's text and approval; the wait is days).
+
+## Addendum 2026-10-25: «¿Te redacto el mensaje para el cliente?» (Edgar; `client_message.py`, rules MSG-01 to MSG-06)
+
+**What.** The notices that speak about a CLIENT get a second step: after the person answers the notice, the assistant offers to write the message they would send to that client. The first one is the quote follow-up, after «Sigue interesado»; the check-in before a flight, the coming payment and the overdue payment are the next ones (not built).
+
+**Why after the tap and not as a button of the notice.** A notice is a template Meta approved with its own buttons: a new button is a new template and a new approval (days), and Meta reclassified three of the six as MARKETING, which costs more (read 2026-10-25 from Twilio's approval status: `recordatorio_v1`, `seguimiento_cotizacion_v1`, `borrador_sin_respuesta_v1`; the other three are UTILITY). The person's tap opens WhatsApp's 24-hour window, so the question travels as a normal message with its own two buttons. The cost is one more tap; the benefit is no new template for the follow-up.
+
+**The flow.** `notice:<id>:still_interested` closes the notice and records the answer as before (CNV-04, CNV-05) and its text now ends with «¿Te redacto un mensaje para <primer nombre>?» and the buttons «Sí, redáctalo» / «No, gracias» (`draft:quote_followup:<operation>:yes|no`). Yes: ONE text with the message, alone (adjacent texts are merged by `respond`, so an introduction would be copied with it). No: «Va.». Nothing is sent to the client: the person copies, edits and sends it.
+
+**What the model sees and does not see** (sheet 14 of document 20): first name, destination, dates, travelers, the person's first name, the franchise's name, days without an answer. Never price, commission, phone, other clients. The text is checked by code (`acceptable`): no link, no amount, nothing about commission, cost or discount, no bold or list, at most 700 characters, no number that is not one of the facts. If it fails, or the model cannot fill the answer, the person is told it could not be written.
+
+**Declared choices.** (1) The model is the front-door agent's (Haiku 5.5): not measured against another; the check of the real scenario is below. (2) The address is «tú» (the prompt says so); some agencies write «usted» to older clients: the person edits. (3) The price is left out of the message on purpose: the client already has the quote, and a wrong amount under the salesperson's name is the worse mistake. (4) The number check is a heuristic: a wrong word that is not a number gets through; the person reads it before sending. (5) No feature flag (Edgar's rule); reverting is one revert of the PR.
+
+**Measured with the real model** (2026-10-25, `conversations_real.py`: `avi_followup_offers_the_message_and_the_message_passes_the_checks` and `avi_followup_no_to_the_message_says_va_and_writes_nothing`): 2 of 2, under a cent. The message written for a quote to Los Cabos: «Hola Norma, ¿qué tal? ¿Pudiste revisar la cotización a Los Cabos del 20 al 27 de diciembre? Si tienes dudas o quieres ajustar algo, con gusto lo vemos.» followed by the person's first name and the franchise.
+
+**What comes next (not built).** The check-in notice, one day before each flight, with its own template (UTILITY, buttons Sí/No inside the template, because nothing opened the window before it), and the same question for the coming and the overdue payment, after a tap, like this one.
