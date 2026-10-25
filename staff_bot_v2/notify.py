@@ -47,7 +47,10 @@ from staff_bot_v2.summaries import format_date, format_money, format_moment
 log = logging.getLogger(__name__)
 TEMPLATE_OF = {"requested_reminder": "recordatorio_v1", "payment_due_soon": "pago_por_vencer_v1", "payment_overdue": "pago_vencido_v1", "upcoming_trip": "viaje_proximo_v1",
                "quote_followup": "seguimiento_cotizacion_v1",
-               "draft_no_response": "borrador_pendiente_v2"}
+               "draft_no_response": "borrador_pendiente_v2", "checkin": "checkin_vuelo_v1"}
+CHECKIN_TEMPLATE = TEMPLATE_OF["checkin"]
+CHECKIN_DAYS = 1                       # the check-in notice goes one day before each leg of the trip (Edgar, 2026-10-25)
+OUTBOUND, RETURN = 1, 2                # the notice's `stage`: which leg of the trip it is about
 DRAFT_DAYS = (1, 3, 6)                 # PED-07: days of silence that get a notice; the last one is the warning that the draft is about to be discarded (its life is 7 days)
 DRAFT_WARN_DAYS = 6
 DRAFT_WARN_TEMPLATE = "borrador_por_descartar_v1"
@@ -130,6 +133,14 @@ def followup_message(row: dict, today: date) -> tuple[str, dict]:
     """(the template, its variables) for a quote follow-up. `seguimiento_cotizacion_v1` (stages 1 to 3) and `cierre_cotizacion_v1` (the question of the stage 4) take the same variables: 1 client,
     2 destination, 3 days since the quote, 4 the notice's id."""
     return (ASK_TEMPLATE if row.get("stage") == ASK_STAGE else TEMPLATE_OF["quote_followup"]), {"1": _clean(row["client"]), "2": _clean(row["destination"]), "3": str(max((today - row["quote_date"]).days, 0)), "4": str(row["id"])}
+
+
+def checkin_message(row: dict) -> tuple[str, dict]:
+    """(the template, its variables) for a check-in notice, from the sale as it is NOW. `checkin_vuelo_v1`: 1 what happens tomorrow, with the client («Julián Rivas viaja a Cancún», «Julián Rivas regresa de
+    Cancún»: the leg), 2 the notice's id. One variable and not two side by side: Meta does not accept variables next to each other."""
+    client, destination = _clean(row["client"]), _clean(row["destination"])
+    what = f"{client} viaja a {destination}" if row["stage"] == OUTBOUND else f"{client} regresa de {destination}"
+    return CHECKIN_TEMPLATE, {"1": what, "2": str(row["id"])}
 
 
 def draft_message(row: dict) -> tuple[str, dict]:
@@ -233,6 +244,39 @@ def generate_trip_notices(conn, *, now_utc: datetime | None = None) -> int:
                     "ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
                     (tenant_id, owner_id, op_id, to_utc(at, tz_name), at, tz_name, TRIP_DAYS, f"upcoming_trip:{op_id}:{departure.isoformat()}:{owner_id}"))
                 made += cur.rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return made
+
+
+def generate_checkin_notices(conn, *, now_utc: datetime | None = None) -> int:
+    """Creates today's check-in notices (rows `pending` for 9:00 local): every active sale with a leg of the trip (its departure, its return) `CHECKIN_DAYS` day from the franchise's today, for the sale's owner,
+    one per leg. The sale carries only the DATES of the trip: the bot does not keep flights (the `flights` table is never written), so it cannot tell a flight from a bus or a stay with no transport, and the
+    person decides with the question («Si viaja en avión...»). Idempotent: the key is the sale, the leg, the date and the person. Returns how many rows were new."""
+    now_utc = now_utc or datetime.now(timezone.utc)
+    window = (now_utc.date() + timedelta(days=CHECKIN_DAYS - 1), now_utc.date() + timedelta(days=CHECKIN_DAYS + 1))   # wide enough for any zone: the day is decided per franchise below
+    made = 0
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT o.id, o.tenant_id, o.vendedor_id, o.departure_date, o.return_date, t.zona_horaria FROM operations o JOIN tenants t ON t.id = o.tenant_id "
+                "WHERE o.type = 'sale' AND o.status = 'active' AND o.vendedor_id IS NOT NULL AND (o.departure_date BETWEEN %s AND %s OR o.return_date BETWEEN %s AND %s)", window + window)
+            sales = cur.fetchall()
+        for op_id, tenant_id, owner_id, departure, back, tz_name in sales:
+            tz_name = tz_name or ZONE
+            today = now_utc.astimezone(ZoneInfo(tz_name)).date()
+            at = datetime.combine(today, NOTICE_AT)
+            for leg, day in ((OUTBOUND, departure), (RETURN, back)):
+                if day is None or (day - today).days != CHECKIN_DAYS:
+                    continue
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, timezone, stage, idempotency_key) VALUES (%s, %s, 'checkin', %s, %s, %s, %s, %s, %s) "
+                        "ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
+                        (tenant_id, owner_id, op_id, to_utc(at, tz_name), at, tz_name, leg, f"checkin:{op_id}:{leg}:{day.isoformat()}:{owner_id}"))
+                    made += cur.rowcount
         conn.commit()
     except Exception:
         conn.rollback()
@@ -346,11 +390,16 @@ def generate_reminder_resends(conn, *, now_utc: datetime) -> int:
     return made
 
 
-def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) -> int:
-    """Creates today's payment and trip notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit."""
+def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK, templates: set[str] | None = None) -> int:
+    """Creates today's payment and trip notices and sends what is due now. Returns how many notices were queued. The sending is one transaction: claim, write to the outbox, mark sent, commit.
+    `templates` is the names the worker was given (`TWILIO_TEMPLATE_SIDS`, the ones Meta approved): the check-in notice is neither created nor sent until ITS template is among them, so it can be merged
+    and deployed before Meta answers and nothing happens; `None` (the tests) means all of them. The other kinds keep their behaviour: a missing template stays the configuration error it always was."""
     now_utc = now_utc or datetime.now(timezone.utc)
+    checkin_on = templates is None or CHECKIN_TEMPLATE in templates
     generate_payment_notices(conn, now_utc=now_utc)
     generate_trip_notices(conn, now_utc=now_utc)
+    if checkin_on:
+        generate_checkin_notices(conn, now_utc=now_utc)
     generate_followups(conn, now_utc=now_utc)
     generate_draft_notices(conn, now_utc=now_utc)
     generate_reminder_resends(conn, now_utc=now_utc)
@@ -367,7 +416,7 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                 "LEFT JOIN operations o ON o.id = n.operation_id LEFT JOIN clients c ON c.id = o.client_id "
                 "LEFT JOIN drafts dr ON dr.id = n.draft_id AND dr.tenant_id = n.tenant_id "
                 "WHERE n.type = ANY(%s) AND n.status = 'pending' AND n.expires_at <= %s ORDER BY n.expires_at, n.id LIMIT %s FOR UPDATE OF n SKIP LOCKED",
-                (list(TEMPLATE_OF), now_utc, limit))
+                ([kind for kind in TEMPLATE_OF if kind != "checkin" or checkin_on], now_utc, limit))
             due = cur.fetchall()
         for id_, tenant_id, person, kind, text, expires_at, expires_local, tz_name, stage, number, client, destination, currency, op_type, op_status, due_date, departure, quote_date, balance, draft_status, draft_expires, draft_updated, draft_payload, created_by, newer_option in due:
             if not number:
@@ -388,6 +437,16 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
                         cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
                     continue
                 template, variables = trip_message({"id": id_, "client": client, "destination": destination, "departure": departure})
+            elif kind == "checkin":
+                with conn.cursor() as cur:
+                    cur.execute("SELECT return_date FROM operations WHERE id = (SELECT operation_id FROM notifications WHERE id = %s AND tenant_id = %s) AND tenant_id = %s", (id_, tenant_id, tenant_id))
+                    (back,) = cur.fetchone()
+                leg_day = departure if stage == OUTBOUND else back
+                if not (op_type == "sale" and op_status == "active" and leg_day is not None and (leg_day - now_local.date()).days == CHECKIN_DAYS):   # cancelled, changed, or LATE (an outage kept it past the day): «mañana» would be wrong, so it is not sent
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE notifications SET status = 'dismissed' WHERE id = %s AND tenant_id = %s", (id_, tenant_id))
+                    continue
+                template, variables = checkin_message({"id": id_, "stage": stage, "client": client, "destination": destination})
             elif kind == "draft_no_response":
                 idle = (now_local.date() - draft_updated.astimezone(zone).date()).days if draft_updated else None
                 if not (draft_status == "open" and (draft_expires is None or draft_expires > now_utc) and idle == stage):   # confirmed, discarded, expired or touched since: not asked about
@@ -422,4 +481,4 @@ def tick(conn, *, now_utc: datetime | None = None, limit: int = MAX_PER_TICK) ->
     return sent
 
 
-__all__ = ["FREE_TEXT_IN_WINDOW", "WINDOW_MARGIN", "free_text_message", "window_is_open", "ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "draft_message", "followup_message", "generate_draft_notices", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]
+__all__ = ["FREE_TEXT_IN_WINDOW", "WINDOW_MARGIN", "free_text_message", "window_is_open", "ASK_STAGE", "ASK_TEMPLATE", "TEMPLATE_OF", "draft_message", "followup_message", "generate_checkin_notices", "checkin_message", "generate_draft_notices", "generate_followups", "generate_payment_notices", "generate_trip_notices", "may_send", "payment_message", "reminder_message", "stage_of", "tick", "trip_message"]
