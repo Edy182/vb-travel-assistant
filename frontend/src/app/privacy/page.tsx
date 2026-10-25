@@ -4,183 +4,206 @@ import { LegalPage, H2, H3, P, UL } from "@/components/legal-page";
 export const metadata: Metadata = {
   title: "Aviso de Privacidad — Voyage",
   description:
-    "Aviso de privacidad de Voyage AI conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares (LFPDPPP) de México.",
+    "Aviso de privacidad de Voyage, el CRM para agencias de viajes que se maneja desde WhatsApp y un panel web, conforme a la ley mexicana de protección de datos personales en posesión de los particulares.",
 };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Aviso de Privacidad" updatedAt="7 de abril de 2026">
+    <LegalPage title="Aviso de Privacidad" updatedAt="25 de octubre de 2026">
       <P>
-        Este Aviso de Privacidad describe cómo <strong>Voyage AI</strong> y las
-        agencias de viajes que utilizan nuestra plataforma (en adelante, &ldquo;la
-        Agencia&rdquo;) recolectan, usan, almacenan y protegen los datos
-        personales de sus clientes, en cumplimiento de la{" "}
-        <strong>
-          Ley Federal de Protección de Datos Personales en Posesión de los
-          Particulares (LFPDPPP)
-        </strong>{" "}
-        y su Reglamento, vigentes en los Estados Unidos Mexicanos.
+        <strong>Voyage</strong> es un CRM para agencias de viajes: el equipo de la agencia
+        registra cotizaciones, ventas, pagos, comisiones y recordatorios, y consulta sus
+        propios datos por WhatsApp o en un panel web. Este aviso explica qué datos se
+        tratan, para qué y con quién, conforme a la ley mexicana de protección de datos
+        personales en posesión de los particulares.
+      </P>
+      <P>
+        <strong>Voyage no se comunica con los clientes de la agencia.</strong> El asistente
+        de Voyage conversa solo con las personas del equipo de la agencia que tienen
+        acceso.
       </P>
 
-      <H2>1. Identidad del responsable</H2>
-      <P>
-        El responsable del tratamiento de tus datos personales es la Agencia
-        que opera la cuenta a través de la cual contactas con nosotros. Voyage
-        AI actúa como <strong>encargado del tratamiento</strong> en términos
-        del artículo 3, fracción IX de la LFPDPPP, prestando la infraestructura
-        tecnológica que la Agencia utiliza para atenderte.
-      </P>
-      <P>
-        Si tienes dudas sobre quién es el responsable específico de tus datos,
-        revisa los mensajes recibidos por WhatsApp: el nombre comercial que
-        aparece corresponde a la Agencia que recolecta tus datos.
-      </P>
-
-      <H2>2. Datos personales que recolectamos</H2>
-      <P>
-        Cuando interactúas con el asistente virtual de la Agencia a través de
-        WhatsApp o del chat web, podemos recolectar los siguientes datos:
-      </P>
+      <H2>1. Quién es el responsable</H2>
       <UL>
         <li>
-          <strong>Datos de identificación:</strong> nombre completo que tú
-          mismo proporcionas al solicitar tu cotización.
+          <strong>De los datos de los clientes de la agencia</strong> (viajeros, titulares de
+          cotizaciones y ventas), el responsable es <strong>la agencia</strong> que los
+          registra. Voyage los trata por cuenta de la agencia, como <strong>encargado</strong>
+          , y solo para prestarle el servicio.
         </li>
         <li>
-          <strong>Datos de contacto:</strong> número telefónico de WhatsApp
-          desde el cual nos escribes (recibido automáticamente por Twilio).
-        </li>
-        <li>
-          <strong>Datos del viaje solicitado:</strong> destino, fechas de ida
-          y vuelta, número de adultos y niños (incluyendo edades, si las
-          proporcionas), ciudad o aeropuerto de salida, categoría y tipo de
-          hotel, preferencias adicionales que decidas compartir.
-        </li>
-        <li>
-          <strong>Historial de conversación:</strong> los mensajes que
-          intercambias con el asistente, almacenados para dar continuidad a la
-          atención y para que un agente humano pueda revisar el contexto de tu
-          solicitud cuando sea necesario.
-        </li>
-      </UL>
-
-      <H3>Datos sensibles</H3>
-      <P>
-        <strong>NO te pediremos</strong> datos sensibles. Nunca te
-        solicitaremos contraseñas, números de tarjeta bancaria, fotografías de
-        identificaciones, datos de pasaporte, RFC, información de salud, ni
-        cualquier otro dato personal sensible o financiero a través del
-        asistente virtual. Si necesitas pagar una reservación, un agente humano
-        autorizado te contactará por canales seguros.
-      </P>
-
-      <H2>3. Finalidades del tratamiento</H2>
-      <P>Tus datos se usan exclusivamente para las siguientes finalidades:</P>
-      <H3>Finalidades primarias (necesarias para el servicio)</H3>
-      <UL>
-        <li>Preparar y entregarte una cotización de viaje personalizada.</li>
-        <li>
-          Mantener la conversación con el asistente virtual y permitir que un
-          agente humano dé seguimiento si lo necesitas.
-        </li>
-        <li>
-          Coordinar la respuesta operativa de la Agencia y notificar a sus
-          agentes cuando tu solicitud requiere atención humana.
-        </li>
-      </UL>
-      <H3>Finalidades secundarias (no esenciales)</H3>
-      <UL>
-        <li>
-          Generar métricas agregadas y anónimas sobre el uso del servicio para
-          mejorar la calidad del asistente.
+          <strong>De los datos de las personas del equipo de la agencia</strong> (cuenta,
+          teléfono, permisos y uso del servicio), el responsable es Voyage:{" "}
+          <strong>[POR COMPLETAR: nombre o razón social del responsable y domicilio]</strong>.
         </li>
       </UL>
       <P>
-        Si no deseas que tus datos se usen para las finalidades secundarias,
-        puedes manifestarlo en cualquier momento contactando a la Agencia
-        responsable.
+        Si eres cliente de una agencia y quieres saber quién trató tus datos, pregúntaselo a
+        la agencia que te atendió.
       </P>
 
-      <H2>4. Derechos ARCO</H2>
+      <H2>2. Qué datos se tratan</H2>
+      <H3>Del equipo de la agencia</H3>
+      <UL>
+        <li>Nombre, número de WhatsApp, correo de acceso al panel y permisos de cada persona.</li>
+        <li>
+          Los mensajes que cada persona envía al asistente: texto, notas de voz (se
+          transcriben y el audio no se conserva), documentos e imágenes.
+        </li>
+        <li>
+          Registros técnicos de uso y seguridad: fechas de acceso, intentos fallidos de
+          inicio de sesión y consumo del servicio.
+        </li>
+      </UL>
+      <H3>De los clientes de la agencia, que la agencia o su equipo registran</H3>
+      <UL>
+        <li>Nombre y, si la agencia lo registra, datos de contacto.</li>
+        <li>
+          Datos del viaje: destino, fechas, viajeros, proveedor, precio, comisión, pagos,
+          abonos y fechas límite.
+        </li>
+        <li>
+          Documentos que el equipo guarda en una venta: cotizaciones, itinerarios, vouchers y
+          enlaces.
+        </li>
+        <li>Notas y recordatorios que el equipo escribe sobre una venta o un cliente.</li>
+      </UL>
       <P>
-        En todo momento puedes ejercer tus derechos de <strong>Acceso</strong>,{" "}
-        <strong>Rectificación</strong>, <strong>Cancelación</strong> u{" "}
-        <strong>Oposición</strong> (derechos ARCO) al tratamiento de tus datos
-        personales, así como revocar el consentimiento que hayas otorgado.
-      </P>
-      <P>
-        Para ejercer estos derechos, escríbele a la Agencia por el mismo número
-        de WhatsApp con un mensaje claro como{" "}
-        <em>&ldquo;quiero borrar mis datos&rdquo;</em> o{" "}
-        <em>&ldquo;solicitud de eliminación de datos&rdquo;</em>. El asistente
-        registrará automáticamente tu solicitud y nuestro equipo la procesará
-        en un plazo máximo de 24 horas hábiles.
+        Voyage no pide ni necesita contraseñas, datos bancarios completos, copias de
+        identificaciones ni datos de salud. Pedimos a las agencias no subirlos; si un
+        documento los contiene, la agencia es responsable de haberlo subido.
       </P>
 
-      <H2>5. Transferencias de datos</H2>
-      <P>
-        Tus datos pueden ser tratados por los siguientes proveedores
-        tecnológicos, todos ellos bajo acuerdos de confidencialidad y
-        protección de datos:
-      </P>
+      <H2>3. Para qué se usan</H2>
+      <H3>Finalidades necesarias para el servicio</H3>
+      <UL>
+        <li>Registrar y consultar cotizaciones, ventas, pagos, comisiones y proveedores.</li>
+        <li>Crear recordatorios y avisos al equipo de la agencia.</li>
+        <li>
+          Responder a las preguntas del equipo sobre los datos de su propia agencia, con el
+          apoyo de modelos de inteligencia artificial.
+        </li>
+        <li>Mantener la seguridad del servicio, evitar abusos y atender fallas.</li>
+      </UL>
+      <H3>Finalidades no necesarias</H3>
       <UL>
         <li>
-          <strong>Twilio Inc.</strong> — Proveedor de la API de WhatsApp
-          Business. Recibe el mensaje y el número telefónico para entregarlo a
-          nuestra plataforma.
-        </li>
-        <li>
-          <strong>Anthropic PBC</strong> — Proveedor del modelo de lenguaje
-          (Claude) que genera las respuestas del asistente virtual. Recibe el
-          contenido de la conversación para producir la siguiente respuesta;
-          NO almacena los mensajes para entrenamiento.
-        </li>
-        <li>
-          <strong>Railway</strong> y <strong>Vercel</strong> — Proveedores de
-          infraestructura de servidores en los que se hospeda el sistema y
-          la base de datos.
+          Medir el uso y los costos del servicio con cifras agregadas, para mejorarlo. Puedes
+          oponerte escribiéndonos.
         </li>
       </UL>
       <P>
-        No vendemos ni rentamos tus datos personales a terceros con fines
-        publicitarios o comerciales bajo ninguna circunstancia.
+        Voyage no usa el contenido de las agencias para entrenar modelos de inteligencia
+        artificial, y no vende ni renta datos personales.
       </P>
 
-      <H2>6. Almacenamiento y seguridad</H2>
+      <H2>4. Con quién se comparten los datos</H2>
       <P>
-        Tus datos se almacenan en una base de datos PostgreSQL operada en la
-        infraestructura de Railway, con cifrado en tránsito (TLS) y respaldos
-        automáticos. El acceso a la información está restringido únicamente al
-        personal autorizado de la Agencia mediante autenticación con
-        contraseña.
+        Para prestar el servicio usamos proveedores que procesan datos por cuenta de Voyage.
+        Varios están en Estados Unidos, así que los datos pueden tratarse fuera de México.
+      </P>
+      <UL>
+        <li>
+          <strong>Twilio y WhatsApp (Meta)</strong>: transportan los mensajes de WhatsApp y
+          reciben el número de teléfono de quien escribe.
+        </li>
+        <li>
+          <strong>Anthropic</strong>: modelos de lenguaje que interpretan los mensajes y
+          redactan las respuestas.
+        </li>
+        <li>
+          <strong>Google</strong>: transcribe las notas de voz que envía el equipo.
+        </li>
+        <li>
+          <strong>Railway</strong>: servidores y base de datos (región de Estados Unidos).{" "}
+          <strong>Vercel</strong>: aloja el panel web.
+        </li>
+        <li>
+          <strong>Cloudflare</strong>: guarda respaldos cifrados de la base de datos y de los
+          documentos.
+        </li>
+        <li>
+          <strong>Langfuse</strong>: observabilidad técnica del servicio (Estados Unidos).
+          Recibe datos técnicos; el texto de las conversaciones solo se envía de las agencias
+          que lo autorizaron por escrito, con teléfonos, correos y números largos
+          enmascarados.
+        </li>
+      </UL>
+      <P>
+        WhatsApp es una marca de Meta. Voyage es independiente y no está afiliado ni
+        respaldado por Meta.
+      </P>
+      <P>
+        Fuera de estos proveedores, solo compartimos datos si una autoridad competente lo
+        exige conforme a la ley.
       </P>
 
-      <H2>7. Plazo de conservación</H2>
+      <H2>5. Seguridad</H2>
+      <UL>
+        <li>Conexiones cifradas (TLS) entre el panel, los proveedores y la base de datos.</li>
+        <li>Acceso al panel con inicio de sesión y límite de intentos fallidos.</li>
+        <li>
+          Cada persona del equipo ve solo lo que sus permisos permiten, y los datos de cada
+          agencia están separados de los de las demás.
+        </li>
+        <li>Respaldos diarios cifrados y guardados fuera del servidor principal.</li>
+        <li>
+          Los mensajes de WhatsApp que llegan a Voyage se verifican con la firma del
+          proveedor antes de procesarse.
+        </li>
+      </UL>
       <P>
-        Conservamos tu información durante el tiempo necesario para cumplir las
-        finalidades antes descritas y, posteriormente, durante el periodo
-        requerido por las disposiciones fiscales y de protección al consumidor
-        aplicables en México. Una vez transcurrido ese plazo, los datos son
-        eliminados de forma segura, salvo que ejerzas tu derecho de
-        cancelación antes.
+        Ningún sistema es infalible. Si ocurre una vulneración que afecte de forma
+        significativa tus derechos, te lo informaremos por el medio de contacto que
+        tengamos.
       </P>
 
-      <H2>8. Cambios al aviso</H2>
+      <H2>6. Cuánto tiempo se conservan</H2>
       <P>
-        Nos reservamos el derecho de actualizar este Aviso de Privacidad. La
-        versión vigente se publicará en esta misma página, indicando la fecha
-        de última actualización en la parte superior. Te recomendamos
-        revisarlo periódicamente.
+        Los datos se conservan mientras la agencia use Voyage. Al terminar el servicio, la
+        agencia puede pedir que se eliminen sus datos; los respaldos cifrados se borran al
+        cumplirse su ciclo de rotación (<strong>[POR CONFIRMAR: plazo de rotación]</strong>).
+        Podemos conservar lo que la ley exija, por el tiempo que la ley exija.
+      </P>
+
+      <H2>7. Tus derechos</H2>
+      <P>
+        Puedes <strong>acceder</strong>, <strong>rectificar</strong>,{" "}
+        <strong>cancelar</strong> u <strong>oponerte</strong> al tratamiento de tus datos
+        personales (derechos ARCO), y revocar tu consentimiento.
+      </P>
+      <UL>
+        <li>
+          <strong>Si eres cliente de una agencia</strong>, haz la solicitud a la agencia, que es
+          la responsable de tus datos. Voyage le ayuda a atenderla.
+        </li>
+        <li>
+          <strong>Si eres parte del equipo de una agencia</strong>, o no sabes a quién dirigirte,
+          escríbenos por el medio de la sección 9 y responderemos dentro de los plazos que
+          marca la ley.
+        </li>
+      </UL>
+
+      <H2>8. Cambios a este aviso</H2>
+      <P>
+        Si cambiamos este aviso, publicaremos la versión vigente en esta página con su fecha
+        de actualización. Si el cambio afecta de forma importante cómo tratamos tus datos, lo
+        avisaremos a las agencias por el medio de contacto que tengamos.
       </P>
 
       <H2>9. Contacto</H2>
       <P>
-        Para cualquier duda sobre este Aviso o sobre el tratamiento de tus
-        datos personales, puedes contactarnos respondiendo al mismo número de
-        WhatsApp por el cual recibes nuestra atención, o escribiéndole
-        directamente a la Agencia responsable. El equipo te responderá en
-        horario laboral (lunes a viernes, 9:00 a 17:00, hora del centro de
-        México).
+        Escríbenos por WhatsApp al{" "}
+        <a
+          href="https://wa.me/525518542255"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline underline-offset-2"
+        >
+          +52 55 1854 2255
+        </a>
+        {" "}o al correo <strong>[POR COMPLETAR: correo de contacto]</strong>. Respondemos en
+        horario laboral.
       </P>
     </LegalPage>
   );
