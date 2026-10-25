@@ -411,6 +411,8 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                     aria-selected={i === indice}
                     onClick={() => {
                       setIndice(i);
+                      setMostrados(0);   // sin esto, por un instante se dibujan los primeros mensajes del caso nuevo con la cuenta del anterior (parpadeo)
+                      setEscribiendo(false);
                       setCorrida((c) => c + 1);
                     }}
                     className={`min-h-11 flex-1 rounded-lg border px-2 py-1.5 text-center transition sm:flex-none sm:shrink-0 sm:px-3.5 sm:text-left ${i === indice ? "border-cyan-500 bg-cyan-50 text-cyan-800" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"}`}
