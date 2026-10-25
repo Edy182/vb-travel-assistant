@@ -8,13 +8,14 @@ const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
 // nothing changes. The session cookie is the same for both (the staff bot reads the one the old server makes).
 const STAFF_BOT_URL = process.env.STAFF_BOT_URL || "";
 const STAFF_BOT_PATHS = [
-  /^\/api\/crm\/(ventas|clientes|clientes\/similares|comisiones|reportes|proveedores|operaciones|proximos|recordatorios)$/,   // `recordatorios`: what an owner set for their team (owners only, read only)
+  /^\/api\/crm\/(ventas|clientes|clientes\/similares|comisiones|reportes|proveedores|operaciones|proximos|recordatorios|portales)$/,   // `recordatorios`: what an owner set for their team (owners only, read only)
   /^\/api\/crm\/ventas\/\d+\/documentos$/,
   /^\/api\/crm\/ventas\/\d+(\/(edicion|reactivar|cerrar|telefono|elegir))?$/,   // an owner edits, closes or reactivates an operation (owners only); its own salesperson or an owner sets the client's phone; `elegir`: the owner chooses one option of a trip (it is the sale)
   /^\/api\/crm\/ventas\/\d+\/comisiones-cobradas$/,   // the commission the wholesaler paid, per sale (document 52)
   /^\/api\/crm\/comisiones-cobradas\/\d+$/,   // voiding a mistaken receipt
   /^\/api\/crm\/recordatorios\/\d+\/reenviar$/,   // «Reenviar ahora»: the owner sends again a reminder nobody answered
   /^\/api\/crm\/documentos\/\d+$/,
+  /^\/api\/crm\/portales\/\d+$/,   // change or remove one portal link (owners only); the list and the add are in the first pattern
   /^\/api\/crm\/monitor(\/\d+\/\d+)?$/,   // the Staff Bot monitor (administrator only)
   /^\/api\/crm\/franquicias(\/\d+\/personas(\/\d+(\/(numeros(\/(\d+|principal))?|activo))?)?)?$/,   // the franchises and the people the administrator adds to them (platform administrator only)
   /^\/api\/crm\/mi-contrasena$/,   // each person changes their own password
