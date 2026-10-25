@@ -12,6 +12,8 @@
  * son las frases que el bot de verdad escribe, y nada que no haga: no hay cifras de tiempo ni de ahorro (no se han medido para esta página), ni «cotiza solo». Los datos son ficticios y la ventana lo dice. Un escenario en vivo, con límites, sería otra
  * versión.
  *
+ * 4. **Métricas** (2026-10-25, Edgar): sin chat; las cinco tomas del tablero (cifras, destinos, seguimiento, por cobrar, viajes por salir) una tras otra, con cifras inventadas como todo lo demás.
+ *
  * **Al terminar un escenario** sale la tarjeta de cierre con un solo botón, «Pedir acceso»: abre un chat de WhatsApp (en una pestaña nueva) con el texto ya escrito y una referencia al final (`ref: demo`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
  * guarda nada aquí. Un solo camino para todos (Edgar, 2026-10-23): a quién se le da acceso primero es decisión interna, la página no lo cuenta. La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
  *
@@ -37,14 +39,14 @@ type Contenido =
 
 type Paso = { quien: "persona" | "voyage"; espera: number; contenido: Contenido };
 type VistaPanel = "viajes" | "ventas" | "recordatorios";
-type Escenario = { id: string; nombre: string; corto: string; resumen: string; pasos: Paso[]; panel: VistaPanel };
+type Escenario = { id: string; nombre: string; corto: string; resumen: string; pasos: Paso[]; panel: VistaPanel; modo?: "metricas" };
 
 const ESCENARIOS: Escenario[] = [
   {
     id: "registrar",
-    nombre: "Registrar desde un PDF",
+    nombre: "Registrar",
     corto: "Registrar",
-    resumen: "Reenvía lo que te mandó el mayorista",
+    resumen: "Cotizaciones y ventas",
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
@@ -86,6 +88,8 @@ const ESCENARIOS: Escenario[] = [
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Anotado." } },
     ],
   },
+  // Without chat: the dashboard's own visuals, one after another (the same five shots as the franchise video, with made-up figures).
+  { id: "metricas", nombre: "Métricas", corto: "Métricas", resumen: "Tus números a la vista", panel: "viajes", pasos: [], modo: "metricas" },
 ];
 
 /** Cuántos pasos hay que haber mostrado para que cada pieza del panel aparezca (las filas nuevas y los resaltados). */
@@ -253,6 +257,142 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   );
 }
 
+const MXN = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+function Aro({ pct }: { pct: number }) {
+  const r = 34, c = 2 * Math.PI * r;
+  return (
+    <svg width="84" height="84" viewBox="0 0 84 84" className="shrink-0" aria-hidden>
+      <circle cx="42" cy="42" r={r} fill="none" strokeWidth="11" className="stroke-cyan-100" />
+      <circle cx="42" cy="42" r={r} fill="none" strokeWidth="11" strokeLinecap="round" strokeDasharray={`${(c * pct) / 100} ${c}`} transform="rotate(-90 42 42)" className="stroke-cyan-600" />
+    </svg>
+  );
+}
+
+const TARJETA = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+const DESTINOS: [string, number][] = [["Cancún", 212000], ["Riviera Maya", 168500], ["Oaxaca", 97000], ["Los Cabos", 84300]];
+const SEGUIMIENTO: [string, string, number][] = [["Familia Ríos", "Cancún", 5], ["Marisol Gómez", "Oaxaca", 3], ["Abraham Salas", "Los Cabos", 2]];
+const POR_COBRAR: [string, number, string][] = [["Vencido", 18400, "bg-rose-500"], ["Esta semana", 32000, "bg-amber-400"], ["Este mes", 55700, "bg-violet-400"], ["Después", 41900, "bg-slate-300"]];
+const POR_SALIR: [string, string, number][] = [["Cancún", "12 nov", 4800], ["Oaxaca", "28 nov", 2100], ["Los Cabos", "5 dic", 6300]];
+
+/** The five metric shots; each has the heading that names what it shows. */
+const TOMAS: { titulo: string; cuerpo: () => React.ReactNode }[] = [
+  {
+    titulo: "Cotizaciones, comisión y conversión",
+    cuerpo: () => (
+      <div className="space-y-3">
+        <div className={TARJETA}><p className={ETIQUETA}>Cotizaciones abiertas</p><p className="mt-1 text-3xl font-semibold tracking-tight">14</p></div>
+        <div className={TARJETA}>
+          <p className={ETIQUETA}>Comisión</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight">{MXN(48600)} <span className="text-base font-medium text-slate-500">MXN</span></p>
+          <p className="mt-1 text-[14px] font-medium text-emerald-700">+12 % frente al mes anterior</p>
+        </div>
+        <div className={`${TARJETA} flex items-center justify-between`}><div><p className={ETIQUETA}>Conversión</p><p className="mt-1 text-3xl font-semibold tracking-tight">38 %</p></div><Aro pct={38} /></div>
+      </div>
+    ),
+  },
+  {
+    titulo: "Qué destinos venden más",
+    cuerpo: () => (
+      <div className={`${TARJETA} space-y-5 p-5`}>
+        {DESTINOS.map(([n, v]) => (
+          <div key={n}>
+            <div className="flex justify-between text-[16px] font-medium"><span>{n}</span><span>{MXN(v)}</span></div>
+            <div className="mt-2 h-3 rounded-full bg-cyan-100"><div className="h-full rounded-full bg-cyan-600" style={{ width: `${(v / DESTINOS[0][1]) * 100}%` }} /></div>
+          </div>
+        ))}
+      </div>
+    ),
+  },
+  {
+    titulo: "A quién dar seguimiento",
+    cuerpo: () => (
+      <ul className={`${TARJETA} divide-y divide-slate-100 py-1`}>
+        {SEGUIMIENTO.map(([n, d, dias]) => (
+          <li key={n} className="py-3.5">
+            <p className="text-[17px] font-semibold">{n}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[14.5px] text-slate-500">{d}<span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[13.5px] font-medium text-cyan-800">{dias} días sin respuesta</span></p>
+          </li>
+        ))}
+      </ul>
+    ),
+  },
+  {
+    titulo: "Lo que te deben, por fecha",
+    cuerpo: () => {
+      const total = POR_COBRAR.reduce((a, c) => a + c[1], 0);
+      return (
+        <div className={`${TARJETA} p-5`}>
+          <p className={ETIQUETA}>Por cobrar</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight">{MXN(total)} <span className="text-base font-medium text-slate-500">MXN</span></p>
+          <div className="mt-4 flex h-5 gap-1 overflow-hidden rounded-full" role="img" aria-label="Por cobrar, repartido por fecha">
+            {POR_COBRAR.map(([n, v, color]) => <div key={n} className={color} style={{ width: `${(v / total) * 100}%` }} />)}
+          </div>
+          <ul className="mt-4 space-y-2.5">
+            {POR_COBRAR.map(([n, v, color]) => (
+              <li key={n} className="flex items-center justify-between text-[16px] font-medium"><span className="flex items-center gap-2.5"><span className={`size-3 rounded-full ${color}`} aria-hidden />{n}</span><span>{MXN(v)}</span></li>
+            ))}
+          </ul>
+        </div>
+      );
+    },
+  },
+  {
+    titulo: "Qué viajes salen y cuánto comisionan",
+    cuerpo: () => (
+      <div className={`${TARJETA} p-5`}>
+        <ul className="relative space-y-6 pl-7 before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-0.5 before:bg-cyan-200">
+          {POR_SALIR.map(([d, f, c]) => (
+            <li key={d} className="relative flex items-center justify-between">
+              <span className="absolute -left-7 top-1/2 size-3 -translate-y-1/2 rounded-full bg-cyan-600 ring-4 ring-cyan-100" aria-hidden />
+              <div><p className="text-[17px] font-semibold">{d}</p><p className="text-[14.5px] text-slate-500">Sale el {f}</p></div>
+              <p className="text-[17px] font-semibold text-emerald-700">{MXN(c)}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-5 flex items-baseline justify-between border-t border-slate-100 pt-4 text-[15px] font-medium text-slate-500"><span>Comisión por salir</span><span className="text-xl font-semibold text-slate-900">{MXN(POR_SALIR.reduce((a, c) => a + c[2], 0))}</span></div>
+      </div>
+    ),
+  },
+];
+
+/** The «Métricas» case: no chat, the five visuals one after another; the person can also jump to any of them. At the last one the closing card appears. */
+function Metricas({ numero, reducido, onRepetir }: { numero: string; reducido: boolean | null; onRepetir: () => void }) {
+  const [toma, setToma] = useState(0);
+  const ultima = TOMAS.length - 1;
+  useEffect(() => {
+    if (reducido) return;
+    const id = window.setInterval(() => setToma((t) => (t < ultima ? t + 1 : t)), 3600);
+    return () => window.clearInterval(id);
+  }, [reducido, ultima]);
+  const actual = TOMAS[toma];
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 overflow-y-auto">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={toma} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="space-y-3">
+          <h3 className="text-xl font-semibold tracking-tight text-cyan-700">{actual.titulo}</h3>
+          {actual.cuerpo()}
+        </motion.div>
+      </AnimatePresence>
+      <div className="flex justify-center gap-1" role="group" aria-label="Elegir una toma">
+        {TOMAS.map((t, i) => (
+          <button key={t.titulo} type="button" onClick={() => setToma(i)} aria-label={t.titulo} aria-current={i === toma} className="flex size-9 items-center justify-center">
+            <span className={`size-2.5 rounded-full transition ${i === toma ? "bg-cyan-600" : "bg-slate-300"}`} />
+          </button>
+        ))}
+      </div>
+      {toma === ultima ? (
+        <div>
+          <Cierre numero={numero} />
+          <button type="button" onClick={onRepetir} className="mx-auto mt-2 flex min-h-11 items-center gap-1.5 px-3 text-[12.5px] font-medium text-slate-600 hover:text-slate-900">
+            <RotateCcw className="size-3.5" aria-hidden /> Ver otra vez
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** La tarjeta de cierre: un solo botón, un chat de WhatsApp en pestaña nueva con el texto escrito y su referencia (`ref: demo`); nada se guarda aquí (Edgar, 2026-10-23: un solo camino). */
 function Cierre({ numero }: { numero: string }) {
   const enlace = (texto: string) => `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
@@ -397,6 +537,11 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                 ))}
               </div>
 
+              {escenario.modo === "metricas" ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6 max-sm:p-3">
+                  <Metricas key={corrida} numero={numero} reducido={reducido} onRepetir={() => setCorrida((c) => c + 1)} />
+                </div>
+              ) : (
               <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2 max-sm:grid-rows-[minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
                 <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#ece5dd] max-sm:min-h-0">
                   <div className="flex items-center gap-2 bg-[#075E54] px-4 py-2.5 text-white">
@@ -421,6 +566,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                 </div>
                 <Panel vista={escenario.panel} mostrados={mostrados} />
               </div>
+              )}
             </motion.div>
           </motion.div>
         ) : null}
