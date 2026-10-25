@@ -14,6 +14,7 @@ import { useDatos } from "@/hooks/useDatos";
 import { PageTransition } from "@/components/page-transition";
 import { Encabezado, EsqueletoTabla, Fondo, Vacio } from "@/components/tremor/shell";
 import { AvisoError } from "@/components/inicio";
+import { PortalesDeProveedores } from "@/components/portales-de-proveedores";
 import { Input } from "@/components/tremor/Input";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
@@ -40,6 +41,7 @@ export default function ProveedoresPage() {
           titulo="Proveedores"
           detalle={cargando ? "Cargando…" : `${proveedores.length} proveedor${proveedores.length !== 1 ? "es" : ""}`}
         />
+        <PortalesDeProveedores />
         {cargando ? (
           <EsqueletoTabla />
         ) : error ? (

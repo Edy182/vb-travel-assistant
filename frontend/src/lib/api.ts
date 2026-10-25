@@ -53,6 +53,41 @@ export async function getProveedores() {
   return (await res.json()).proveedores ?? [];
 }
 
+/** Un portal de proveedor de la franquicia: el nombre del botón y la dirección que abre. */
+export interface Portal {
+  id: number;
+  nombre: string;
+  url: string;
+}
+
+export async function getPortales(): Promise<Portal[]> {
+  const res = await fetchAPI("/api/crm/portales");
+  if (!res.ok) throw new Error(`portales ${res.status}`);   // un fallo no es «no hay portales»
+  return (await res.json()).portales ?? [];
+}
+
+type ResultadoPortal = { ok: true; portal: Portal } | { ok: false; error: string };
+
+async function resultadoPortal(res: Response): Promise<ResultadoPortal> {
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true, portal: cuerpo.portal } : { ok: false, error: cuerpo.error || "No se pudo guardar." };
+}
+
+/** Agrega un portal a la lista de la franquicia (solo un dueño); el servidor revisa la dirección. */
+export async function crearPortal(nombre: string, url: string): Promise<ResultadoPortal> {
+  return resultadoPortal(await fetchAPI("/api/crm/portales", { method: "POST", body: JSON.stringify({ nombre, url }) }));
+}
+
+export async function cambiarPortal(id: number, datos: { nombre?: string; url?: string }): Promise<ResultadoPortal> {
+  return resultadoPortal(await fetchAPI(`/api/crm/portales/${id}`, { method: "PATCH", body: JSON.stringify(datos) }));
+}
+
+export async function borrarPortal(id: number): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetchAPI(`/api/crm/portales/${id}`, { method: "DELETE" });
+  const cuerpo = await res.json().catch(() => ({}));
+  return res.ok ? { ok: true } : { ok: false, error: cuerpo.error || "No se pudo quitar." };
+}
+
 /** Los clientes de la franquicia, con lo que llevan comprado. */
 export async function getClientes() {
   const res = await fetchAPI("/api/crm/clientes");
