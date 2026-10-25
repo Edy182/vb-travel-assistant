@@ -48,9 +48,10 @@ const ESCENARIOS: Escenario[] = [
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
-      { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Bianca Maya"], ["Destino", "Cancún"], ["Salida", "20 dic 2026"], ["Precio", "$45,000 MXN"], ["Comisión", "$4,500 MXN"]] } },
+      { quien: "persona", espera: 2200, contenido: { tipo: "texto", texto: "Es para Bianca Maya, comisión de $4,500" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Bianca Maya"], ["Destino", "Cancún"], ["Precio", "$45,000"], ["Comisión", "$4,500"]] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Confirmar" } },
-      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, registré la cotización de Bianca Maya a Cancún (20 dic 2026)." } },
+      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, la registré." } },
     ],
   },
   {
@@ -61,11 +62,11 @@ const ESCENARIOS: Escenario[] = [
     panel: "ventas",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "¿Cuánto llevo vendido este mes?" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Este mes llevas vendido $90,000 en 2 ventas." } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Llevas $90,000 en 2 ventas." } },
       { quien: "persona", espera: 1300, contenido: { tipo: "texto", texto: "¿Y cuál es el saldo de Norma?" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Norma Beltrán Ríos tiene un saldo de $40,000 en su venta a Los Cabos: lleva abonados $10,000 de $50,000." } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Norma tiene un saldo de $40,000." } },
       { quien: "persona", espera: 1300, contenido: { tipo: "texto", texto: "¿Y mi comisión por cobrar?" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Tienes $5,000 de comisión por cobrar: $2,500 de Norma Beltrán y $2,500 de Luis Ramos." } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "texto", texto: "Tienes $5,000 por cobrar." } },
     ],
   },
   {
@@ -75,20 +76,20 @@ const ESCENARIOS: Escenario[] = [
     resumen: "Que nada se te pase",
     panel: "recordatorios",
     pasos: [
-      { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "Recuérdame llamar a Norma el jueves a las 10 por su saldo" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "tarjeta", titulo: "Esto entendí del recordatorio", pregunta: "¿Lo apunto así?", filas: [["Qué", "Llamar a Norma por su saldo"], ["Cuándo", "jue 29 oct, 10:00"]] } },
+      { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "Recuérdame llamar a Norma el jueves a las 10" } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "tarjeta", titulo: "Esto entendí del recordatorio", pregunta: "¿Lo apunto así?", filas: [["Qué", "Llamar a Norma"], ["Cuándo", "Jueves, 10:00"]] } },
       { quien: "persona", espera: 1400, contenido: { tipo: "texto", texto: "Confirmar" } },
-      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, te aviso el jueves a las 10:00." } },
+      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, te aviso el jueves." } },
       { quien: "voyage", espera: 1800, contenido: { tipo: "hora", texto: "Jueves, 10:00" } },
-      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Llamar a Norma por su saldo.", botones: ["Ya lo hice", "Posponer"] } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Llamar a Norma.", botones: ["Ya lo hice", "Posponer"] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Ya lo hice" } },
-      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Anotado, lo marqué como hecho." } },
+      { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Anotado." } },
     ],
   },
 ];
 
 /** Cuántos pasos hay que haber mostrado para que cada pieza del panel aparezca (las filas nuevas y los resaltados). */
-const PANEL_DESDE = { viajes: 4, ventas: 4 } as const;
+const PANEL_DESDE = { viajes: 5, ventas: 4 } as const;
 
 
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
@@ -195,32 +196,6 @@ function FilaViaje({ nombre, destino, monto, estado, nueva, aparte }: { nombre: 
   );
 }
 
-/** La barra de estados de los recordatorios (como la barra por categorías del panel): hechos, pendientes y pospuestos, cada tramo proporcional a su cantidad. */
-function BarraDeEstados({ hechos, pendientes, pospuestos }: { hechos: number; pendientes: number; pospuestos: number }) {
-  const total = hechos + pendientes + pospuestos;
-  const tramos = [
-    { nombre: "Hechos", n: hechos, color: "bg-emerald-500" },
-    { nombre: "Pendientes", n: pendientes, color: "bg-cyan-500" },
-    { nombre: "Pospuestos", n: pospuestos, color: "bg-amber-400" },
-  ];
-  return (
-    <div>
-      <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-200" role="img" aria-label={`${hechos} hechos, ${pendientes} pendientes, ${pospuestos} pospuestos`}>
-        {tramos.map((t) => (
-          <motion.div key={t.nombre} className={t.color} animate={{ width: `${(t.n / total) * 100}%` }} transition={{ duration: 0.5 }} />
-        ))}
-      </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12.5px] text-slate-600">
-        {tramos.map((t) => (
-          <span key={t.nombre} className="inline-flex items-center gap-1.5">
-            <span className={`size-2 rounded-full ${t.color}`} aria-hidden /> {t.nombre} {t.n}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
   const listo = vista === "recordatorios" ? false : mostrados >= PANEL_DESDE[vista];
   const apuntado = mostrados >= 4;   // «Recordatorios»: el nuevo ya está apuntado
@@ -244,15 +219,15 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
       {vista === "ventas" ? (
         <>
           <div className="grid grid-cols-2 gap-2">
-            <Cifra etiqueta="Vendido este mes" valor="$90,000" pie="2 ventas" resaltada={mostrados >= 2} />
-            <Cifra etiqueta="Por cobrar a clientes" valor={listo ? "$40,000" : "—"} pie={listo ? "Norma Beltrán" : "pregunta por un cliente"} resaltada={listo} />
+            <Cifra etiqueta="Vendido este mes" valor="$90,000" resaltada={mostrados >= 2} />
+            <Cifra etiqueta="Por cobrar a clientes" valor={listo ? "$40,000" : "—"} resaltada={listo} />
             <div className="col-span-2">
-              <Cifra etiqueta="Comisión por cobrar" valor={mostrados >= 6 ? "$5,000" : "—"} pie={mostrados >= 6 ? "del mayorista, en 2 ventas" : "pregunta por tu comisión"} resaltada={mostrados >= 6} />
+              <Cifra etiqueta="Comisión por cobrar" valor={mostrados >= 6 ? "$5,000" : "—"} resaltada={mostrados >= 6} />
             </div>
           </div>
           <p className={ETIQUETA}>Ventas</p>
           <ul className="space-y-2">
-            <FilaViaje nombre="Norma Beltrán Ríos" destino="Los Cabos · abonado $10,000" monto="$50,000" estado={listo ? "Saldo $40,000" : "Venta"} nueva={listo} />
+            <FilaViaje nombre="Norma Beltrán Ríos" destino="Los Cabos" monto="$50,000" estado={listo ? "Saldo $40,000" : "Venta"} nueva={listo} />
             <FilaViaje nombre="Marisol Gómez Rey" destino="Cancún · pagada" monto="$40,000" estado="Pagado" aparte />
           </ul>
         </>
@@ -262,13 +237,12 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
           <div className="grid grid-cols-3 gap-2">
             <Cifra etiqueta="Abiertos" valor={hecho ? "3" : apuntado ? "4" : "3"} resaltada={apuntado && !hecho} />
             <Cifra etiqueta="Vencen hoy" valor="1" />
-            <Cifra etiqueta="Hechos" valor={hecho ? "6" : "5"} pie="esta semana" resaltada={hecho} />
+            <Cifra etiqueta="Hechos" valor={hecho ? "6" : "5"} resaltada={hecho} />
           </div>
-          <BarraDeEstados hechos={hecho ? 6 : 5} pendientes={hecho ? 2 : apuntado ? 3 : 2} pospuestos={1} />
           <p className={ETIQUETA}>Recordatorios</p>
           <ul className="space-y-2">
             <AnimatePresence initial={false}>
-              {apuntado ? <FilaViaje key="nuevo" nombre="Llamar a Norma por su saldo" destino="jue 29 oct · 10:00" monto="" estado={hecho ? "Hecho" : "Pendiente"} nueva /> : null}
+              {apuntado ? <FilaViaje key="nuevo" nombre="Llamar a Norma" destino="Jueves, 10:00" monto="" estado={hecho ? "Hecho" : "Pendiente"} nueva /> : null}
             </AnimatePresence>
             <FilaViaje nombre="Pedir pasaportes a Marisol Gómez" destino="vie 30 oct · 9:00" monto="" estado="Pendiente" aparte />
             <FilaViaje nombre="Cobrar abono a Luis Ramos" destino="lun 2 nov · 11:00" monto="" estado="Pospuesto" aparte />
