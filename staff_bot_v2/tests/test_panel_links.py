@@ -133,3 +133,45 @@ def test_the_query_agents_read_only_role_has_no_grant_on_the_links(panel):
     with panel.conn.cursor() as cur:
         cur.execute("SELECT has_table_privilege(%s, 'portal_links', 'SELECT')", (READER_ROLE,))
         assert cur.fetchone()[0] is False
+
+
+# ---- the links a new franchise is born with (Edgar, 2026-10-25) ----
+
+def test_the_default_links_are_valid_and_their_names_do_not_repeat():
+    from staff_bot_v2.panel_links import DEFAULT_LINKS
+    assert len(DEFAULT_LINKS) == 18
+    names = [name.lower() for name, _ in DEFAULT_LINKS]
+    assert len(set(names)) == len(names)
+    for name, url in DEFAULT_LINKS:
+        assert clean_name(name) == name and clean_url(url) == url, (name, url)    # none needs fixing: a typo in the list fails here, not in front of a franchise
+    assert not {"saf ventas", "compranet", "hotel do + despegar", "hotell do + despegar"} & set(names)    # left out by Edgar's word
+
+
+def test_a_new_franchise_is_born_with_the_default_links_in_their_order(conn):
+    from staff_bot_v2 import provision
+    from staff_bot_v2.panel_links import DEFAULT_LINKS, list_links
+    from staff_bot_v2.tests.test_onboarding import PASSWORD, fresh
+    tenant, _ = provision.create_franchise(conn, password=PASSWORD, **fresh())
+    links = list_links(conn, tenant)
+    assert [(row["nombre"], row["url"]) for row in links] == DEFAULT_LINKS
+    other, _ = provision.create_franchise(conn, password=PASSWORD, **fresh())
+    assert len(list_links(conn, other)) == len(DEFAULT_LINKS)            # each franchise has its own copy: changing one does not touch the other
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM portal_links WHERE tenant_id = %s", (tenant,))
+    conn.commit()
+    assert len(list_links(conn, other)) == len(DEFAULT_LINKS)
+
+
+def test_a_franchise_that_fails_to_be_created_leaves_no_links_behind(conn):
+    from staff_bot_v2 import provision
+    from staff_bot_v2.tests.test_onboarding import PASSWORD, fresh
+    data = fresh()
+    provision.create_franchise(conn, password=PASSWORD, **data)
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_links")
+        before = cur.fetchone()[0]
+    with pytest.raises(provision.ProvisionError):
+        provision.create_franchise(conn, password=PASSWORD, **data)      # the same slug: refused before anything is written
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_links")
+        assert cur.fetchone()[0] == before

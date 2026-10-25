@@ -4,6 +4,8 @@
 
 **Where.** Table `portal_links` (`tenant_id`, `name`, `url`, `position`), created by `schema.py` like every other table (idempotent, so a worker boot creates it: deploy the worker first). Module `panel_links.py`; routes `GET/POST /api/crm/portales`, `PATCH/DELETE /api/crm/portales/<id>` in `panel_api.py`; component `portales-de-proveedores.tsx`.
 
+**Defaults (Edgar, 2026-10-25: «esos links van a venir por default en cada franquicia»).** A franchise is born with 18 links (`panel_links.DEFAULT_LINKS`, from the spreadsheet of Polaris's team, without «HotelDO + Despegar», «Compranet» and «SAF VENTAS» by his word), inserted by `provision.create_franchise` inside the same transaction as the franchise and its owner. Each franchise has its own copy and can change it. The two franchises that existed on 2026-10-25 (ids 1 and 3, both named «Viajes Bumeran Polaris») got the same 18 by a one-off script through `add_link`; `seed_franchise` (a test helper) does not add them. HotelDO's default is the generic page: the real portal's address carries the agency's code, so each franchise should replace it.
+
 **Who.** Everyone in the franchise sees the buttons; only an owner (or the franchise's own door) adds, changes or removes (`owners_only`; staff gets 403 even if the page were forced). An administrator viewing another franchise only looks (the existing read-only rule of `needs_session`).
 
 **Not the bot.** The bot does not read or write this table and the read-only role of the query subgraph has no grant on it (tested). No model, no WhatsApp.

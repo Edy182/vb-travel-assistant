@@ -26,6 +26,30 @@ MAX_NAME = 60
 MAX_URL = 500
 
 
+# The links every franchise is born with (Edgar, 2026-10-25: «esos links van a venir por default en cada franquicia»), from the spreadsheet of Polaris's team. Each franchise can change them: HotelDO's
+# address, for one, carries the agency's own code in the real portal. Three of the spreadsheet's rows are not here by his word (HotelDO + Despegar, Compranet, SAF VENTAS).
+DEFAULT_LINKS = [
+    ("TRAVEL INN", "https://www.priceagencies.com.mx/"),
+    ("HOTEL DO", "https://es-hoteldo.e-agencias.com/"),
+    ("Xpedia", "https://www.expediataap.mx/taap/signin"),
+    ("EUROMUNDO", "https://www.euromundoonlineamx.com.mx/login/?returnURL=%2Fdefault.aspx"),
+    ("Europamundo", "https://europamundo.euromundo.com.mx/es/security?r=%2Fes%2Fmy-books"),
+    ("Magnicharters", "https://www.magnicharters.com/agencias/"),
+    ("Ruta Maya", "https://www.rutamayatravel.com/sur4/"),
+    ("RIU PRO", "https://www.riu.com/riupro"),
+    ("AOL Xcaret", "https://www.aolxcaret.com/"),
+    ("Azabache", "https://portal.azabache.travel/login"),
+    ("Imacop", "https://agencias.imacoponline.com/"),
+    ("Sierra Madre", "https://clickyreserva.travel/"),
+    ("Lomas travel", "https://www.lomasagentportal.com/"),
+    ("Xiinbal", "https://xiinbal.paquetedinamico.com"),
+    ("Barcelo Pro", "https://www.barcelopro.com/es-es/"),
+    ("ASSIST CARD", "https://agencias.assistcard.com/mx"),
+    ("Café Mega Travel", "https://cafe.megatravel.com.mx/"),
+    ("Nefertari", "https://www.salonnefertaritravel.com/#/login"),
+]
+
+
 class LinkProblem(Exception):
     """What the panel is told: a message in the person's words and the HTTP status."""
 
@@ -66,6 +90,13 @@ def clean_url(raw) -> str:
     if "." not in host or host.startswith(".") or host.endswith("."):
         raise LinkProblem("Ese enlace no parece una página web.")
     return text
+
+
+def seed_default_links(cur, tenant_id: int) -> None:
+    """The default links of a NEW franchise, inside the transaction that creates it (`provision.create_franchise`): the franchise and its links exist together or not at all. Each one goes through the
+    same address check as a typed one, so a mistake in the list above fails here, in the tests, and not in front of a franchise."""
+    for position, (name, url) in enumerate(DEFAULT_LINKS, start=1):
+        cur.execute("INSERT INTO portal_links (tenant_id, name, url, position) VALUES (%s, %s, %s, %s)", (tenant_id, clean_name(name), clean_url(url), position))
 
 
 def list_links(conn, tenant_id: int) -> list[dict]:

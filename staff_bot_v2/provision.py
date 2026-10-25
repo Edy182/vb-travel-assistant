@@ -23,6 +23,7 @@ import psycopg
 
 import db
 from staff_bot_v2 import schema
+from staff_bot_v2.panel_links import seed_default_links
 
 # Tables of the old bot that `db.init_db()` creates and the new schema supersedes (document 19, "What it costs to change").
 OLD_BOT_TABLES = (
@@ -135,6 +136,7 @@ def create_franchise(conn, *, franchise: str, email: str, password: str, owner: 
         cur.execute("INSERT INTO vendedores (tenant_id, nombre, whatsapp, email, password_hash, es_dueno) VALUES (%s, %s, %s, %s, %s, TRUE) RETURNING id",
                     (tenant_id, owner_name, number, email, generate_password_hash(password)))
         (owner_id,) = cur.fetchone()
+        seed_default_links(cur, tenant_id)   # the portal buttons every franchise starts with (panel_links.DEFAULT_LINKS)
     conn.commit()
     return tenant_id, owner_id
 
