@@ -117,7 +117,7 @@ Content SID: `HX0ddbf20c49bb9c0cf8270c33e67d6e5c`. Submitted as UTILITY with `sc
 
 ## Another template, 2026-10-25: the check-in notice (`checkin_vuelo_v1`)
 
-The notice the owner of a sale gets one day before each leg of its trip (document 17, addendum of 2026-10-25), asking whether to write the message for the traveler. It is the only notice that carries the question inside its own buttons: nothing opened the 24-hour window before it. **Not submitted yet: Edgar approves the text first** (`scripts/plantilla_checkin.py` only shows it until it is run with `--enviar`).
+The notice the owner of a sale gets one day before each leg of its trip (document 17, addendum of 2026-10-25), asking whether to write the message for the traveler. It is the only notice that carries the question inside its own buttons: nothing opened the 24-hour window before it. **Submitted 2026-10-25, after Edgar approved the text:** Content SID `HXa6736670c9a6b3a56951a99d713398b4`, status `received` when sent (`scripts/plantilla_checkin.py --enviar`; its status: `--estado HXa6736670c9a6b3a56951a99d713398b4`).
 
 | Name | Body | Variables | Buttons |
 |---|---|---|---|
