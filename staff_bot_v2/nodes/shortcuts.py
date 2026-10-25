@@ -6,7 +6,7 @@ that costs ~0.0056 USD (Sonnet 5.5) and removes a way for the model to be wrong.
 1. A TAPPED BUTTON. Its id says everything (document 20):
    `c:<proposal>:ok|fix|no`         confirm, correct or discard a proposal
    `notice:<id>:done|postpone`      a reminder's buttons (request 10)
-   `notice:<id>:log_payment|cancel_sale|understood|still_interested|accepted|fell_through|close_quote|keep_open|resume|discard`   an automatic notice's buttons (request 14, `notice_flow`)
+   `notice:<id>:log_payment|cancel_sale|understood|still_interested|accepted|fell_through|close_quote|keep_open|resume|discard|write_message|skip_message`   an automatic notice's buttons (request 14, `notice_flow`)
    `draft:<kind>:<operation>:yes|no`  «¿Te redacto el mensaje para el cliente?» after an answered notice (`client_message`)
    `p:<question>:<n>` / `l:<question>:<n>`  an option of a pending question
    `q:<turn>:go|drop`               the waiting request's "Sí, sigue" / "Ya no"
@@ -95,7 +95,7 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
     if match:
         return Shortcut(_CONFIRM[match.group(2)], {"proposal_id": int(match.group(1))})
 
-    match = re.fullmatch(r"notice:(\d+):(done|postpone|log_payment|cancel_sale|understood|still_interested|accepted|fell_through|close_quote|keep_open|resume|discard)", button_id)
+    match = re.fullmatch(r"notice:(\d+):(done|postpone|log_payment|cancel_sale|understood|still_interested|accepted|fell_through|close_quote|keep_open|resume|discard|write_message|skip_message)", button_id)
     if match:
         notice_id, action = int(match.group(1)), match.group(2)
         route = "reminders" if action in ("done", "postpone") else "notices"   # a reminder's buttons, or a payment notice's (`notice_flow`)

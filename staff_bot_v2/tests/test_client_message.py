@@ -160,8 +160,9 @@ def test_a_made_up_id_is_a_stale_button_and_reaches_nothing(scene, button):
     assert "ya no" in text_of(scene.say(button=button)).lower() and scene.model.calls == 0
 
 
-def test_the_kinds_the_code_knows_are_the_kinds_the_router_of_taps_matches():
-    for kind in client_message.KINDS:
+def test_the_kinds_asked_by_id_are_the_kinds_the_router_of_taps_matches_and_the_check_in_is_asked_by_its_notice():
+    for kind in client_message.ID_KINDS:
         assert DRAFT_ID.fullmatch(button_id(kind, 1, "yes"))
     import re
-    assert set(re.search(r"draft:\(([a-z_|]+)\)", DRAFT_ID.pattern).group(1).split("|")) == set(client_message.KINDS)
+    assert set(re.search(r"draft:\(([a-z_|]+)\)", DRAFT_ID.pattern).group(1).split("|")) == set(client_message.ID_KINDS)
+    assert set(client_message.KINDS) == set(client_message.ID_KINDS) | {"checkin"}

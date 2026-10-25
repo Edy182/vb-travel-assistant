@@ -3312,6 +3312,33 @@ def avi_followup_no_to_the_message_says_va_and_writes_nothing(scene):
     return ("ok", "") if text_of(scene.say(button=no)) == "Va." else ("WRONG", "no is not «Va.»")
 
 
+# --- the check-in notice's «Sí, redáctalo» (document 17 addendum 2026-10-25, `client_message` kind `checkin`): the message for the traveler, for each leg of the trip ---
+
+def _checkin_message(scene, stage, must_say):
+    from datetime import date
+    from staff_bot_v2 import client_message
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    scene.conn.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status, sent_at) "
+                       "VALUES (%s, %s, 'checkin', %s, now(), now()::timestamp, %s, 'sent', now())", (scene.tenant, scene.person, operation_id, stage))
+    scene.conn.commit()
+    notice = scene.rows("SELECT max(id) FROM notifications WHERE tenant_id = %s")[0][0]
+    sent = scene.say(button=f"notice:{notice}:write_message")
+    text = text_of(sent)
+    facts = client_message.facts_of(scene.conn, scene.tenant, operation_id, scene.person, today=date.today(), leg=stage)["facts"]
+    if len(sent) != 1 or not client_message.acceptable(text, facts):
+        return "WRONG", f"the message does not pass the checks or is not one text: {text[:300]}"
+    missing = [word for word in must_say if word.lower() not in text.lower()]
+    return ("ok", "") if not missing else ("WRONG", f"the message lacks {missing}: {text[:300]}")
+
+
+def avi_checkin_writes_the_message_for_the_departure_and_it_passes_the_checks(scene):
+    return _checkin_message(scene, 1, ("Norma", "check-in"))
+
+
+def avi_checkin_writes_the_message_for_the_return_and_it_passes_the_checks(scene):
+    return _checkin_message(scene, 2, ("Norma", "check-in"))
+
+
 SCENARIOS = [v for k, v in sorted(globals().items())
              if callable(v) and k.split("_")[0] in ("send", "save", "topic", "greeting", "register", "messy", "convert", "query", "pay", "chg", "cnl", "sup", "rem", "avi", "ref", "clr")]
 

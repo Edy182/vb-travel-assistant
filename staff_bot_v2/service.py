@@ -276,7 +276,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
         conn = Connection(dsn)
         while not stop.wait(every):
             try:
-                sent = notify.tick(conn())
+                sent = notify.tick(conn(), templates=set(template_sids))
                 if sent:
                     log.info("notify: %s reminder(s) queued", sent)
             except Exception:

@@ -503,6 +503,17 @@ def _create_conversation_and_control(cur) -> None:
             created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+    # 2026-10-25 (Edgar): the check-in notice, one day before each flight (document 17). A database created before has the list without it: the constraint is replaced once (its definition tells whether it already has it).
+    cur.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = 'notifications'::regclass
+                       AND pg_get_constraintdef(oid) NOT LIKE '%checkin%') THEN
+                ALTER TABLE notifications DROP CONSTRAINT notifications_type_check;
+                ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+                    'requested_reminder', 'payment_due_soon', 'payment_overdue', 'upcoming_trip', 'quote_followup', 'draft_no_response', 'checkin'));
+            END IF;
+        END $$
+    """)
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_idempotency_key
         ON notifications (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL

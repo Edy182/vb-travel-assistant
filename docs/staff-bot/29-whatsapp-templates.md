@@ -114,3 +114,17 @@ Edgar (2026-10-23) asked for it after it came up that, when the owner adds someo
 | `acceso_equipo_v1` | Aviso de Voyage: {{1}} te dio acceso al equipo de {{2}}. Escríbeme por aquí para empezar. | 1 the owner's first name, 2 the agency name | none |
 
 Content SID: `HX0ddbf20c49bb9c0cf8270c33e67d6e5c`. Submitted as UTILITY with `scripts/plantilla_acceso_equipo.py --enviar`. Status when submitted: `received`. Note: `aviso_equipo_v1` (2026-10-19) was still `received` on 2026-10-23, four days later. Twilio documents `received` as «not yet in review by WhatsApp» and says it generally submits immediately, so a stay that long looks stuck on Twilio's side; a Twilio Support ticket is the next step if `acceso_equipo_v1` behaves the same.
+
+## Another template, 2026-10-25: the check-in notice (`checkin_vuelo_v1`)
+
+The notice the owner of a sale gets one day before each leg of its trip (document 17, addendum of 2026-10-25), asking whether to write the message for the traveler. It is the only notice that carries the question inside its own buttons: nothing opened the 24-hour window before it. **Not submitted yet: Edgar approves the text first** (`scripts/plantilla_checkin.py` only shows it until it is run with `--enviar`).
+
+| Name | Body | Variables | Buttons |
+|---|---|---|---|
+| `checkin_vuelo_v1` | Aviso de Voyage: mañana {{1}}. Si viaja en avión, hoy puede hacer su check-in en línea. ¿Te redacto el mensaje para avisarle? | 1 what happens tomorrow with the client («Julián Rivas viaja a Cancún» or «Julián Rivas regresa de Cancún»), 2 the notice's id | Sí, redáctalo (`notice:{{2}}:write_message`), No, gracias (`notice:{{2}}:skip_message`) |
+
+- **One variable for the whole phrase, not two side by side:** Meta does not accept variables next to each other, and the leg changes the verb («viaja a» / «regresa de»).
+- **«Si viaja en avión»:** the bot keeps no flights, so it cannot tell a flight from a bus or a stay with no transport; the person decides.
+- **Category UTILITY** (information about a booking that exists). Risk: Meta may reclassify it as MARKETING, as it did with three of the first six (`recordatorio_v1`, `seguimiento_cotizacion_v1`, `borrador_sin_respuesta_v1`); the text avoids anything that sells.
+- **After approval:** its SID goes into `TWILIO_TEMPLATE_SIDS` of the worker as `"checkin_vuelo_v1": "HX..."`. Until then the clock neither creates nor sends the notice (`notify.tick`, parameter `templates`), so the code is safe to deploy first.
+
