@@ -16,12 +16,20 @@ export const CLAVE_TEMA = "voyage:tema";
 const ICONO_ROSA = "/icon-rosa.svg";
 let iconoOriginal: string | null = null;
 
-/** El ícono de la pestaña sigue al tema: la ficha cian, o la brújula rosa sobre transparente. */
+/** El ícono de la pestaña sigue al tema: la ficha cian, o la brújula rosa sobre transparente. Se pone en TODOS los `<link rel="icon">`: Next vuelve a agregar el suyo (el cian) al cargar y al navegar, y con dos
+ * íconos el navegador puede quedarse con el equivocado (visto 2026-10-25: tras recargar con rosa guardado la pestaña tenía los dos). */
 function ponerIcono(tema: Tema) {
-  const enlace = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
-  if (!enlace) return;
-  if (iconoOriginal === null) iconoOriginal = enlace.getAttribute("href");
-  enlace.setAttribute("href", tema === "rosa" ? ICONO_ROSA : iconoOriginal ?? enlace.href);
+  const enlaces = document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]');
+  if (enlaces.length === 0) return;
+  if (iconoOriginal === null) {
+    const deNext = [...enlaces].find((e) => e.getAttribute("href") !== ICONO_ROSA);
+    iconoOriginal = deNext?.getAttribute("href") ?? null;
+  }
+  const destino = tema === "rosa" ? ICONO_ROSA : iconoOriginal;
+  if (destino === null) return;
+  enlaces.forEach((e) => {
+    if (e.getAttribute("href") !== destino) e.setAttribute("href", destino);   // solo si cambia: el observador de abajo no entra en ciclo
+  });
 }
 
 export function aplicarTema(tema: Tema) {
@@ -45,7 +53,13 @@ function suscribir(aviso: () => void) {
 
 /** Se monta una vez en el diseño raíz: pone el ícono de la pestaña del tema guardado (el color ya lo puso el guion del `<head>`). */
 export function TemaInicial() {
-  useEffect(() => ponerIcono(temaActual()), []);
+  useEffect(() => {
+    ponerIcono(temaActual());
+    // Si Next agrega o cambia un ícono después (al navegar), se vuelve a poner el del tema.
+    const observador = new MutationObserver(() => ponerIcono(temaActual()));
+    observador.observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
+    return () => observador.disconnect();
+  }, []);
   return null;
 }
 
