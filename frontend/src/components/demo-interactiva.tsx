@@ -38,7 +38,7 @@ type Contenido =
   | { tipo: "aviso"; titulo: string; texto: string; botones: string[] };
 
 type Paso = { quien: "persona" | "voyage"; espera: number; contenido: Contenido };
-type VistaPanel = "viajes" | "ventas" | "recordatorios";
+type VistaPanel = "viajes" | "ventas" | "recordatorios" | "avisos";
 type Escenario = { id: string; nombre: string; corto: string; resumen: string; pasos: Paso[]; panel: VistaPanel; modo?: "metricas" };
 
 const ESCENARIOS: Escenario[] = [
@@ -85,6 +85,25 @@ const ESCENARIOS: Escenario[] = [
       { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Dar seguimiento a Norma.", botones: ["Ya lo hice", "Posponer"] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Ya lo hice" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Anotado." } },
+    ],
+  },
+  {
+    id: "avisos",
+    nombre: "Avisos automáticos",
+    corto: "Avisos",
+    resumen: "Te avisa sin que se lo pidas",
+    panel: "avisos",
+    pasos: [
+      { quien: "voyage", espera: 700, contenido: { tipo: "hora", texto: "Lunes, 9:00" } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Aviso de Voyage", texto: "La cotización de Bianca Maya a Cancún lleva 3 días sin respuesta. Dime cómo va para actualizar su estado.", botones: ["Sigue interesado", "Aceptó", "Se cayó"] } },
+      { quien: "persona", espera: 1600, contenido: { tipo: "texto", texto: "Sigue interesado" } },
+      { quien: "voyage", espera: 1200, contenido: { tipo: "aviso", titulo: "", texto: "Anotado: sigue interesado. ¿Te redacto un mensaje para Bianca?", botones: ["Sí, redáctalo", "No, gracias"] } },
+      { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Sí, redáctalo" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "texto", texto: "Hola Bianca, ¿cómo estás? ¿Pudiste ver la cotización a Cancún que te mandé? Cualquier duda o cambio que quieras, aquí estoy. Ana, Viajes Demo" } },
+      { quien: "voyage", espera: 1800, contenido: { tipo: "hora", texto: "Sábado, 9:00" } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Aviso de Voyage", texto: "Mañana Bianca Maya viaja a Cancún. Si viaja en avión, hoy puede hacer su check-in en línea. ¿Te redacto el mensaje para avisarle?", botones: ["Sí, redáctalo", "No, gracias"] } },
+      { quien: "persona", espera: 1600, contenido: { tipo: "texto", texto: "Sí, redáctalo" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "texto", texto: "Hola Bianca, mañana 20 de diciembre sales a Cancún. Si vas en avión, hoy puedes hacer tu check-in en línea desde la página o la app de la aerolínea. Lleva tu identificación oficial. ¡Buen viaje! Ana, Viajes Demo" } },
     ],
   },
   // Without chat: the dashboard's own visuals, one after another (the same five shots as the franchise video, with made-up figures).
@@ -141,8 +160,8 @@ function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
       ) : null}
       {c.tipo === "aviso" ? (
         <span className="block">
-          <span className="block text-[13px] font-semibold text-slate-500">{c.titulo}</span>
-          <span className="mt-1 block">{c.texto}</span>
+          {c.titulo ? <span className="block text-[13px] font-semibold text-slate-500">{c.titulo}</span> : null}
+          <span className={`block ${c.titulo ? "mt-1" : ""}`}>{c.texto}</span>
           <span className="mt-3 flex flex-col gap-1.5" aria-hidden>
             {c.botones.map((boton) => (
               <span key={boton} className="rounded-lg border border-slate-200 bg-slate-50 py-2 text-center text-[14px] font-semibold text-cyan-700">{boton}</span>
@@ -200,7 +219,7 @@ function FilaViaje({ nombre, destino, monto, estado, nueva, aparte }: { nombre: 
 }
 
 function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
-  const listo = vista === "recordatorios" ? false : mostrados >= PANEL_DESDE[vista];
+  const listo = vista === "recordatorios" || vista === "avisos" ? false : mostrados >= PANEL_DESDE[vista];
   const apuntado = mostrados >= 4;   // «Recordatorios»: el nuevo ya está apuntado
   const hecho = mostrados >= 8;      // y ya se marcó como hecho
   return (
@@ -249,6 +268,22 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
             </AnimatePresence>
             <FilaViaje nombre="Pedir pasaportes a Marisol Gómez" destino="vie 30 oct · 9:00" monto="" estado="Pendiente" aparte />
             <FilaViaje nombre="Cobrar abono a Luis Ramos" destino="lun 2 nov · 11:00" monto="" estado="Pospuesto" aparte />
+          </ul>
+        </>
+      ) : null}
+      {vista === "avisos" ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Cifra etiqueta="Sin respuesta" valor={mostrados >= 3 ? "0" : "1"} resaltada={mostrados >= 2 && mostrados < 3} />
+            <Cifra etiqueta="Viajan mañana" valor={mostrados >= 8 ? "1" : "0"} resaltada={mostrados >= 8} />
+          </div>
+          <p className={ETIQUETA}>Avisos</p>
+          <ul className="space-y-2">
+            <AnimatePresence initial={false}>
+              {mostrados >= 8 ? <FilaViaje key="checkin" nombre="Bianca Maya" destino="Viaja mañana · Cancún" monto="" estado="Check-in" nueva /> : null}
+              {mostrados >= 2 ? <FilaViaje key="seguimiento" nombre="Bianca Maya" destino="Cancún · 3 días sin respuesta" monto="" estado={mostrados >= 3 ? "Sigue interesado" : "Sin respuesta"} nueva={mostrados < 3} /> : null}
+            </AnimatePresence>
+            <FilaViaje nombre="Diego Ríos" destino="Los Cabos · pago por vencer" monto="" estado="Aviso" aparte />
           </ul>
         </>
       ) : null}
