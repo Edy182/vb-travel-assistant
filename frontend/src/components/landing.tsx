@@ -34,6 +34,7 @@ import {
   CalendarClock,
   ClipboardPaste,
   FileText,
+  FileType,
   FolderOpen,
   Image as ImagenIcono,
   Link2,
@@ -84,6 +85,7 @@ const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: Mic, texto: "Nota de voz" },
   { icono: MessageCircle, texto: "Chat exportado" },
   { icono: FileText, texto: "PDF" },
+  { icono: FileType, texto: "Word" },
   { icono: ImagenIcono, texto: "Captura" },
   { icono: Link2, texto: "Enlace" },
 ];
