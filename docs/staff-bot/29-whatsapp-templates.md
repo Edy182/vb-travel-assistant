@@ -125,6 +125,7 @@ The notice the owner of a sale gets one day before each leg of its trip (documen
 
 - **One variable for the whole phrase, not two side by side:** Meta does not accept variables next to each other, and the leg changes the verb («viaja a» / «regresa de»).
 - **«Si viaja en avión»:** the bot keeps no flights, so it cannot tell a flight from a bus or a stay with no transport; the person decides.
+  **The message the person asks for does not repeat it (Edgar, 2026-10-26):** answering «Sí, redáctalo» is the person saying the client flies, so the drafted text says «hoy puedes hacer tu check-in en línea» plainly. Only the notice keeps the conditional; the template is unchanged.
 - **Category UTILITY** (information about a booking that exists). Risk: Meta may reclassify it as MARKETING, as it did with three of the first six (`recordatorio_v1`, `seguimiento_cotizacion_v1`, `borrador_sin_respuesta_v1`); the text avoids anything that sells.
 - **After approval:** its SID goes into `TWILIO_TEMPLATE_SIDS` of the worker as `"checkin_vuelo_v1": "HX..."`. Until then the clock neither creates nor sends the notice (`notify.tick`, parameter `templates`), so the code is safe to deploy first.
 
