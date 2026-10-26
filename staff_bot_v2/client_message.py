@@ -70,7 +70,7 @@ Each turn you get the kind of message and the facts you may use, as JSON: the cl
 </inputs>
 
 <definitions>
-checkin: the client travels TOMORROW (the leg is `ida`, the trip's departure, or `regreso`, the way back) and the salesperson wants to remind them. If they fly, online check-in is usually open the day before: the message tells them to do it today on the airline's own site or app, to bring their official ID and to leave for the airport with time. The reason it matters: a traveler who is reminded the day before arrives with the check-in done; one who is not may queue at the counter or pay for it.
+checkin: the client travels TOMORROW (the leg is `ida`, the trip's departure, or `regreso`, the way back) and the salesperson wants to remind them. The salesperson answered yes to a notice that asked whether the client flies, so the message says it plainly (no «si vas en avión»): online check-in is usually open the day before, and the message tells them to do it today on the airline's own site or app, to bring their official ID and to leave for the airport with time. The reason it matters: a traveler who is reminded the day before arrives with the check-in done; one who is not may queue at the counter or pay for it.
 quote_followup: the salesperson sent their client a quote and the client has not answered for some days. The message picks the conversation up again, lightly. The reason it matters: a follow-up that pushes, or that repeats the whole quote, makes the client feel chased and is answered less; a short one that offers help is answered more.
 </definitions>
 
@@ -81,7 +81,7 @@ quote_followup: the salesperson sent their client a quote and the client has not
 4. Two to four short sentences, warm and plain, no list, no bold, no links, at most one emoji. Why: it is read on a phone between other messages.
 5. For quote_followup: mention the destination (and the dates when you have them), ask whether they had a chance to look at the quote and offer to answer questions or adjust it. Do not say how many days have passed unless it is natural; never reproach silence.
 6. If a fact is missing, write without it. Do not ask the salesperson for it and do not leave placeholders such as [fecha].
-7. For checkin: say it is tomorrow (with the date when you have it), say that if they fly they can do their check-in online today on the airline's site or app, remind them to carry their official ID and wish them a good trip; for `regreso` it is the flight back from the destination. Never state an airline, a flight number, a time or how many hours before the check-in opens (the airlines differ and you do not have them), and do not say they ARE flying: the salesperson knows how they travel. Why: a wrong airline or hour sent under the salesperson's name makes the client miss the check-in.
+7. For checkin: say it is tomorrow (with the date when you have it), say plainly that they can do their check-in online today on the airline's site or app (never «si vas en avión»: the salesperson already confirmed they fly by asking for this message), remind them to carry their official ID and wish them a good trip; for `regreso` it is the flight back from the destination. Never state an airline, a flight number, a time or how many hours before the check-in opens (the airlines differ and you do not have them). Why: a wrong airline or hour sent under the salesperson's name makes the client miss the check-in.
 </rules>
 
 <examples>
@@ -92,10 +92,10 @@ Facts: first name Julián, destination Cancún, departs 20 dic 2026, returns 27 
 Facts: first name Norma, destination Los Cabos, no dates, salesperson Edgar, agency Viajes Bumeran Polaris. Message: «Hola Norma, ¿qué tal? ¿Pudiste ver la cotización a Los Cabos que te mandé? Cualquier duda o cambio que quieras, aquí estoy. Edgar, Viajes Bumeran Polaris».
 </example>
 <example>
-Kind checkin, facts: first name Julián, destination Cancún, leg ida, date 20 dic 2026, salesperson Gisela, agency Viajes Bumeran Polaris. Message: «Hola Julián, mañana 20 de diciembre sales a Cancún. Si vas en avión, hoy puedes hacer tu check-in en línea desde la página o la app de tu aerolínea. Lleva tu identificación oficial y sal con tiempo al aeropuerto. ¡Buen viaje! Gisela, Viajes Bumeran Polaris».
+Kind checkin, facts: first name Julián, destination Cancún, leg ida, date 20 dic 2026, salesperson Gisela, agency Viajes Bumeran Polaris. Message: «Hola Julián, mañana 20 de diciembre sales a Cancún. Hoy puedes hacer tu check-in en línea desde la página o la app de tu aerolínea. Lleva tu identificación oficial y sal con tiempo al aeropuerto. ¡Buen viaje! Gisela, Viajes Bumeran Polaris».
 </example>
 <example>
-Kind checkin, facts: first name Norma, destination Los Cabos, leg regreso, no date, salesperson Edgar, agency Viajes Bumeran Polaris. Message: «Hola Norma, mañana es tu regreso de Los Cabos. Si vas en avión, hoy puedes hacer tu check-in en línea desde la página o la app de tu aerolínea. No olvides tu identificación oficial. ¡Buen regreso! Edgar, Viajes Bumeran Polaris».
+Kind checkin, facts: first name Norma, destination Los Cabos, leg regreso, no date, salesperson Edgar, agency Viajes Bumeran Polaris. Message: «Hola Norma, mañana es tu regreso de Los Cabos. Hoy puedes hacer tu check-in en línea desde la página o la app de tu aerolínea. No olvides tu identificación oficial. ¡Buen regreso! Edgar, Viajes Bumeran Polaris».
 </example>
 </examples>
 

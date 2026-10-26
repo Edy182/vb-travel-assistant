@@ -15,7 +15,7 @@ from staff_bot_v2.tests.test_payment_flow import text_of
 from staff_bot_v2.tests.test_register_flow import conn  # noqa: F401
 from staff_bot_v2.tests.test_turn import scene  # noqa: F401
 
-GOOD = "Hola Norma, mañana 20 de diciembre sales a Los Cabos. Si vas en avión, hoy puedes hacer tu check-in en línea desde la app de tu aerolínea. Lleva tu identificación oficial. ¡Buen viaje! Test, Other franchise"
+GOOD = "Hola Norma, mañana 20 de diciembre sales a Los Cabos. Hoy puedes hacer tu check-in en línea desde la app de tu aerolínea. Lleva tu identificación oficial. ¡Buen viaje! Test, Other franchise"
 
 
 def a_round_trip(world, departure=date(2026, 10, 5), back=date(2026, 10, 12), client="Julián Rivas", **kw):
