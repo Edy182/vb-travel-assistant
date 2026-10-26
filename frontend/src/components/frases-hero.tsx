@@ -55,13 +55,13 @@ export function FrasesHero({ frases }: { frases: string[] }) {
 
   return (
     <>
-      <span className="grid text-cyan-900" aria-hidden>
+      <span className="grid text-slate-900" aria-hidden>
         {frases.map((f) => (
           <span key={f} className="invisible col-start-1 row-start-1">
             {f}
           </span>
         ))}
-        <span className="col-start-1 row-start-1 justify-self-start rounded-[0.45em] bg-cyan-100 ring-1 ring-cyan-200 px-[0.5em] pb-[0.08em] pt-[0.02em]">
+        <span className="col-start-1 row-start-1 justify-self-start px-[0.15em]" style={{ background: "linear-gradient(transparent 74%, var(--color-cyan-300) 74%, var(--color-cyan-300) 94%, transparent 94%)" }}>
           {visible}
           {reducido ? null : <span className="ml-0.5 inline-block h-[0.95em] w-[2px] translate-y-[0.12em] animate-[pulse_1s_steps(2,start)_infinite] bg-cyan-600" />}
         </span>
