@@ -50,7 +50,6 @@ const ESCENARIOS: Escenario[] = [
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
-      { quien: "persona", espera: 2200, contenido: { tipo: "texto", texto: "Es para Bianca Maya, comisión de $4,500" } },
       { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Bianca Maya"], ["Destino", "Cancún"], ["Precio", "$45,000"], ["Comisión", "$4,500"]] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Confirmar" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, la registré." } },
@@ -93,7 +92,7 @@ const ESCENARIOS: Escenario[] = [
 ];
 
 /** Cuántos pasos hay que haber mostrado para que cada pieza del panel aparezca (las filas nuevas y los resaltados). */
-const PANEL_DESDE = { viajes: 5, ventas: 4 } as const;
+const PANEL_DESDE = { viajes: 4, ventas: 4 } as const;
 
 
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
