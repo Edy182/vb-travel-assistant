@@ -55,7 +55,7 @@ export function FrasesHero({ frases }: { frases: string[] }) {
 
   return (
     <>
-      <span className="grid text-slate-900" aria-hidden>
+      <span className="grid text-[#8B6B2E]" aria-hidden>
         {frases.map((f) => (
           <span key={f} className="invisible col-start-1 row-start-1">
             {f}
