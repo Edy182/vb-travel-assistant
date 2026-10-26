@@ -57,8 +57,8 @@ const ESCENARIOS: Escenario[] = [
   },
   {
     id: "preguntar",
-    nombre: "Pregúntale a tu CRM",
-    corto: "Preguntar",
+    nombre: "Consulta tu CRM",
+    corto: "Consultar",
     resumen: "Pregunta por tus ventas",
     panel: "ventas",
     pasos: [
