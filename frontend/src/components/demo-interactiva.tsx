@@ -6,7 +6,7 @@
  * Un botón abre una ventana con dos mitades: a la izquierda la conversación de WhatsApp con Voyage y a la derecha el panel del CRM que se llena con ella. Hay tres escenarios (los que más pesan de lo que el producto hace hoy):
  * 1. **Registrar desde lo que ya tienen**: un PDF o una captura, Voyage propone la cotización y la persona confirma. Voyage REGISTRA la cotización del mayorista, no la genera ni le pone precio.
  * 2. **Pregúntale a tu CRM**: «¿cuánto llevo vendido este mes?», «¿cuál es el saldo de Norma?», «¿y mi comisión por cobrar?», con las cifras de la base. (Antes había un caso aparte, «Mis comisiones»: es una consulta como las demás, Edgar 2026-10-25.)
- * 3. **Recordatorios**: se crea uno por chat («recuérdame llamar a Norma el jueves a las 10»), llega el aviso a su hora con los botones «Ya lo hice» y «Posponer», y el panel muestra las cifras y la barra de estados de los recordatorios. Es lo que el producto hace hoy (doc 11).
+ * 3. **Recordatorios**: se crea uno por chat («recuérdame dar seguimiento a Norma el jueves a las 10»), llega el aviso a su hora con los botones «Ya lo hice» y «Posponer», y el panel muestra las cifras y la barra de estados de los recordatorios. Es lo que el producto hace hoy (doc 11).
  *
  * **Es una simulación guionada, no el bot en vivo, a propósito.** Un cuadro de texto libre conectado al modelo en una página pública es un gasto sin tope y una puerta de abuso (instrucciones escondidas, uso por terceros); además, lo que se ve aquí
  * son las frases que el bot de verdad escribe, y nada que no haga: no hay cifras de tiempo ni de ahorro (no se han medido para esta página), ni «cotiza solo». Los datos son ficticios y la ventana lo dice. Un escenario en vivo, con límites, sería otra
@@ -77,12 +77,12 @@ const ESCENARIOS: Escenario[] = [
     resumen: "Que nada se te pase",
     panel: "recordatorios",
     pasos: [
-      { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "Recuérdame llamar a Norma el jueves a las 10" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "tarjeta", titulo: "Esto entendí del recordatorio", pregunta: "¿Lo apunto así?", filas: [["Qué", "Llamar a Norma"], ["Cuándo", "Jueves, 10:00"]] } },
+      { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "Recuérdame dar seguimiento a Norma el jueves a las 10" } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "tarjeta", titulo: "Esto entendí del recordatorio", pregunta: "¿Lo apunto así?", filas: [["Qué", "Dar seguimiento a Norma"], ["Cuándo", "Jueves, 10:00"]] } },
       { quien: "persona", espera: 1400, contenido: { tipo: "texto", texto: "Confirmar" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, te aviso el jueves." } },
       { quien: "voyage", espera: 1800, contenido: { tipo: "hora", texto: "Jueves, 10:00" } },
-      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Llamar a Norma.", botones: ["Ya lo hice", "Posponer"] } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Dar seguimiento a Norma.", botones: ["Ya lo hice", "Posponer"] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Ya lo hice" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Anotado." } },
     ],
@@ -245,7 +245,7 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
           <p className={ETIQUETA}>Recordatorios</p>
           <ul className="space-y-2">
             <AnimatePresence initial={false}>
-              {apuntado ? <FilaViaje key="nuevo" nombre="Llamar a Norma" destino="Jueves, 10:00" monto="" estado={hecho ? "Hecho" : "Pendiente"} nueva /> : null}
+              {apuntado ? <FilaViaje key="nuevo" nombre="Dar seguimiento a Norma" destino="Jueves, 10:00" monto="" estado={hecho ? "Hecho" : "Pendiente"} nueva /> : null}
             </AnimatePresence>
             <FilaViaje nombre="Pedir pasaportes a Marisol Gómez" destino="vie 30 oct · 9:00" monto="" estado="Pendiente" aparte />
             <FilaViaje nombre="Cobrar abono a Luis Ramos" destino="lun 2 nov · 11:00" monto="" estado="Pospuesto" aparte />
