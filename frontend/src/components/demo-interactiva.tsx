@@ -185,10 +185,10 @@ function Escribiendo() {
 
 const ETIQUETA = "font-mono text-[11px] uppercase tracking-[.16em] text-slate-500";
 
-function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean }) {
+function Cifra({ etiqueta, valor, pie, resaltada, compacta }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean; compacta?: boolean }) {
   return (
     <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}>
-      <p className={ETIQUETA}>{etiqueta}</p>
+      <p className={compacta ? "whitespace-nowrap font-mono text-[10.5px] uppercase tracking-[.04em] text-slate-500" : ETIQUETA}>{etiqueta}</p>   {/* tres celdas por fila: la etiqueta no baja de línea */}
       <p className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{valor}</p>
       {pie ? <p className="text-[12.5px] text-slate-500">{pie}</p> : null}
     </motion.div>
@@ -257,9 +257,9 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
       {vista === "recordatorios" ? (
         <>
           <div className="grid grid-cols-3 gap-2">
-            <Cifra etiqueta="Abiertos" valor={hecho ? "3" : apuntado ? "4" : "3"} resaltada={apuntado && !hecho} />
-            <Cifra etiqueta="Vencen hoy" valor="1" />
-            <Cifra etiqueta="Hechos" valor={hecho ? "6" : "5"} resaltada={hecho} />
+            <Cifra compacta etiqueta="Abiertos" valor={hecho ? "3" : apuntado ? "4" : "3"} resaltada={apuntado && !hecho} />
+            <Cifra compacta etiqueta="Vencen hoy" valor="1" />
+            <Cifra compacta etiqueta="Hechos" valor={hecho ? "6" : "5"} resaltada={hecho} />
           </div>
           <p className={ETIQUETA}>Recordatorios</p>
           <ul className="space-y-2">
