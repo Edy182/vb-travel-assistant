@@ -86,7 +86,7 @@ const ESCENARIOS: Escenario[] = [
       { quien: "voyage", espera: 1800, contenido: { tipo: "hora", texto: "Sábado, 9:00" } },
       { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Aviso de Voyage", texto: "Mañana Bianca Maya viaja a Cancún. Si viaja en avión, hoy puede hacer su check-in en línea. ¿Te redacto el mensaje para avisarle?", botones: ["Sí, redáctalo", "No, gracias"] } },
       { quien: "persona", espera: 1600, contenido: { tipo: "texto", texto: "Sí, redáctalo" } },
-      { quien: "voyage", espera: 1700, contenido: { tipo: "texto", texto: "Hola Bianca, mañana 20 de diciembre sales a Cancún. Si vas en avión, hoy puedes hacer tu check-in en línea desde la página o la app de la aerolínea. Lleva tu identificación oficial. ¡Buen viaje! Ana" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "texto", texto: "Hola Bianca, mañana 20 de diciembre sales a Cancún. Hoy puedes hacer tu check-in en línea desde la página o la app de tu aerolínea. Lleva tu identificación oficial y sal con tiempo al aeropuerto. ¡Buen viaje! Ana" } },
     ],
   },
   {
