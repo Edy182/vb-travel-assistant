@@ -16,7 +16,9 @@ langgraph reads it once at import, so setting it from Python is too late (docume
 
 Environment (names of the old bot are kept where the thing is the same):
     DATABASE_URL                 Postgres (also `DATABASE_PUBLIC_URL` locally)
-    TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER
+    TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER   (Twilio: not needed once the worker has Meta's credentials)
+    META_ACCESS_TOKEN, META_PHONE_NUMBER_ID, META_APPROVED_TEMPLATES   the worker sends and fetches files through Meta's Cloud API when the first two are set (a JSON list of the approved templates)
+    META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN, META_PHONE_NUMBER_ID   the web service opens `/webhook/meta` when all three are set
     PUBLIC_BASE_URL              the https address Twilio calls and links are built on
     DOWNLOAD_LINK_SECRET         16+ characters, signs the download links
     BUCKET, ENDPOINT, ACCESS_KEY_ID, SECRET_ACCESS_KEY, REGION   the Railway Bucket (`storage.from_env`)
@@ -38,7 +40,7 @@ import time
 
 import psycopg
 
-from staff_bot_v2 import inbound, llm, observability, outbound, rates, spend, storage as storage_module, twilio_content
+from staff_bot_v2 import inbound, llm, meta_whatsapp, observability, outbound, rates, spend, storage as storage_module, twilio_content
 from staff_bot_v2.nodes.classify_request import ROUTER_MODEL
 from staff_bot_v2.nodes.read_material import READ_MATERIAL_MODEL
 from staff_bot_v2.runner import make_process_batch
@@ -214,14 +216,17 @@ def make_web_app():
     """The gunicorn factory: `gunicorn "staff_bot_v2.service:make_web_app()"`."""
     from staff_bot_v2.webhook import create_app
     configure_web_logging()
-    env = require_env("TWILIO_AUTH_TOKEN", "PUBLIC_BASE_URL")
+    env = require_env("PUBLIC_BASE_URL")
+    twilio_token = os.environ.get("TWILIO_AUTH_TOKEN", "")   # optional once the number is on Meta; `create_app` refuses to start with neither provider
+    meta_hook = meta_whatsapp.webhook_settings()
+    log.info("whatsapp doors (web): twilio=%s meta=%s", "on" if twilio_token else "off", "on" if meta_hook else "off")
     dsn = database_url()
     from staff_bot_v2 import alerts
     alerter = alerts.from_env()
     alerts.configure(alerter)                                           # unhandled errors of the panel and the webhook (document 43)
     log.info("failure alerts (web): %s", "on (Slack)" if alerter else "off (ALERT_WEBHOOK_URL is not set)")
     return create_app(get_conn=lambda: psycopg.connect(dsn), storage=storage_module.from_env(),
-                      auth_token=env["TWILIO_AUTH_TOKEN"], public_base_url=env["PUBLIC_BASE_URL"],
+                      auth_token=twilio_token, public_base_url=env["PUBLIC_BASE_URL"], meta_whatsapp=meta_hook,
                       close_connections=True, debug_token=os.environ.get("DEBUG_TOKEN", ""), panel_secret=os.environ.get("PANEL_SESSION_SECRET", ""), rates_fetch=rates.fetch_from_api,
                       meta_probe={"verify_token": os.environ.get("META_PROBE_VERIFY_TOKEN", ""), "app_secret": os.environ.get("META_PROBE_APP_SECRET", ""),
                                   "access_token": os.environ.get("META_PROBE_ACCESS_TOKEN", "")})
@@ -230,8 +235,8 @@ def make_web_app():
 def run_worker(stop: threading.Event | None = None) -> None:
     from langgraph.checkpoint.postgres import PostgresSaver
     require_strict_msgpack()
-    env = require_env("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_NUMBER", "PUBLIC_BASE_URL",
-                      "ANTHROPIC_API_KEY")
+    use_meta = meta_whatsapp.configured()
+    env = require_env("PUBLIC_BASE_URL", "ANTHROPIC_API_KEY", *(() if use_meta else ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_NUMBER")))
     dsn = database_url()
     stop = stop or threading.Event()
     store = storage_module.from_env()
@@ -254,13 +259,20 @@ def run_worker(stop: threading.Event | None = None) -> None:
     agent_model = model_from_env("AGENT_MODEL", AGENT_MODEL)   # the front-door agent (document 50, 2026-10-19): Haiku 5.5 in the pilot (29 of 31 runs right, a fiftieth of the cost of the fixed steps); the variable only changes the model
     agent_adapter = llm.AnthropicAdapter(env["ANTHROPIC_API_KEY"], model=agent_model)
     log.info("front-door agent=%s", agent_model)
-    fetch = TwilioMediaFetcher(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])
-    content_sids = twilio_content.parse_sids(os.environ.get("TWILIO_CONTENT_SIDS"))  # a malformed one stops the start, not the first message
-    template_sids = twilio_content.parse_template_sids(os.environ.get("TWILIO_TEMPLATE_SIDS"))   # only the templates Meta approved: until then nothing bot-initiated is sent
-    provider = outbound.TwilioSendProvider(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"],
-                                           env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids, template_sids=template_sids,
-                                           status_callback=env["PUBLIC_BASE_URL"].rstrip("/") + "/webhook/whatsapp/status")   # Twilio reports each message's fate here (delivered, undelivered, failed)
-    log.info("buttons: %s", "real (%s templates)" % len(content_sids) if content_sids else "numbered text (TWILIO_CONTENT_SIDS is not set)")
+    if use_meta:
+        approved = meta_whatsapp.approved_templates(os.environ.get("META_APPROVED_TEMPLATES"))   # a malformed list stops the start; only the templates Meta approved are ever sent
+        fetch = meta_whatsapp.MetaMediaFetcher(os.environ["META_ACCESS_TOKEN"])
+        provider = meta_whatsapp.MetaSendProvider(os.environ["META_ACCESS_TOKEN"], os.environ["META_PHONE_NUMBER_ID"], approved=approved)   # Meta reports each message's fate to the web service's `/webhook/meta`
+        log.info("whatsapp: Meta Cloud API (number id %s, %s approved templates); buttons are real reply buttons", os.environ["META_PHONE_NUMBER_ID"], len(approved))
+    else:
+        fetch = TwilioMediaFetcher(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"])
+        content_sids = twilio_content.parse_sids(os.environ.get("TWILIO_CONTENT_SIDS"))  # a malformed one stops the start, not the first message
+        template_sids = twilio_content.parse_template_sids(os.environ.get("TWILIO_TEMPLATE_SIDS"))   # only the templates Meta approved: until then nothing bot-initiated is sent
+        approved = set(template_sids)
+        provider = outbound.TwilioSendProvider(env["TWILIO_ACCOUNT_SID"], env["TWILIO_AUTH_TOKEN"],
+                                               env["TWILIO_WHATSAPP_NUMBER"], content_sids=content_sids, template_sids=template_sids,
+                                               status_callback=env["PUBLIC_BASE_URL"].rstrip("/") + "/webhook/whatsapp/status")   # Twilio reports each message's fate here (delivered, undelivered, failed)
+        log.info("buttons: %s", "real (%s templates)" % len(content_sids) if content_sids else "numbered text (TWILIO_CONTENT_SIDS is not set)")
 
     def send_forever():
         try:
@@ -276,7 +288,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
         conn = Connection(dsn)
         while not stop.wait(every):
             try:
-                sent = notify.tick(conn(), templates=set(template_sids))
+                sent = notify.tick(conn(), templates=set(approved))
                 if sent:
                     log.info("notify: %s reminder(s) queued", sent)
             except Exception:
@@ -286,11 +298,11 @@ def run_worker(stop: threading.Event | None = None) -> None:
         checkpointer.setup()
         graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter, query_adapter, agent_adapter, message_adapter=agent_adapter)   # the message for a client (client_message) is written by the front-door agent's model: Haiku 5.5, small and cheap, and the person edits it before sending
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
-        if "recordatorio_v1" in template_sids:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is
+        if "recordatorio_v1" in approved:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is
             threading.Thread(target=clock_forever, name="clock", daemon=True).start()
             log.info("clock: on (reminders are sent with the template %s)", "recordatorio_v1")
         else:
-            log.info("clock: off (TWILIO_TEMPLATE_SIDS has no recordatorio_v1: the reminders wait)")
+            log.info("clock: off (the approved templates have no recordatorio_v1: the reminders wait)")
         log.info("worker started")
         from staff_bot_v2 import maintenance
         pruner = Pruner(get_conn, prune=make_maintenance(store, delete_proofs=maintenance.proof_cleanup_enabled(os.environ)))
