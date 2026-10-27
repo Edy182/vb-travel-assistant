@@ -90,7 +90,7 @@ def test_an_image_is_selected_for_the_model_a_zip_and_a_file_that_did_not_arrive
     prepared = prepare_material("", [attach(tmp_path, "captura.png", "image/png", b"\x89PNG\r\n\x1a\n"), attach(tmp_path, "chat.zip", "application/zip", b"PK\x03\x04"),
                                      {"name": "perdido.pdf", "mime": "application/pdf", "size_bytes": 10, "path": None}])
     assert [(f.name, f.kind, f.media_type) for f in prepared.for_model] == [("captura.png", "image", "image/png")]
-    assert [n.split(": ", 1)[1] for n in prepared.notes] == ["no leo este tipo de archivo; mándame una captura, un PDF o el texto.", "no me llegó el archivo."]
+    assert [n.split(": ", 1)[1] for n in prepared.notes] == ["no leo este tipo de archivo; mándame una captura, un PDF, un Word (.docx) o el texto.", "no me llegó el archivo."]
 
 
 def test_a_heavy_image_and_more_images_than_the_cap_are_said_not_sent(tmp_path):

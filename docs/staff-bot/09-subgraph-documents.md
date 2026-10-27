@@ -38,9 +38,8 @@ twice) only has its fingerprint half until `check_duplicate` exists.
   the one declared. Signatures come from the Wikipedia "List of file signatures" (third party, but the byte
   values are standard): PDF `%PDF-`, JPEG `FF D8 FF`, PNG `89 50 4E 47 0D 0A 1A 0A`, WebP `RIFF....WEBP`
   (marker at offset 8), ZIP `PK 03 04`. Plain text is checked as UTF-8 with no NUL bytes.
-- **Allowlist (our decision, reversible):** PDF, JPEG, PNG, WebP, and exported chats (.txt, .zip). Office
-  files (doc, docx, xlsx, pptx) stay out even though WhatsApp allows them: a docx is a zip, and letting one in
-  needs inspecting the archive. A wholesaler sending Word or Excel gets a "not supported" reply for now (the plan to accept them is in "Deliberately pending: Word, Excel and PowerPoint" below).
+- **Allowlist (our decision, reversible):** PDF, JPEG, PNG, WebP, exported chats (.txt, .zip) and, since 2026-10-26 (Edgar), Word `.docx` (see "Word: built 2026-10-26" below). The other Office
+  files (the old binary .doc, xlsx, pptx, the macro-enabled .docm) stay out even though WhatsApp allows them. A wholesaler sending Excel or PowerPoint gets a "not supported" reply for now (the plan to accept them is in "Deliberately pending: Word, Excel and PowerPoint" below).
 - **Zip contents are not inspected here** (document 34, section B.3, now says how they are read: only the largest `.txt`, in memory, bounded; and that a zip can only arrive through the upload page). Whoever reads an exported chat must bound how much it
   decompresses. No number is set: no source backs one.
 - **`[NEEDS CLARIFICATION]` size limit.** The design says 16 MB. Twilio's media guidance
@@ -247,7 +246,22 @@ the body as bytes and forwarding `Content-Disposition`. With the fix, the check 
 `application/pdf`, `inline`, byte-identical, and the PDF viewer shows the page. It also checks that no session and
 another franchise get nothing, and that the signed link works, expires and refuses a forged token.
 
-## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built)
+## Word: built 2026-10-26 (Edgar: «por qué no leemos Word?», then «seguimos con lo de Word»)
+Only `.docx`; Excel and PowerPoint remain pending below. Built by items 1, 2, 3, 5 and 6 of the plan below, with ONE declared deviation:
+- **Item 4 («don't transcribe them») is reversed by Edgar's decision.** The landing already lists Word among the formats and a wholesaler's quote often arrives as a Word. The text of `word/document.xml` is read locally by
+  `prepare_material` (paragraphs, tabs, line breaks, table rows as one line with tab-separated cells; no model, no new dependency: `zipfile` and `xml.etree`), and a Word that was read is kept as a source file like a PDF (document 34, D10).
+  The untrusted-content path this opens (document 24) is bounded as follows: `validate_file` accepts it only if the archive holds `[Content_Types].xml` and `word/document.xml`, no `vbaProject.bin` (any case) and at most
+  `MAX_DOCX_ENTRIES` (1,000, ours) entries; the file is at most 5 MB, the decompressed XML part at most 5 MB (read through a reader that stops there) and the text at most 40,000 characters (a guess standing for the ten pages of a PDF);
+  a part that declares a DTD or an entity is refused BEFORE parsing (Python warns that Expat older than 2.7.2 may be vulnerable to billion laughs and quadratic blowup), and so is one that is UTF-16 (it would hide the markers).
+- **Not read:** headers, footers, footnotes, text deleted with tracked changes, field codes, and pictures. A Word with only pictures says so and asks for a screenshot or a PDF. A text box is read once (Word writes it twice, `mc:Fallback` is skipped).
+  A password-protected Word (an OLE container, not a zip) is said, not decrypted.
+- **Handing back:** a stored Word is delivered as a download link, not as an attachment (`ATTACHABLE_MIMES` is unchanged: PDF, JPEG, PNG).
+- **Heuristics with a name:** the three caps above and the table layout (a tab between cells) are untested guesses; real Words from a wholesaler replace them. **Residual error:** a Word whose numbers live in a drawing or a header is
+  read without them, and the confirmation summary is the last barrier, as for a PDF.
+- **Tests:** `staff_bot_v2/tests/test_word_files.py` (real archives built in the test: structure, macros, entry cap, DTD, UTF-16, caps, tracked changes, text boxes, tables) and one through the agent's `read_files` in `test_agent_files.py`.
+  No real-model scenario was run: nothing about the model's prompt changed, and the greeting already says «PDF o documento».
+
+## Deliberately pending: Word, Excel and PowerPoint (decided 2026-09-28: written down, not built; Word was built 2026-10-26, see above)
 Edgar thinks they may need to be accepted later. Nothing is built now: the real base rate is N=4 (the old bot's
 `documentos` table has 3 PDFs and 1 JPEG), so there's no evidence yet that wholesalers send Office files. The plan
 for the day it's needed:
