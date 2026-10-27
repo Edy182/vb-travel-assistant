@@ -117,14 +117,14 @@ def reply_rows(scene, operation):
 def test_still_interested_keeps_the_quote_writes_the_dated_answer_and_says_when_it_will_ask_again(scene):
     operation = a_quote_op(scene)
     notice = a_notice(scene, operation, kind="quote_followup")
-    assert text_of(scene.say(button=f"notice:{notice}:still_interested")) == "Anotado: sigue interesado. Te vuelvo a avisar en 3 días."
+    assert text_of(scene.say(button=f"notice:{notice}:still_interested")).startswith("Anotado: sigue interesado. Te vuelvo a avisar en 3 días.")   # and asks whether to write the message (test_client_message)
     assert reply_rows(scene, operation) == [(scene.person, str(notice), "still_interested", "ok")] and status_of(scene, notice) == "done" and scene.model.calls == 0
     assert values(scene, operation, "type", "status") == ("quote", "active")
 
 
 def test_the_third_notice_says_the_question_of_closing_comes_next(scene):
     notice = a_notice(scene, a_quote_op(scene), kind="quote_followup", stage=3)
-    assert text_of(scene.say(button=f"notice:{notice}:still_interested")) == "Anotado: sigue interesado. En 3 días te pregunto si la cierro."
+    assert text_of(scene.say(button=f"notice:{notice}:still_interested")).startswith("Anotado: sigue interesado. En 3 días te pregunto si la cierro.")
 
 
 def test_accepted_writes_the_answer_and_starts_converting_the_quote_asking_only_what_a_sale_lacks(scene):

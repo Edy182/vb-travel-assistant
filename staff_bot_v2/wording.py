@@ -431,7 +431,7 @@ def result_messages(result: Result) -> list[OutputMessage]:
 REJECTION_REASON = {
     "empty": "el archivo llegó vacío. Mándalo otra vez.",
     "too_large": "el archivo pesa más de 16 MB. Mándalo más ligero.",
-    "type_not_allowed": "solo guardo PDF, imágenes (JPG, PNG, WebP) y chats exportados (txt o zip).",
+    "type_not_allowed": "solo guardo PDF, Word (.docx), imágenes (JPG, PNG, WebP) y chats exportados (txt o zip).",
     "signature_mismatch": "el archivo no es lo que dice ser. Revísalo y mándalo otra vez.",
     "not_text": "no pude leer el archivo de texto. Mándalo otra vez.",
 }

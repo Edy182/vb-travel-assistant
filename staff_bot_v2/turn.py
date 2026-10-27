@@ -56,7 +56,8 @@ def _result(kind: ResultType, **data) -> dict:
 def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url: str,
                     router_adapter: llm.ProviderAdapter | None = None, register_adapter: llm.ProviderAdapter | None = None,
                     query_adapter: llm.ProviderAdapter | None = None, documents_agent_adapter: llm.ProviderAdapter | None = None,
-                    change_agent_adapter: llm.ProviderAdapter | None = None, agent_adapter: llm.ProviderAdapter | None = None):
+                    change_agent_adapter: llm.ProviderAdapter | None = None, agent_adapter: llm.ProviderAdapter | None = None,
+                    message_adapter: llm.ProviderAdapter | None = None):
     """The (uncompiled) `StateGraph` of a turn. `get_conn` gives a database connection (never in the
     state); `adapter` is the model of the document nodes; `router_adapter` the one of `understand`'s
     classifier (it defaults to `adapter`; production gives it the stronger model, document 13); `register_adapter` the one that
@@ -209,7 +210,7 @@ def make_turn_graph(get_conn, adapter: llm.ProviderAdapter, storage, *, base_url
     graph.add_node("change", change_flow.make_change(get_conn, adapter, change_agent_adapter).compile())
     graph.add_node("upload_link", upload_link)
     graph.add_node("chat_uploaded", chat_uploaded, retry_policy=DB_RETRY)
-    graph.add_node("notices", notice_flow.make_notices(get_conn, register_model, storage).compile())
+    graph.add_node("notices", notice_flow.make_notices(get_conn, register_model, storage, message_adapter or register_model).compile())
     graph.add_node("suppliers", supplier_flow.make_suppliers(get_conn, adapter, register_model).compile())
     graph.add_node("reminders", reminder_flow.make_reminders(get_conn, adapter, register_model).compile())
     graph.add_node("register", register_flow.make_register(get_conn, register_model, storage, base_url).compile())

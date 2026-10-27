@@ -194,11 +194,13 @@ class Connection:
 
 def make_graph(get_conn, adapter: llm.ProviderAdapter, router_adapter: llm.ProviderAdapter, store, checkpointer,
                base_url: str, register_adapter: llm.ProviderAdapter | None = None, documents_agent_adapter: llm.ProviderAdapter | None = None,
-               change_agent_adapter: llm.ProviderAdapter | None = None, query_adapter: llm.ProviderAdapter | None = None, agent_adapter: llm.ProviderAdapter | None = None):
+               change_agent_adapter: llm.ProviderAdapter | None = None, query_adapter: llm.ProviderAdapter | None = None, agent_adapter: llm.ProviderAdapter | None = None,
+               message_adapter: llm.ProviderAdapter | None = None):
     from staff_bot_v2.turn import make_turn_graph
     return make_turn_graph(get_conn, adapter, store, base_url=base_url, router_adapter=router_adapter,
                            register_adapter=register_adapter, documents_agent_adapter=documents_agent_adapter,
-                           change_agent_adapter=change_agent_adapter, query_adapter=query_adapter, agent_adapter=agent_adapter).compile(checkpointer=checkpointer)
+                           change_agent_adapter=change_agent_adapter, query_adapter=query_adapter, agent_adapter=agent_adapter,
+                           message_adapter=message_adapter).compile(checkpointer=checkpointer)
 
 
 def configure_web_logging() -> None:
@@ -274,7 +276,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
         conn = Connection(dsn)
         while not stop.wait(every):
             try:
-                sent = notify.tick(conn())
+                sent = notify.tick(conn(), templates=set(template_sids))
                 if sent:
                     log.info("notify: %s reminder(s) queued", sent)
             except Exception:
@@ -282,7 +284,7 @@ def run_worker(stop: threading.Event | None = None) -> None:
 
     with PostgresSaver.from_conn_string(dsn) as checkpointer:
         checkpointer.setup()
-        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter, query_adapter, agent_adapter)
+        graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter, query_adapter, agent_adapter, message_adapter=agent_adapter)   # the message for a client (client_message) is written by the front-door agent's model: Haiku 5.5, small and cheap, and the person edits it before sending
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         if "recordatorio_v1" in template_sids:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is
             threading.Thread(target=clock_forever, name="clock", daemon=True).start()

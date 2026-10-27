@@ -34,6 +34,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
 
 from staff_bot_v2 import download_links, llm, spend  # noqa: E402
+from staff_bot_v2.service import AGENT_MODEL  # noqa: E402   # the model that writes the message for a client in production (`message_adapter`)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the guard sits next to this file, also when another module imports the runner
 import spend_guard  # noqa: E402  (next to this file: the limit on what a run may spend)
 from staff_bot_v2.dev import prepare_test_database  # noqa: E402
@@ -88,7 +89,8 @@ def build(conn, tmp, meter, key):
         router_adapter=Metered(llm.AnthropicAdapter(key, model=ROUTER_MODEL), meter),
         register_adapter=Metered(llm.AnthropicAdapter(key, model=READ_MATERIAL_MODEL), meter),
         documents_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["DOCUMENTS_AGENT_MODEL"]), meter) if os.environ.get("DOCUMENTS_AGENT_MODEL") else None,
-        change_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["CHANGE_AGENT_MODEL"]), meter) if os.environ.get("CHANGE_AGENT_MODEL") else None).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
+        change_agent_adapter=Metered(llm.AnthropicAdapter(key, model=os.environ["CHANGE_AGENT_MODEL"]), meter) if os.environ.get("CHANGE_AGENT_MODEL") else None,
+        message_adapter=Metered(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter)).compile(checkpointer=InMemorySaver())  # like production: the state (the operation in focus) lives between turns
     config = {"configurable": {"thread_id": f"{scene.tenant}:{scene.person}"}}
 
     class Threaded:  # the scene calls `graph.invoke(input)`; production gives every call the person's thread
@@ -3279,6 +3281,62 @@ def rem_for_someone_who_is_not_an_owner_is_not_shown_what_was_assigned(scene):
     scene.say(button=proposal_button(sent, "ok"), role="owner")
     shown = text_of(scene.say("Que recordatorios he asignado"))   # a salesperson
     return ("ok", "") if "valerie" not in shown.lower() else ("WRONG", shown[:300])
+
+
+# --- «¿Te redacto el mensaje para el cliente?» after «Sigue interesado» (document 17, `client_message`): the question, the message the model writes, and «No, gracias» ---
+
+def avi_followup_offers_the_message_and_the_message_passes_the_checks(scene):
+    from datetime import date
+    from staff_bot_v2 import client_message
+    operation_id = norma_quote(scene)
+    notice = _payment_notice(scene, operation_id, kind="quote_followup")
+    offer = scene.say(button=f"notice:{notice}:still_interested")
+    kind, body = offer[0]
+    if kind != "buttons" or "¿Te redacto un mensaje para Norma?" not in body["body"]:
+        return "WRONG", f"no offer: {text_of(offer)[:200]}"
+    yes = next(b["id"] for b in body["buttons"] if b["label"].startswith("Sí"))
+    sent = scene.say(button=yes)
+    text = text_of(sent)
+    facts = client_message.facts_of(scene.conn, scene.tenant, operation_id, scene.person, today=date.today())["facts"]
+    if len(sent) != 1 or not client_message.acceptable(text, facts):
+        return "WRONG", f"the message does not pass the checks or is not one text: {text[:300]}"
+    missing = [word for word in ("Norma", "Los Cabos") if word not in text]
+    return ("ok", "") if not missing else ("WRONG", f"the message lacks {missing}: {text[:300]}")
+
+
+def avi_followup_no_to_the_message_says_va_and_writes_nothing(scene):
+    operation_id = norma_quote(scene)
+    notice = _payment_notice(scene, operation_id, kind="quote_followup")
+    offer = scene.say(button=f"notice:{notice}:still_interested")
+    no = next(b["id"] for b in offer[0][1]["buttons"] if b["label"].startswith("No"))
+    return ("ok", "") if text_of(scene.say(button=no)) == "Va." else ("WRONG", "no is not «Va.»")
+
+
+# --- the check-in notice's «Sí, redáctalo» (document 17 addendum 2026-10-25, `client_message` kind `checkin`): the message for the traveler, for each leg of the trip ---
+
+def _checkin_message(scene, stage, must_say):
+    from datetime import date
+    from staff_bot_v2 import client_message
+    operation_id = seed_sale(scene, "Norma Beltrán Ríos", "Los Cabos", price="50000")
+    scene.conn.execute("INSERT INTO notifications (tenant_id, vendedor_id, type, operation_id, expires_at, expires_local, stage, status, sent_at) "
+                       "VALUES (%s, %s, 'checkin', %s, now(), now()::timestamp, %s, 'sent', now())", (scene.tenant, scene.person, operation_id, stage))
+    scene.conn.commit()
+    notice = scene.rows("SELECT max(id) FROM notifications WHERE tenant_id = %s")[0][0]
+    sent = scene.say(button=f"notice:{notice}:write_message")
+    text = text_of(sent)
+    facts = client_message.facts_of(scene.conn, scene.tenant, operation_id, scene.person, today=date.today(), leg=stage)["facts"]
+    if len(sent) != 1 or not client_message.acceptable(text, facts):
+        return "WRONG", f"the message does not pass the checks or is not one text: {text[:300]}"
+    missing = [word for word in must_say if word.lower() not in text.lower()]
+    return ("ok", "") if not missing else ("WRONG", f"the message lacks {missing}: {text[:300]}")
+
+
+def avi_checkin_writes_the_message_for_the_departure_and_it_passes_the_checks(scene):
+    return _checkin_message(scene, 1, ("Norma", "check-in"))
+
+
+def avi_checkin_writes_the_message_for_the_return_and_it_passes_the_checks(scene):
+    return _checkin_message(scene, 2, ("Norma", "check-in"))
 
 
 SCENARIOS = [v for k, v in sorted(globals().items())

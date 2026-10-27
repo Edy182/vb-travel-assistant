@@ -6,11 +6,13 @@
  * Un botón abre una ventana con dos mitades: a la izquierda la conversación de WhatsApp con Voyage y a la derecha el panel del CRM que se llena con ella. Hay tres escenarios (los que más pesan de lo que el producto hace hoy):
  * 1. **Registrar desde lo que ya tienen**: un PDF o una captura, Voyage propone la cotización y la persona confirma. Voyage REGISTRA la cotización del mayorista, no la genera ni le pone precio.
  * 2. **Pregúntale a tu CRM**: «¿cuánto llevo vendido este mes?», «¿cuál es el saldo de Norma?», «¿y mi comisión por cobrar?», con las cifras de la base. (Antes había un caso aparte, «Mis comisiones»: es una consulta como las demás, Edgar 2026-10-25.)
- * 3. **Recordatorios**: se crea uno por chat («recuérdame llamar a Norma el jueves a las 10»), llega el aviso a su hora con los botones «Ya lo hice» y «Posponer», y el panel muestra las cifras y la barra de estados de los recordatorios. Es lo que el producto hace hoy (doc 11).
+ * 3. **Recordatorios**: se crea uno por chat («recuérdame dar seguimiento a Norma el jueves a las 10»), llega el aviso a su hora con los botones «Ya lo hice» y «Posponer», y el panel muestra las cifras y la barra de estados de los recordatorios. Es lo que el producto hace hoy (doc 11).
  *
  * **Es una simulación guionada, no el bot en vivo, a propósito.** Un cuadro de texto libre conectado al modelo en una página pública es un gasto sin tope y una puerta de abuso (instrucciones escondidas, uso por terceros); además, lo que se ve aquí
  * son las frases que el bot de verdad escribe, y nada que no haga: no hay cifras de tiempo ni de ahorro (no se han medido para esta página), ni «cotiza solo». Los datos son ficticios y la ventana lo dice. Un escenario en vivo, con límites, sería otra
  * versión.
+ *
+ * 4. **Métricas** (2026-10-25, Edgar): sin chat; las cinco tomas del tablero (cifras, destinos, seguimiento, por cobrar, viajes por salir) una tras otra, con cifras inventadas como todo lo demás.
  *
  * **Al terminar un escenario** sale la tarjeta de cierre con un solo botón, «Pedir acceso»: abre un chat de WhatsApp (en una pestaña nueva) con el texto ya escrito y una referencia al final (`ref: demo`) para saber por dónde llegan (Edgar contesta): no hay formulario ni se
  * guarda nada aquí. Un solo camino para todos (Edgar, 2026-10-23): a quién se le da acceso primero es decisión interna, la página no lo cuenta. La activación real es de otra forma (el dueño agrega a la persona en «Equipo»; un mensaje que inicia el negocio necesita su plantilla aprobada por Meta), y por eso el botón «pide» y no «activa solo».
@@ -36,19 +38,18 @@ type Contenido =
   | { tipo: "aviso"; titulo: string; texto: string; botones: string[] };
 
 type Paso = { quien: "persona" | "voyage"; espera: number; contenido: Contenido };
-type VistaPanel = "viajes" | "ventas" | "recordatorios";
-type Escenario = { id: string; nombre: string; corto: string; resumen: string; pasos: Paso[]; panel: VistaPanel };
+type VistaPanel = "viajes" | "ventas" | "recordatorios" | "avisos";
+type Escenario = { id: string; nombre: string; corto: string; resumen: string; pasos: Paso[]; panel: VistaPanel; modo?: "metricas" };
 
 const ESCENARIOS: Escenario[] = [
   {
     id: "registrar",
-    nombre: "Registrar desde un PDF",
+    nombre: "Registrar",
     corto: "Registrar",
-    resumen: "Reenvía lo que te mandó el mayorista",
+    resumen: "Cotizaciones y ventas",
     panel: "viajes",
     pasos: [
       { quien: "persona", espera: 600, contenido: { tipo: "archivo", nombre: "Cotizacion_Cancun.pdf" } },
-      { quien: "persona", espera: 2200, contenido: { tipo: "texto", texto: "Es para Bianca Maya, comisión de $4,500" } },
       { quien: "voyage", espera: 1700, contenido: { tipo: "tarjeta", titulo: "Esto entendí de la cotización", filas: [["Cliente", "Bianca Maya"], ["Destino", "Cancún"], ["Precio", "$45,000"], ["Comisión", "$4,500"]] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Confirmar" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, la registré." } },
@@ -56,8 +57,8 @@ const ESCENARIOS: Escenario[] = [
   },
   {
     id: "preguntar",
-    nombre: "Pregúntale a tu CRM",
-    corto: "Preguntar",
+    nombre: "Consulta tu CRM",
+    corto: "Consultar",
     resumen: "Pregunta por tus ventas",
     panel: "ventas",
     pasos: [
@@ -70,26 +71,47 @@ const ESCENARIOS: Escenario[] = [
     ],
   },
   {
+    id: "avisos",
+    nombre: "Avisos automáticos",
+    corto: "Avisos",
+    resumen: "Te avisa sin que se lo pidas",
+    panel: "avisos",
+    pasos: [
+      { quien: "voyage", espera: 700, contenido: { tipo: "hora", texto: "Lunes, 9:00" } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Aviso de Voyage", texto: "La cotización de Bianca Maya a Cancún lleva 3 días sin respuesta. Dime cómo va para actualizar su estado.", botones: ["Sigue interesado", "Aceptó", "Se cayó"] } },
+      { quien: "persona", espera: 1600, contenido: { tipo: "texto", texto: "Sigue interesado" } },
+      { quien: "voyage", espera: 1200, contenido: { tipo: "aviso", titulo: "", texto: "Anotado: sigue interesado. ¿Te redacto un mensaje para Bianca?", botones: ["Sí, redáctalo", "No, gracias"] } },
+      { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Sí, redáctalo" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "texto", texto: "Hola Bianca, ¿cómo estás? ¿Pudiste ver la cotización a Cancún que te mandé? Cualquier duda o cambio que quieras, aquí estoy. Ana" } },
+      { quien: "voyage", espera: 1800, contenido: { tipo: "hora", texto: "Sábado, 9:00" } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Aviso de Voyage", texto: "Mañana Bianca Maya viaja a Cancún. Si viaja en avión, hoy puede hacer su check-in en línea. ¿Te redacto el mensaje para avisarle?", botones: ["Sí, redáctalo", "No, gracias"] } },
+      { quien: "persona", espera: 1600, contenido: { tipo: "texto", texto: "Sí, redáctalo" } },
+      { quien: "voyage", espera: 1700, contenido: { tipo: "texto", texto: "Hola Bianca, mañana 20 de diciembre sales a Cancún. Hoy puedes hacer tu check-in en línea desde la página o la app de tu aerolínea. Lleva tu identificación oficial y sal con tiempo al aeropuerto. ¡Buen viaje! Ana" } },
+    ],
+  },
+  {
     id: "recordatorios",
     nombre: "Recordatorios",
     corto: "Recordatorios",
     resumen: "Que nada se te pase",
     panel: "recordatorios",
     pasos: [
-      { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "Recuérdame llamar a Norma el jueves a las 10" } },
-      { quien: "voyage", espera: 1500, contenido: { tipo: "tarjeta", titulo: "Esto entendí del recordatorio", pregunta: "¿Lo apunto así?", filas: [["Qué", "Llamar a Norma"], ["Cuándo", "Jueves, 10:00"]] } },
+      { quien: "persona", espera: 600, contenido: { tipo: "texto", texto: "Recuérdame dar seguimiento a Norma el jueves a las 10" } },
+      { quien: "voyage", espera: 1500, contenido: { tipo: "tarjeta", titulo: "Esto entendí del recordatorio", pregunta: "¿Lo apunto así?", filas: [["Qué", "Dar seguimiento a Norma"], ["Cuándo", "Jueves, 10:00"]] } },
       { quien: "persona", espera: 1400, contenido: { tipo: "texto", texto: "Confirmar" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Listo, te aviso el jueves." } },
       { quien: "voyage", espera: 1800, contenido: { tipo: "hora", texto: "Jueves, 10:00" } },
-      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Llamar a Norma.", botones: ["Ya lo hice", "Posponer"] } },
+      { quien: "voyage", espera: 700, contenido: { tipo: "aviso", titulo: "Recordatorio de Voyage", texto: "Dar seguimiento a Norma.", botones: ["Ya lo hice", "Posponer"] } },
       { quien: "persona", espera: 1500, contenido: { tipo: "texto", texto: "Ya lo hice" } },
       { quien: "voyage", espera: 900, contenido: { tipo: "texto", texto: "Anotado." } },
     ],
   },
+  // Without chat: the dashboard's own visuals, one after another (the same five shots as the franchise video, with made-up figures).
+  { id: "metricas", nombre: "Métricas", corto: "Métricas", resumen: "Tus números a la vista", panel: "viajes", pasos: [], modo: "metricas" },
 ];
 
 /** Cuántos pasos hay que haber mostrado para que cada pieza del panel aparezca (las filas nuevas y los resaltados). */
-const PANEL_DESDE = { viajes: 5, ventas: 4 } as const;
+const PANEL_DESDE = { viajes: 4, ventas: 4 } as const;
 
 
 function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
@@ -138,8 +160,8 @@ function Burbuja({ paso, indice }: { paso: Paso; indice: number }) {
       ) : null}
       {c.tipo === "aviso" ? (
         <span className="block">
-          <span className="block text-[13px] font-semibold text-slate-500">{c.titulo}</span>
-          <span className="mt-1 block">{c.texto}</span>
+          {c.titulo ? <span className="block text-[13px] font-semibold text-slate-500">{c.titulo}</span> : null}
+          <span className={`block ${c.titulo ? "mt-1" : ""}`}>{c.texto}</span>
           <span className="mt-3 flex flex-col gap-1.5" aria-hidden>
             {c.botones.map((boton) => (
               <span key={boton} className="rounded-lg border border-slate-200 bg-slate-50 py-2 text-center text-[14px] font-semibold text-cyan-700">{boton}</span>
@@ -163,10 +185,10 @@ function Escribiendo() {
 
 const ETIQUETA = "font-mono text-[11px] uppercase tracking-[.16em] text-slate-500";
 
-function Cifra({ etiqueta, valor, pie, resaltada }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean }) {
+function Cifra({ etiqueta, valor, pie, resaltada, compacta }: { etiqueta: string; valor: string; pie?: string; resaltada?: boolean; compacta?: boolean }) {
   return (
     <motion.div animate={{ scale: resaltada ? 1.02 : 1 }} className={`rounded-xl border p-3 ${resaltada ? "border-cyan-300 bg-cyan-50" : "border-slate-200 bg-white"}`}>
-      <p className={ETIQUETA}>{etiqueta}</p>
+      <p className={compacta ? "whitespace-nowrap font-mono text-[10.5px] uppercase tracking-[.04em] text-slate-500" : ETIQUETA}>{etiqueta}</p>   {/* tres celdas por fila: la etiqueta no baja de línea */}
       <p className="mt-1 text-xl font-semibold tracking-tight text-slate-950">{valor}</p>
       {pie ? <p className="text-[12.5px] text-slate-500">{pie}</p> : null}
     </motion.div>
@@ -197,7 +219,7 @@ function FilaViaje({ nombre, destino, monto, estado, nueva, aparte }: { nombre: 
 }
 
 function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
-  const listo = vista === "recordatorios" ? false : mostrados >= PANEL_DESDE[vista];
+  const listo = vista === "recordatorios" || vista === "avisos" ? false : mostrados >= PANEL_DESDE[vista];
   const apuntado = mostrados >= 4;   // «Recordatorios»: el nuevo ya está apuntado
   const hecho = mostrados >= 8;      // y ya se marcó como hecho
   return (
@@ -235,19 +257,171 @@ function Panel({ vista, mostrados }: { vista: VistaPanel; mostrados: number }) {
       {vista === "recordatorios" ? (
         <>
           <div className="grid grid-cols-3 gap-2">
-            <Cifra etiqueta="Abiertos" valor={hecho ? "3" : apuntado ? "4" : "3"} resaltada={apuntado && !hecho} />
-            <Cifra etiqueta="Vencen hoy" valor="1" />
-            <Cifra etiqueta="Hechos" valor={hecho ? "6" : "5"} resaltada={hecho} />
+            <Cifra compacta etiqueta="Abiertos" valor={hecho ? "3" : apuntado ? "4" : "3"} resaltada={apuntado && !hecho} />
+            <Cifra compacta etiqueta="Vencen hoy" valor="1" />
+            <Cifra compacta etiqueta="Hechos" valor={hecho ? "6" : "5"} resaltada={hecho} />
           </div>
           <p className={ETIQUETA}>Recordatorios</p>
           <ul className="space-y-2">
             <AnimatePresence initial={false}>
-              {apuntado ? <FilaViaje key="nuevo" nombre="Llamar a Norma" destino="Jueves, 10:00" monto="" estado={hecho ? "Hecho" : "Pendiente"} nueva /> : null}
+              {apuntado ? <FilaViaje key="nuevo" nombre="Dar seguimiento a Norma" destino="Jueves, 10:00" monto="" estado={hecho ? "Hecho" : "Pendiente"} nueva /> : null}
             </AnimatePresence>
             <FilaViaje nombre="Pedir pasaportes a Marisol Gómez" destino="vie 30 oct · 9:00" monto="" estado="Pendiente" aparte />
             <FilaViaje nombre="Cobrar abono a Luis Ramos" destino="lun 2 nov · 11:00" monto="" estado="Pospuesto" aparte />
           </ul>
         </>
+      ) : null}
+      {vista === "avisos" ? (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <Cifra etiqueta="Sin respuesta" valor={mostrados >= 3 ? "0" : "1"} resaltada={mostrados >= 2 && mostrados < 3} />
+            <Cifra etiqueta="Viajan mañana" valor={mostrados >= 8 ? "1" : "0"} resaltada={mostrados >= 8} />
+          </div>
+          <p className={ETIQUETA}>Avisos</p>
+          <ul className="space-y-2">
+            <AnimatePresence initial={false}>
+              {mostrados >= 8 ? <FilaViaje key="checkin" nombre="Bianca Maya" destino="Viaja mañana · Cancún" monto="" estado="Check-in" nueva /> : null}
+              {mostrados >= 2 ? <FilaViaje key="seguimiento" nombre="Bianca Maya" destino="Cancún · 3 días sin respuesta" monto="" estado={mostrados >= 3 ? "Sigue interesado" : "Sin respuesta"} nueva={mostrados < 3} /> : null}
+            </AnimatePresence>
+            <FilaViaje nombre="Diego Ríos" destino="Los Cabos · pago por vencer" monto="" estado="Aviso" aparte />
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+const MXN = (n: number) => `$${n.toLocaleString("en-US")}`;
+
+function Aro({ pct }: { pct: number }) {
+  const r = 34, c = 2 * Math.PI * r;
+  return (
+    <svg width="84" height="84" viewBox="0 0 84 84" className="shrink-0" aria-hidden>
+      <circle cx="42" cy="42" r={r} fill="none" strokeWidth="11" className="stroke-cyan-100" />
+      <circle cx="42" cy="42" r={r} fill="none" strokeWidth="11" strokeLinecap="round" strokeDasharray={`${(c * pct) / 100} ${c}`} transform="rotate(-90 42 42)" className="stroke-cyan-600" />
+    </svg>
+  );
+}
+
+const TARJETA = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+const DESTINOS: [string, number][] = [["Cancún", 212000], ["Riviera Maya", 168500], ["Oaxaca", 97000], ["Los Cabos", 84300]];
+const SEGUIMIENTO: [string, string, number][] = [["Familia Ríos", "Cancún", 5], ["Marisol Gómez", "Oaxaca", 3], ["Abraham Salas", "Los Cabos", 2]];
+const POR_COBRAR: [string, number, string][] = [["Vencido", 18400, "bg-rose-500"], ["Esta semana", 32000, "bg-amber-400"], ["Este mes", 55700, "bg-violet-400"], ["Después", 41900, "bg-slate-300"]];
+const POR_SALIR: [string, string, number][] = [["Cancún", "12 nov", 4800], ["Oaxaca", "28 nov", 2100], ["Los Cabos", "5 dic", 6300]];
+
+/** The five metric shots; each has the heading that names what it shows. */
+const TOMAS: { titulo: string; cuerpo: () => React.ReactNode }[] = [
+  {
+    titulo: "Cotizaciones, comisión y conversión",
+    cuerpo: () => (
+      <div className="space-y-3">
+        <div className={TARJETA}><p className={ETIQUETA}>Cotizaciones abiertas</p><p className="mt-1 text-3xl font-semibold tracking-tight">14</p></div>
+        <div className={TARJETA}>
+          <p className={ETIQUETA}>Comisión</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight">{MXN(48600)} <span className="text-base font-medium text-slate-500">MXN</span></p>
+          <p className="mt-1 text-[14px] font-medium text-emerald-700">+12 % frente al mes anterior</p>
+        </div>
+        <div className={`${TARJETA} flex items-center justify-between`}><div><p className={ETIQUETA}>Conversión</p><p className="mt-1 text-3xl font-semibold tracking-tight">38 %</p></div><Aro pct={38} /></div>
+      </div>
+    ),
+  },
+  {
+    titulo: "Qué destinos venden más",
+    cuerpo: () => (
+      <div className={`${TARJETA} space-y-5 p-5`}>
+        {DESTINOS.map(([n, v]) => (
+          <div key={n}>
+            <div className="flex justify-between text-[16px] font-medium"><span>{n}</span><span>{MXN(v)}</span></div>
+            <div className="mt-2 h-3 rounded-full bg-cyan-100"><div className="h-full rounded-full bg-cyan-600" style={{ width: `${(v / DESTINOS[0][1]) * 100}%` }} /></div>
+          </div>
+        ))}
+      </div>
+    ),
+  },
+  {
+    titulo: "A quién dar seguimiento",
+    cuerpo: () => (
+      <ul className={`${TARJETA} divide-y divide-slate-100 py-1`}>
+        {SEGUIMIENTO.map(([n, d, dias]) => (
+          <li key={n} className="py-3.5">
+            <p className="text-[17px] font-semibold">{n}</p>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-[14.5px] text-slate-500">{d}<span className="rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-[13.5px] font-medium text-cyan-800">{dias} días sin respuesta</span></p>
+          </li>
+        ))}
+      </ul>
+    ),
+  },
+  {
+    titulo: "Lo que te deben, por fecha",
+    cuerpo: () => {
+      const total = POR_COBRAR.reduce((a, c) => a + c[1], 0);
+      return (
+        <div className={`${TARJETA} p-5`}>
+          <p className={ETIQUETA}>Por cobrar</p>
+          <p className="mt-1 text-3xl font-semibold tracking-tight">{MXN(total)} <span className="text-base font-medium text-slate-500">MXN</span></p>
+          <div className="mt-4 flex h-5 gap-1 overflow-hidden rounded-full" role="img" aria-label="Por cobrar, repartido por fecha">
+            {POR_COBRAR.map(([n, v, color]) => <div key={n} className={color} style={{ width: `${(v / total) * 100}%` }} />)}
+          </div>
+          <ul className="mt-4 space-y-2.5">
+            {POR_COBRAR.map(([n, v, color]) => (
+              <li key={n} className="flex items-center justify-between text-[16px] font-medium"><span className="flex items-center gap-2.5"><span className={`size-3 rounded-full ${color}`} aria-hidden />{n}</span><span>{MXN(v)}</span></li>
+            ))}
+          </ul>
+        </div>
+      );
+    },
+  },
+  {
+    titulo: "Qué viajes salen y cuánto comisionan",
+    cuerpo: () => (
+      <div className={`${TARJETA} p-5`}>
+        <ul className="relative space-y-6 pl-7 before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-0.5 before:bg-cyan-200">
+          {POR_SALIR.map(([d, f, c]) => (
+            <li key={d} className="relative flex items-center justify-between">
+              <span className="absolute -left-7 top-1/2 size-3 -translate-y-1/2 rounded-full bg-cyan-600 ring-4 ring-cyan-100" aria-hidden />
+              <div><p className="text-[17px] font-semibold">{d}</p><p className="text-[14.5px] text-slate-500">Sale el {f}</p></div>
+              <p className="text-[17px] font-semibold text-emerald-700">{MXN(c)}</p>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-5 flex items-baseline justify-between border-t border-slate-100 pt-4 text-[15px] font-medium text-slate-500"><span>Comisión por salir</span><span className="text-xl font-semibold text-slate-900">{MXN(POR_SALIR.reduce((a, c) => a + c[2], 0))}</span></div>
+      </div>
+    ),
+  },
+];
+
+/** The «Métricas» case: no chat, the five visuals one after another; the person can also jump to any of them. At the last one the closing card appears. */
+function Metricas({ numero, reducido, onRepetir }: { numero: string; reducido: boolean | null; onRepetir: () => void }) {
+  const [toma, setToma] = useState(0);
+  const ultima = TOMAS.length - 1;
+  useEffect(() => {
+    if (reducido) return;
+    const id = window.setInterval(() => setToma((t) => (t < ultima ? t + 1 : t)), 3600);
+    return () => window.clearInterval(id);
+  }, [reducido, ultima]);
+  const actual = TOMAS[toma];
+  return (
+    <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 overflow-y-auto">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={toma} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="space-y-3">
+          <h3 className="text-xl font-semibold tracking-tight text-cyan-700">{actual.titulo}</h3>
+          {actual.cuerpo()}
+        </motion.div>
+      </AnimatePresence>
+      <div className="flex justify-center gap-1" role="group" aria-label="Elegir una toma">
+        {TOMAS.map((t, i) => (
+          <button key={t.titulo} type="button" onClick={() => setToma(i)} aria-label={t.titulo} aria-current={i === toma} className="flex size-9 items-center justify-center">
+            <span className={`size-2.5 rounded-full transition ${i === toma ? "bg-cyan-600" : "bg-slate-300"}`} />
+          </button>
+        ))}
+      </div>
+      {toma === ultima ? (
+        <div>
+          <Cierre numero={numero} />
+          <button type="button" onClick={onRepetir} className="mx-auto mt-2 flex min-h-11 items-center gap-1.5 px-3 text-[12.5px] font-medium text-slate-600 hover:text-slate-900">
+            <RotateCcw className="size-3.5" aria-hidden /> Ver otra vez
+          </button>
+        </div>
       ) : null}
     </div>
   );
@@ -397,6 +571,11 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                 ))}
               </div>
 
+              {escenario.modo === "metricas" ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4 sm:p-6 max-sm:p-3">
+                  <Metricas key={corrida} numero={numero} reducido={reducido} onRepetir={() => setCorrida((c) => c + 1)} />
+                </div>
+              ) : (
               <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2 max-sm:grid-rows-[minmax(0,1fr)_auto] max-sm:gap-3 max-sm:overflow-hidden max-sm:p-3">
                 <div className="flex min-h-[22rem] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#ece5dd] max-sm:min-h-0">
                   <div className="flex items-center gap-2 bg-[#075E54] px-4 py-2.5 text-white">
@@ -421,6 +600,7 @@ export function AbrirDemo({ className, numero, texto = "Ver Voyage en acción" }
                 </div>
                 <Panel vista={escenario.panel} mostrados={mostrados} />
               </div>
+              )}
             </motion.div>
           </motion.div>
         ) : null}

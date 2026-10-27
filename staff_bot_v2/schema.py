@@ -104,6 +104,19 @@ def _create_directory(cur) -> None:
         ON supplier_contacts (supplier_id, phone_e164)
         WHERE deleted_at IS NULL AND phone_e164 IS NOT NULL
     """)
+    # The franchise's portal links (panel_links.py): the supplier portals the team opens, as buttons in the panel. Not a reader table: the bot does not read them.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS portal_links (
+            id          SERIAL PRIMARY KEY,
+            tenant_id   INTEGER NOT NULL REFERENCES tenants(id),
+            name        TEXT NOT NULL,
+            url         TEXT NOT NULL,
+            position    INTEGER NOT NULL DEFAULT 0,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_links_name ON portal_links (tenant_id, lower(name))")
 
 
 def _create_core(cur) -> None:
@@ -489,6 +502,17 @@ def _create_conversation_and_control(cur) -> None:
             idempotency_key TEXT,
             created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
         )
+    """)
+    # 2026-10-25 (Edgar): the check-in notice, one day before each flight (document 17). A database created before has the list without it: the constraint is replaced once (its definition tells whether it already has it).
+    cur.execute("""
+        DO $$ BEGIN
+            IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'notifications_type_check' AND conrelid = 'notifications'::regclass
+                       AND pg_get_constraintdef(oid) NOT LIKE '%checkin%') THEN
+                ALTER TABLE notifications DROP CONSTRAINT notifications_type_check;
+                ALTER TABLE notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+                    'requested_reminder', 'payment_due_soon', 'payment_overdue', 'upcoming_trip', 'quote_followup', 'draft_no_response', 'checkin'));
+            END IF;
+        END $$
     """)
     cur.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_idempotency_key

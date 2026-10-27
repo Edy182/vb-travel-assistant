@@ -20,9 +20,15 @@ Plain text has no signature: it is checked as UTF-8 with no NUL bytes.
 
 Decisions that are ours, not a source's (reversible, document 09):
 - The allowlist is only what the bot can use today: PDF, JPEG, PNG, WebP, an
-  exported chat (.txt or .zip). Office files (doc, docx, xlsx, pptx) are
-  outside it even though WhatsApp allows them: a docx is a zip, and letting
-  it in would need inspecting the archive.
+  exported chat (.txt or .zip) and, since 2026-10-26 (Edgar), a Word `.docx`.
+  The other Office files (the old binary .doc, xlsx, pptx, and the
+  macro-enabled .docm) are outside it even though WhatsApp allows them. A docx
+  is a zip, so it is accepted only by its CONTENT (document 09, "Word, Excel
+  and PowerPoint"): the archive must hold `[Content_Types].xml` and
+  `word/document.xml`, must not hold a macro project (`vbaProject.bin`), and
+  has at most `MAX_DOCX_ENTRIES` entries. Only the archive's index is read here
+  (`zipfile` does not decompress to list it); whoever reads the text bounds
+  how much it decompresses (`prepare_material`).
 - The zip's CONTENTS are not inspected here. Whoever reads an exported chat
   has to bound how much it decompresses; no number is set because no source
   backs one.
@@ -40,10 +46,14 @@ Nothing in this file imports `langgraph` or `langchain`.
 from __future__ import annotations
 
 import hashlib
+import io
+import zipfile
 from dataclasses import dataclass
 from enum import StrEnum
 
 MAX_FILE_BYTES = 16 * 1024 * 1024  # document 09
+DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+MAX_DOCX_ENTRIES = 1000  # ours, adjustable: a real quote with a few pictures has tens of entries
 
 
 class FileRejection(StrEnum):
@@ -68,7 +78,7 @@ _MIME_ALIASES = {"image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg"}
 
 ALLOWED_MIMES = frozenset({
     "application/pdf", "image/jpeg", "image/png", "image/webp",
-    "application/zip", "text/plain",
+    "application/zip", "text/plain", DOCX_MIME,
 })
 
 
@@ -89,7 +99,24 @@ def _matches_signature(mime: str, content: bytes) -> bool:
         return content[:4] == b"RIFF" and content[8:12] == b"WEBP"
     if mime == "application/zip":
         return content.startswith(b"PK\x03\x04")
+    if mime == DOCX_MIME:
+        return content.startswith(b"PK\x03\x04") and _is_word_archive(content)
     raise ValueError(f"no signature rule for {mime}")  # ALLOWED_MIMES and this drifted apart
+
+
+def _is_word_archive(content: bytes) -> bool:
+    """A docx is a zip with `[Content_Types].xml` and the `word/` folder's main part, and no macro project (document 09). Reads the archive's index only."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            entries = archive.infolist()
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError, OSError):
+        return False
+    if len(entries) > MAX_DOCX_ENTRIES:
+        return False
+    names = {entry.filename for entry in entries}
+    if "[Content_Types].xml" not in names or "word/document.xml" not in names:
+        return False
+    return not any(name.lower().endswith("vbaproject.bin") for name in names)
 
 
 def _is_utf8_text(content: bytes) -> bool:

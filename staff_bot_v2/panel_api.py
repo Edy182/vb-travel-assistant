@@ -36,6 +36,7 @@ from staff_bot_v2.nodes.change_tools import load_operation
 from staff_bot_v2.nodes.write_operation import similar_clients
 from staff_bot_v2.panel_create import CreateProblem, choose_option, create_operation
 from staff_bot_v2 import panel_commission
+from staff_bot_v2.panel_links import LinkProblem, add_link, delete_link, list_links, update_link
 from staff_bot_v2.panel_edit import EditProblem, close, edit_operation, edit_view, reactivate, set_client_phone
 from staff_bot_v2.panel_reminders import reminders_of, resend_now
 from staff_bot_v2.rates import Rates
@@ -669,6 +670,44 @@ def register(app, *, db, storage, secret: str, rates_fetch=None) -> None:
     @needs_session
     def crm_suppliers(tenant_id):
         return jsonify({"proveedores": suppliers(db(), tenant_id)})
+
+    # ---- the portal links (2026-10-25, Edgar): everyone in the franchise sees the buttons, only an owner changes them (`panel_links`) ----
+
+    def _link_failed(problem: LinkProblem):
+        return jsonify({"error": str(problem)}), problem.status
+
+    @app.get("/api/crm/portales")
+    @needs_session
+    def crm_portals(tenant_id):
+        return jsonify({"portales": list_links(db(), tenant_id)})
+
+    @app.post("/api/crm/portales")
+    @needs_session
+    @owners_only
+    def crm_add_portal(tenant_id):
+        try:
+            return jsonify({"portal": add_link(db(), tenant_id, request.get_json(silent=True) or {})}), 201
+        except LinkProblem as problem:
+            return _link_failed(problem)
+
+    @app.patch("/api/crm/portales/<int:link_id>")
+    @needs_session
+    @owners_only
+    def crm_change_portal(tenant_id, link_id):
+        try:
+            return jsonify({"portal": update_link(db(), tenant_id, link_id, request.get_json(silent=True) or {})})
+        except LinkProblem as problem:
+            return _link_failed(problem)
+
+    @app.delete("/api/crm/portales/<int:link_id>")
+    @needs_session
+    @owners_only
+    def crm_delete_portal(tenant_id, link_id):
+        try:
+            delete_link(db(), tenant_id, link_id)
+        except LinkProblem as problem:
+            return _link_failed(problem)
+        return jsonify({"ok": True})
 
     @app.get("/api/crm/comisiones")
     @needs_session

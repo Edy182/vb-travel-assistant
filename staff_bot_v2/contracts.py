@@ -129,7 +129,7 @@ class InputFile(TypedDict):
 
 
 class Button(TypedDict):
-    id: str  # document 20 §: c:<id>:ok|fix|no, notice:<id>:..., p:<id>:<n>, l:<id>:<n>
+    id: str  # document 20 §: c:<id>:ok|fix|no, notice:<id>:..., draft:<kind>:<operation>:yes|no, p:<id>:<n>, l:<id>:<n>
     label: str
 
 

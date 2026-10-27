@@ -34,6 +34,7 @@ import {
   CalendarClock,
   ClipboardPaste,
   FileText,
+  FileType,
   FolderOpen,
   Image as ImagenIcono,
   Link2,
@@ -84,6 +85,7 @@ const FORMAS: { icono: LucideIcon; texto: string }[] = [
   { icono: Mic, texto: "Nota de voz" },
   { icono: MessageCircle, texto: "Chat exportado" },
   { icono: FileText, texto: "PDF" },
+  { icono: FileType, texto: "Word" },
   { icono: ImagenIcono, texto: "Captura" },
   { icono: Link2, texto: "Enlace" },
 ];
@@ -213,9 +215,9 @@ export function Landing() {
                 <Plane className="size-4" aria-hidden /> Para agencias de viajes
               </p>
               <h1 className={`mt-3 text-[1.9rem] font-semibold leading-[1.08] tracking-[-0.03em] ${INK} sm:mt-4 sm:text-5xl lg:text-[2.75rem]`}>
-                Voyage pone tu agencia <span className={ACENTO_TEXTO}>en orden</span> desde <span className={ACENTO_TEXTO}>WhatsApp</span>
+                Voyage pone tu agencia <span className={ACENTO_TEXTO}>en orden</span> desde WhatsApp
               </h1>
-              <p className="mt-3 text-xl font-medium tracking-[-0.02em] sm:mt-4 sm:text-3xl">
+              <p className="mt-3 text-xl font-semibold tracking-[-0.02em] sm:mt-4 sm:text-3xl">
                 <FrasesHero frases={FRASES} />
               </p>
             </div>
