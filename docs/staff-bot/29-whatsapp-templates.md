@@ -129,3 +129,9 @@ The notice the owner of a sale gets one day before each leg of its trip (documen
 - **Category UTILITY** (information about a booking that exists). Risk: Meta may reclassify it as MARKETING, as it did with three of the first six (`recordatorio_v1`, `seguimiento_cotizacion_v1`, `borrador_sin_respuesta_v1`); the text avoids anything that sells.
 - **After approval:** its SID goes into `TWILIO_TEMPLATE_SIDS` of the worker as `"checkin_vuelo_v1": "HX..."`. Until then the clock neither creates nor sends the notice (`notify.tick`, parameter `templates`), so the code is safe to deploy first.
 
+
+## On Meta directly (2026-10-27): what changes for these templates
+
+The templates above live in Twilio's Content API; sending through Meta's Cloud API (`meta_whatsapp.py`, document 22) needs them in Meta's own account, by NAME. Create each one in WhatsApp Manager with the same name, the same body (`{{1}}`, `{{2}}`... without the notice-id variable) and language `es_MX`;
+the quick-reply buttons carry only their TITLES (the table above). The bot sends the button ids at send time as `notice:<notice id>:<action>`, so the variable that Twilio put inside each button id disappears from the template: `TEMPLATES` in `meta_whatsapp.py` says, for each name, how many variables its body takes and which actions its buttons have
+(a test compares that table with what `notify.py` builds). `aviso_equipo_v1` and `acceso_equipo_v1` have no buttons. Meta's classification applies as it did through Twilio; the three that were MARKETING there are the ones that go out as a normal message inside the 24-hour window (`notify.FREE_TEXT_IN_WINDOW`).

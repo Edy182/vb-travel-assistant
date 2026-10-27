@@ -93,6 +93,35 @@ def test_the_web_factory_builds_the_app_from_the_environment_and_refuses_without
     assert service.make_web_app().test_client().get("/health").get_json() == {"status": "ok"}
 
 
+def test_the_web_factory_opens_meta_door_with_its_three_settings_and_needs_no_twilio_token(conn, tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", DSN)
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE)
+    monkeypatch.setenv(download_links.SECRET_ENV, "s" * 32)
+    monkeypatch.setattr(service.storage_module, "from_env", lambda: LocalDiskStorage(tmp_path))
+    monkeypatch.delenv("TWILIO_AUTH_TOKEN", raising=False)
+    args = {"hub.mode": "subscribe", "hub.verify_token": "v", "hub.challenge": "42"}
+    for name, value in {"META_APP_SECRET": "s", "META_WEBHOOK_VERIFY_TOKEN": "v"}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("META_PHONE_NUMBER_ID", raising=False)
+    with pytest.raises(RuntimeError, match="TWILIO_AUTH_TOKEN"):   # two of three is not enough: all three or none
+        service.make_web_app()
+    monkeypatch.setenv("META_PHONE_NUMBER_ID", "1459703690548897")
+    client = service.make_web_app().test_client()
+    assert client.get("/webhook/meta", query_string=args).data == b"42" and client.get("/health").get_json() == {"status": "ok"}
+    assert client.post("/webhook/whatsapp", data={"MessageSid": "SM1"}).status_code == 404   # no Twilio token: no Twilio door
+
+
+def test_the_worker_asks_for_twilio_only_when_it_has_no_meta_credentials(monkeypatch):
+    monkeypatch.setenv("LANGGRAPH_STRICT_MSGPACK", "true")
+    for name in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_WHATSAPP_NUMBER", "PUBLIC_BASE_URL", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("META_ACCESS_TOKEN", "t")
+    monkeypatch.setenv("META_PHONE_NUMBER_ID", "1459703690548897")
+    with pytest.raises(RuntimeError) as caught:
+        service.run_worker(threading.Event())
+    assert "ANTHROPIC_API_KEY" in str(caught.value) and "TWILIO" not in str(caught.value)
+
+
 # --- the whole pipe ---
 
 class RecordingProvider:

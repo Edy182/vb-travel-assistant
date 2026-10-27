@@ -2,6 +2,8 @@
 """The web side of the staff bot: what Twilio calls, and what a person opens (documents 05, 09, 25, 28).
 
     POST /webhook/whatsapp   Twilio delivers a message. Checked, stored in the inbox, answered at once (empty TwiML).
+    GET/POST /webhook/meta   Meta's Cloud API (`meta_whatsapp.py`): the verification handshake, and the messages and delivery reports of OUR number, checked with `X-Hub-Signature-256`. Only exists when Meta's
+                             webhook settings are given; the Twilio doors only exist when Twilio's token is (a deployment may have either or both while the number moves).
     GET  /d/<token>          A signed, expiring download link for a stored document.
     GET  /health             The database answers.
 
@@ -48,6 +50,7 @@ from flask import Flask, Response, abort, g, request, session
 
 from staff_bot_v2 import alerts, chat_upload, download_links, inbound, outbound
 from staff_bot_v2 import person_numbers
+from staff_bot_v2 import meta_whatsapp as meta_whatsapp_module
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
 
@@ -107,19 +110,22 @@ def attachment_name(body: str, mime: str) -> str:
     return f"documento.{extension}"
 
 
-def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, close_connections: bool = False,
-               debug_token: str = "", panel_secret: str = "", rates_fetch=None, meta_probe: dict | None = None) -> Flask:
+def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str = "", close_connections: bool = False,
+               debug_token: str = "", panel_secret: str = "", rates_fetch=None, meta_probe: dict | None = None, meta_whatsapp: dict | None = None) -> Flask:
     """`get_conn` opens a database connection; a request opens one and, with `close_connections`, closes it when the
     request ends (production: a connection per request, never shared between threads). `public_base_url` is the
-    address Twilio calls, exactly as configured in its console (the signature covers the URL)."""
-    from twilio.request_validator import RequestValidator
-
-    if not auth_token:
+    address Twilio calls, exactly as configured in its console (the signature covers the URL). `meta_whatsapp` is `{"app_secret", "verify_token", "phone_number_id"}` (all three) and turns Meta's door on;
+    without Twilio's token the Twilio doors answer 404."""
+    meta_on = bool(meta_whatsapp and meta_whatsapp.get("app_secret") and meta_whatsapp.get("verify_token") and meta_whatsapp.get("phone_number_id"))
+    if not auth_token and not meta_on:
         raise RuntimeError("TWILIO_AUTH_TOKEN is required: the webhook can't run without checking Twilio's signature")
-    if not public_base_url.startswith("https://"):
+    if auth_token and not public_base_url.startswith("https://"):
         raise RuntimeError("PUBLIC_BASE_URL must be the https address Twilio calls")
     download_links.get_secret()  # fail at start, not at the first download
-    validator = RequestValidator(auth_token)
+    validator = None
+    if auth_token:
+        from twilio.request_validator import RequestValidator
+        validator = RequestValidator(auth_token)
     base = public_base_url.rstrip("/")
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # a webhook body is small; the files are downloaded separately
@@ -139,56 +145,61 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
         query = request.query_string.decode()
         return f"{base}{request.path}" + (f"?{query}" if query else "")
 
+    def accept(number: str, reply_number: str, sid: str, body: str, attachments: list[dict], button: tuple[str, str] | None, voice: bool) -> None:
+        """What both providers share once a request is authentic: who is writing (from the phone number, never from the body), the ceiling per person, the number the answer goes to (document 48) and the inbox.
+        `attachments` are the dicts the inbox keeps (`{"url" | "media_id" | "vcard", "mime", "name"}`); `voice` marks a voice note, stored apart."""
+        conn = db()
+        sender = find_salesperson(conn, number)
+        if sender is None:
+            log.warning("webhook: sender not matched to exactly one salesperson (ends in %s), message ignored", digits(number)[-4:])
+            return
+        tenant_id, salesperson_id = sender
+        if inbound.over_message_limit(conn, tenant_id, salesperson_id):   # a ceiling per person (see `inbound.MESSAGE_LIMIT`): dropped and logged, the person is not answered
+            log.warning("webhook: person %s of franchise %s is over %s messages in %s s, message dropped", salesperson_id, tenant_id, inbound.MESSAGE_LIMIT, inbound.MESSAGE_LIMIT_WINDOW_SECONDS)
+            return
+        with conn.cursor() as cur:
+            person_numbers.remember_reply_number(cur, tenant_id, salesperson_id, reply_number)   # the answer goes to the number that wrote (document 48)
+        conn.commit()
+        if not sid or not (body or attachments or button):
+            return
+        if voice:   # a voice note (document 41): stored as it came; the worker downloads it, transcribes it and drops it, before the graph
+            inbound.receive_message(conn, tenant_id, salesperson_id, sid, "", source="audio", attachment=attachments[0], window_seconds=inbound.TEXT_WINDOW_SECONDS)
+        elif button:
+            inbound.receive_message(conn, tenant_id, salesperson_id, sid, "", attachment={"button": {"id": button[0], "label": button[1] or body}}, window_seconds=BUTTON_WINDOW_SECONDS)
+        elif attachments:
+            for i, attachment in enumerate(attachments):   # a message with several files becomes several inbox rows (`<sid>`, `<sid>:1`, ...), the text on the first
+                inbound.receive_message(conn, tenant_id, salesperson_id, sid if i == 0 else f"{sid}:{i}", body if i == 0 else "", attachment=attachment)
+        else:
+            inbound.receive_message(conn, tenant_id, salesperson_id, sid, body)
+
     @app.post("/webhook/whatsapp")
     def whatsapp():
+        if validator is None:   # Meta-only deployment: Twilio's door does not exist
+            abort(404)
         if not validator.validate(signed_url(), request.form, request.headers.get("X-Twilio-Signature", "")):
             log.warning("webhook: request refused, invalid Twilio signature")
             abort(403)
         form = request.form
         sid, body = form.get("MessageSid", "").strip(), form.get("Body", "").strip()
-        conn = db()
-        sender = find_salesperson(conn, form.get("From", ""))
-        if sender is None:
-            log.warning("webhook: sender not matched to exactly one salesperson (ends in %s), message ignored",
-                        digits(form.get("From", ""))[-4:])
-            return _empty()
-        tenant_id, salesperson_id = sender
-        if inbound.over_message_limit(conn, tenant_id, salesperson_id):   # a ceiling per person (see `inbound.MESSAGE_LIMIT`): dropped and logged, the person is not answered
-            log.warning("webhook: person %s of franchise %s is over %s messages in %s s, message dropped", salesperson_id, tenant_id, inbound.MESSAGE_LIMIT, inbound.MESSAGE_LIMIT_WINDOW_SECONDS)
-            return _empty()
-        with conn.cursor() as cur:
-            person_numbers.remember_reply_number(cur, tenant_id, salesperson_id, form.get("From", "").replace("whatsapp:", "").strip())   # the answer goes to the number that wrote (document 48)
-        conn.commit()
         try:
             media_count = min(int(form.get("NumMedia", "0") or 0), MAX_FILES_PER_MESSAGE)
         except ValueError:
             media_count = 0
         media = [(form.get(f"MediaUrl{i}", ""), form.get(f"MediaContentType{i}", "")) for i in range(media_count)]
         button_id = (form.get("ButtonPayload") or "").strip()
-
-        if not sid or not (body or media or button_id):
-            return _empty()
-        if any(mime.startswith("audio/") for _, mime in media):   # a voice note (document 41): stored as it came; the worker downloads it, transcribes it and drops it, before the graph
-            url, mime = next((u, m) for u, m in media if m.startswith("audio/"))
-            inbound.receive_message(conn, tenant_id, salesperson_id, sid, "", source="audio", attachment={"url": url, "mime": mime, "name": "audio"}, window_seconds=inbound.TEXT_WINDOW_SECONDS)
-            return _empty()
-        if button_id:
-            inbound.receive_message(
-                conn, tenant_id, salesperson_id, sid, "",
-                attachment={"button": {"id": button_id, "label": form.get("ButtonText") or body}},
-                window_seconds=BUTTON_WINDOW_SECONDS)
-        elif media:
-            for i, (url, mime) in enumerate(media):
-                inbound.receive_message(
-                    conn, tenant_id, salesperson_id, sid if i == 0 else f"{sid}:{i}", body if i == 0 else "",
-                    attachment={"url": url, "mime": mime, "name": attachment_name(body, mime)})
+        audio = next(((u, m) for u, m in media if m.startswith("audio/")), None)
+        if audio:
+            attachments = [{"url": audio[0], "mime": audio[1], "name": "audio"}]
         else:
-            inbound.receive_message(conn, tenant_id, salesperson_id, sid, body)
+            attachments = [{"url": url, "mime": mime, "name": attachment_name(body, mime)} for url, mime in media]
+        accept(form.get("From", ""), form.get("From", "").replace("whatsapp:", "").strip(), sid, body, attachments, (button_id, form.get("ButtonText") or body) if button_id else None, audio is not None)
         return _empty()
 
     @app.post("/webhook/whatsapp/status")
     def message_status():
         """Twilio's report on a message WE sent (queued, sent, delivered, read, undelivered, failed): signed like every call, recorded, and an alert when it did not arrive (document 27, addendum 2026-10-21)."""
+        if validator is None:
+            abort(404)
         if not validator.validate(signed_url(), request.form, request.headers.get("X-Twilio-Signature", "")):
             log.warning("webhook: status report refused, invalid Twilio signature")
             abort(403)
@@ -237,6 +248,39 @@ def create_app(*, get_conn, storage, auth_token: str, public_base_url: str, clos
     def a_bigger_body_only_for_the_upload_page():
         if request.path.startswith("/subir/"):
             request.max_content_length = chat_upload.MAX_UPLOAD_BYTES + 1024 * 1024   # the multipart envelope; the webhook keeps its 1 MB
+        elif request.path == "/webhook/meta":
+            request.max_content_length = 3 * 1024 * 1024   # Meta's own ceiling for a notice (3 MB, its webhooks overview)
+
+    if meta_on:
+        @app.get("/webhook/meta")
+        def meta_handshake():
+            """Meta's verification: `hub.mode=subscribe` and OUR verify token; the answer is the `hub.challenge` as plain text (and nothing else: a challenge that is not a short word is refused)."""
+            challenge = request.args.get("hub.challenge", "")
+            if request.args.get("hub.mode") != "subscribe" or not hmac.compare_digest(request.args.get("hub.verify_token", ""), meta_whatsapp["verify_token"]):
+                abort(403)
+            if not re.fullmatch(r"[\w-]{1,200}", challenge):
+                abort(400)
+            return Response(challenge, mimetype="text/plain")
+
+        @app.post("/webhook/meta")
+        def meta_notification():
+            """Messages and delivery reports of OUR number. The signature is checked on the raw body before anything is read (403 otherwise, nothing stored); once it passes the answer is 200 for everything that was
+            read, matched or dropped on purpose (a sender nobody matches, a kind nobody reads), like Twilio's. A FAILURE to store is not swallowed: it is a 500 (and an alert), so Meta retries the notice for days; storing
+            is idempotent by `wamid`, so what was already stored is a no-op the second time."""
+            if not meta_whatsapp_module.verify_signature(meta_whatsapp["app_secret"], request.get_data(), request.headers.get("X-Hub-Signature-256", "")):
+                log.warning("webhook: Meta notice refused, invalid signature")
+                abort(403)
+            payload = request.get_json(silent=True, force=True)
+            notice = meta_whatsapp_module.parse_notification(payload if isinstance(payload, dict) else {}, meta_whatsapp["phone_number_id"])
+            for message in notice.messages:
+                accept(message.sender, "+" + message.sender, message.sid, message.body, list(message.media), message.button, message.voice)
+            for report in notice.statuses:
+                failed_for = outbound.record_delivery(db(), report.sid, report.status, report.error_code)
+                if failed_for is not None:
+                    alerts.notify("undelivered", db(), failed_for, scope=f"código {report.error_code}" if report.error_code else report.status)
+            if notice.ignored:
+                log.info("webhook: %s Meta message(s) of a kind nobody reads were dropped", notice.ignored)
+            return ("", 200)
 
     def upload_page(html: str, status: int = 200) -> Response:
         response = Response(html, status=status, mimetype="text/html")

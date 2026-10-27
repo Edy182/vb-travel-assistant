@@ -73,6 +73,10 @@ def parse_template_sids(raw: str | None) -> dict[str, str]:
 def template_configured(name: str, raw: str | None = None) -> bool:
     """Whether the worker was given the Content sid of this approved template (`TWILIO_TEMPLATE_SIDS`). A template that is not there is never queued: the outbox would hold a message nobody can send."""
     import os
+    if raw is None:
+        from staff_bot_v2 import meta_whatsapp
+        if meta_whatsapp.configured():   # the worker sends through Meta: its own list of approved templates decides
+            return meta_whatsapp.template_configured(name)
     try:
         return name in parse_template_sids(os.environ.get("TWILIO_TEMPLATE_SIDS") if raw is None else raw)
     except RuntimeError:
