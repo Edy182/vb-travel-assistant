@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 const FLASK_URL = process.env.FLASK_URL || "http://localhost:5007";
 const AUTH_URL = process.env.PANEL_AUTH === "staffbot" && process.env.STAFF_BOT_URL ? process.env.STAFF_BOT_URL : FLASK_URL;   // see login-api
 
-export async function GET(request: Request) {
+export async function GET() {
   // Call Flask logout to clear the server-side session
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get("session");
@@ -20,10 +20,10 @@ export async function GET(request: Request) {
     }
   }
 
-  // Use the current request's origin for the redirect URL so this works
-  // on every deployment (Vercel preview, prod, localhost) without needing
-  // a NEXT_PUBLIC_URL env var. The previous version hardcoded localhost.
-  const res = NextResponse.redirect(new URL("/login", request.url));
+  // A RELATIVE redirect: the browser resolves «/login» against the address it is looking at, so it works on every deployment (Vercel, Railway, a custom
+  // domain, localhost) with no env var. Building the address from `request.url` does not: behind Railway's proxy the server sees its own internal address
+  // (`localhost:8080`), and that is where it sent the person (2026-10-26, usevoyage.pro). Vercel hid it because its `request.url` is the public one.
+  const res = new NextResponse(null, { status: 307, headers: { Location: "/login" } });
   // Explicitly overwrite the cookie with an expired one at the same path
   // Flask used; .delete() alone is sometimes not enough across hosts.
   res.cookies.set("session", "", { path: "/", maxAge: 0 });
