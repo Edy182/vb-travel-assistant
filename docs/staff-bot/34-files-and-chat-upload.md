@@ -126,7 +126,7 @@ have to be measured, and the four doors above already cover the person who knows
 3. A PDF or chat can carry instructions or false figures; the extractor resisted injections in measurement, and a poisoned figure is caught only by the person (document 24).
 4. The upload page is a public endpoint without a password; the bounds in B.3 and B.5 are its protection, and they must be tested (an archive that decompresses past the cap, a zip with 20,000 entries, a `.txt`
    with a NUL byte, an expired and a forged token).
-5. Office documents (docx, xlsx) arrive through Twilio but stay out of the allowlist (document 09); not covered here.
+5. Office documents arrive through Twilio. **Word `.docx` has been read since 2026-10-26** (document 09, "Word: built 2026-10-26"): locally, no model, in the same table as a PDF with a text layer. xlsx and pptx stay out of the allowlist.
 
 ## Order of work and where it lands in the plan
 A new slice, **2b**, after slice 7: (0) clear `drafts.material` when a draft closes (D10) **(DONE 2026-10-02: `drafts.close_draft` and the daily `maintenance.expire_drafts`)**; (1) `prepare_material` with local PDF text and the caps, no model **(DONE 2026-10-02, `nodes/prepare_material.py`)**, then the pending-document attachment (D10) **(DONE 2026-10-02)**; (2) `transcribe_document` for images and scans **(DONE 2026-10-02, evaluated on the old bot's real screenshot, the same screenshot as a picture-only PDF and a made-up passport page)**; (3) the upload page and the

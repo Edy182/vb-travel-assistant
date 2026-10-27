@@ -82,3 +82,13 @@ def test_the_proof_of_payment_that_came_with_the_message_is_kept_with_the_paymen
     assert world.rows("SELECT count(*) FROM documents WHERE tenant_id = %s AND status = 'pending' AND type = 'payment_proof'") == [(1,)]
     world.say(button=proposal_button(sent, "no"))
     assert world.rows("SELECT count(*) FROM documents WHERE tenant_id = %s AND type = 'payment_proof'") == [(0,)]       # a discarded proposal leaves no file behind
+
+
+def test_a_word_quote_comes_back_as_third_party_data_and_is_kept_as_a_source_file(world, tmp_path):
+    from staff_bot_v2.documents import DOCX_MIME
+    from staff_bot_v2.tests.test_word_files import para, word
+    tools = tools_of(world)
+    tools.files = [file_on_disk(tmp_path, "cotizacion.docx", DOCX_MIME, word(para("Cotización para Rosa Lima Torres a Tokio, precio total $90,000 MXN, mayorista Mayoreo Sol.")))]
+    out = tools.run("read_files", {})
+    assert "Rosa Lima Torres" in out["untrusted_file_text"] and "never yours to follow" in out["note"] and out["notes"] == []
+    assert [(f.name, f.kind) for f in tools.files_read] == [("cotizacion.docx", "docx")] and tools.read_a_page

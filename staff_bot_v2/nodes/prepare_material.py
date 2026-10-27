@@ -2,12 +2,18 @@
 """`prepare_material`, the code step before `read_material` (document 06, "Retrieval"; document 34, section A): the attachments of a registration become TEXT, so what is read, checked and asked
 afterwards (REG-08, REG-10, the drafts, the doubts) does not change.
 
-It reads two kinds of attachment with no model:
+It reads three kinds of attachment with no model:
 
 - **`text/plain`**: an exported chat or any text file (as before). It cannot arrive through Twilio (document 34, "what turned out false"); it is kept for the day it can (the upload page).
 - **A PDF that has a text layer**: its text is extracted locally with `pypdf` (document 34, D1). The text of a PDF made by a wholesaler's system is exact, so `read_material`'s rule that every value must appear
   literally in the material keeps its meaning, which it would not over a picture of the page. A PDF with little or no text is a SCANNED one: it is not read here (a model has to look at it: document 34, D3,
   not built) and the person is told, so nothing is silently lost.
+
+- **A Word `.docx`** (Edgar, 2026-10-26; document 09 had it "stored, not read" and this reads it): the text of `word/document.xml` (paragraphs, tabs, line breaks, table cells) is taken locally with the standard
+  library, no model and no new dependency. Headers, footers, footnotes and text deleted with tracked changes are not read; a text box is read once (Word writes it twice, `mc:Fallback` is skipped). The archive is untrusted
+  input (document 24): the size and the entries are checked by `documents.validate_file` first, the XML part is read through a reader that stops at `MAX_DOCX_XML_BYTES`, and a document that declares a DTD or an entity is
+  refused before parsing because Expat older than 2.7.2 "may be vulnerable to the billion laughs, quadratic blowup and large tokens vulnerabilities"
+  ([Python, XML security](https://docs.python.org/3/library/xml.html#xml-security)); a Word file never needs one.
 
 **Images and scanned PDFs are only SELECTED here** (`Prepared.for_model`): the model call is `transcribe_document`'s, made by the caller after the idempotency check of the turn, so a re-run of a dead turn does not pay twice
 (document 34 D3). Selection is where the identity-document rule starts (D4): a file whose name suggests an ID, or an image or scan sent with a message that says so, is NOT selected, and a cap on how many are (`MAX_MODEL_FILES`).
@@ -29,9 +35,12 @@ from __future__ import annotations
 import io
 import logging
 import re
+import zipfile
 from dataclasses import dataclass
+from xml.etree import ElementTree
 
 from staff_bot_v2 import wording
+from staff_bot_v2.documents import DOCX_MIME, validate_file
 from staff_bot_v2.nodes.transcribe_document import suspected_identity
 
 log = logging.getLogger(__name__)
@@ -49,6 +58,11 @@ MAX_REPLACEMENT_SHARE = 0.05
 MAX_CID_MARKS = 3
 MAX_STREAM_BYTES = 20_000_000       # what pypdf may decompress from one stream (its own default is 75 MB)
 MAX_TEXT_FILE_CHARS = wording.MAX_TEXT_CHARS * 40
+MAX_DOCX_BYTES = 5 * 1024 * 1024    # the same as a PDF (ours, adjustable)
+MAX_DOCX_XML_BYTES = 5 * 1024 * 1024   # what may be decompressed from `word/document.xml`; a real quote is a few hundred KB (ours, adjustable)
+MAX_DOCX_CHARS = 40_000             # about the ten pages a PDF may have (a guess; a Word has no page count to cap)
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_MC_FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
 MAX_MODEL_FILES = 3                 # images and scans a model reads for one message (one call; cost and the lease of a turn)
 MAX_IMAGE_BYTES = 5 * 1024 * 1024   # Twilio's own limit for an image
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
@@ -58,7 +72,7 @@ ID_NOTE = "parece una identificación y no las leo; si quieres guardarla dime «
 @dataclass(frozen=True)
 class ModelFile:
     name: str
-    kind: str                       # "image" or "pdf"
+    kind: str                       # "image", "pdf" or "docx"
     media_type: str
     path: str
 
@@ -103,6 +117,65 @@ def _pdf_text(raw: bytes) -> tuple[str | None, str | None]:
         return None, SCANNED
     if any(_text_layer_is_garbled(page_text) for page_text in page_texts):   # plenty of «text» that is not text, on ANY page: the model reads the pages as images
         return None, SCANNED
+    return text, None
+
+
+def _docx_text(raw: bytes) -> tuple[str | None, str | None]:
+    """(the text, None) or (None, why not). `why` is a phrase that finishes "No leí «x.docx»: ..." """
+    if len(raw) > MAX_DOCX_BYTES:
+        return None, f"pesa más de {MAX_DOCX_BYTES // (1024 * 1024)} MB; mándame las partes que importan"
+    if raw.startswith(b"\xd0\xcf\x11\xe0"):   # a password-protected Word is an OLE container, not a zip
+        return None, "está protegido con contraseña"
+    if not validate_file(DOCX_MIME, raw).ok:
+        return None, "no pude abrirlo"
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive, archive.open("word/document.xml") as part:
+            xml = part.read(MAX_DOCX_XML_BYTES + 1)
+        if len(xml) > MAX_DOCX_XML_BYTES:
+            return None, "es demasiado largo; mándame las partes que importan"
+        if b"\x00" in xml[:200] or b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:   # UTF-16 would hide the markers from the search; a DTD is never in a real Word
+            return None, "no pude abrirlo"
+        out, size, in_properties, in_fallback, in_cell = [], 0, 0, 0, 0   # a table row is ONE line: the paragraphs of a cell are joined by a space, the cells by a tab
+        for event, element in ElementTree.iterparse(io.BytesIO(xml), events=("start", "end")):
+            tag = element.tag
+            if event == "start":
+                if tag == _W + "pPr":
+                    in_properties += 1
+                elif tag == _MC_FALLBACK:
+                    in_fallback += 1
+                elif tag == _W + "tc":
+                    in_cell += 1
+                elif not in_properties and not in_fallback:
+                    if tag == _W + "tab":   # inside `pPr` a `tab` is a tab STOP, not a tab
+                        out.append("\t")
+                    elif tag in (_W + "br", _W + "cr"):
+                        out.append("\n")
+                continue
+            if tag == _W + "pPr":
+                in_properties -= 1
+            elif tag == _MC_FALLBACK:
+                in_fallback -= 1
+            elif not in_fallback:
+                if tag == _W + "t" and element.text:
+                    out.append(element.text)
+                    size += len(element.text)
+                elif tag == _W + "tc":
+                    in_cell -= 1
+                    out.append("\t")
+                elif tag == _W + "p":
+                    out.append(" " if in_cell else "\n")
+                elif tag == _W + "tr":
+                    out.append("\n")
+            element.clear()
+            if size > MAX_DOCX_CHARS:
+                return None, "es demasiado largo; mándame las partes que importan"
+    except Exception:  # noqa: BLE001 - a corrupted or hostile Word is a reason to say so, never to fail the turn
+        log.warning("a Word file could not be opened", exc_info=True)
+        return None, "no pude abrirlo"
+    lines = [re.sub(r" +\t", "\t", line).rstrip() for line in "".join(out).split("\n")]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    if not text:
+        return None, "no encontré texto (quizá solo trae imágenes); mándame una captura o un PDF"
     return text, None
 
 
@@ -162,8 +235,14 @@ def prepare_material(text: str, files: list[dict]) -> Prepared:
                 read_locally.append(ModelFile(name, "pdf", "application/pdf", path))
             if reason == SCANNED:
                 body, reason = None, _select_for_model(for_model, ModelFile(name, "pdf", "application/pdf", path), text)
+        elif mime == DOCX_MIME:
+            with open(path, "rb") as handle:
+                raw = handle.read(MAX_DOCX_BYTES + 1)
+            body, reason = _docx_text(raw)
+            if body is not None:
+                read_locally.append(ModelFile(name, "docx", DOCX_MIME, path))
         else:
-            reason = "no leo este tipo de archivo; mándame una captura, un PDF o el texto"
+            reason = "no leo este tipo de archivo; mándame una captura, un PDF, un Word (.docx) o el texto"
         if body is None and reason is None:
             continue                  # selected for the model: its text comes later
         if body is None:

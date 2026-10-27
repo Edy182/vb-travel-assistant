@@ -77,7 +77,8 @@ def test_an_empty_zip_is_not_accepted():
 
 
 @pytest.mark.parametrize("mime", [
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  # docx: a zip inside
+    "application/vnd.ms-word.document.macroEnabled.12",  # docm: macros
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",  # xlsx: not yet (document 09)
     "application/msword",
     "application/x-msdownload",
     "video/mp4",
