@@ -115,12 +115,11 @@ export default function PrivacyPage() {
           <strong>Google</strong>: transcribe las notas de voz que envía el equipo.
         </li>
         <li>
-          <strong>Railway</strong>: servidores y base de datos (región de Estados Unidos).{" "}
-          <strong>Vercel</strong>: aloja el panel web.
+          <strong>Railway</strong>: servidores, base de datos, sitio web y panel (región de Estados Unidos).
         </li>
         <li>
-          <strong>Cloudflare</strong>: guarda respaldos cifrados de la base de datos y de los
-          documentos.
+          <strong>Cloudflare</strong>: administra el dominio usevoyage.pro, reenvía el correo de contacto
+          y guarda respaldos cifrados de la base de datos y de los documentos.
         </li>
         <li>
           <strong>Langfuse</strong>: observabilidad técnica del servicio (Estados Unidos).
@@ -162,7 +161,7 @@ export default function PrivacyPage() {
       <P>
         Los datos se conservan mientras la agencia use Voyage. Al terminar el servicio, la
         agencia puede pedir que se eliminen sus datos; los respaldos cifrados se borran al
-        cumplirse su ciclo de rotación (<strong>[POR CONFIRMAR: plazo de rotación]</strong>).
+        cumplirse su ciclo de rotación, que es de <strong>30 días</strong>.
         Podemos conservar lo que la ley exija, por el tiempo que la ley exija.
       </P>
 
@@ -202,7 +201,11 @@ export default function PrivacyPage() {
         >
           +52 55 1854 2255
         </a>
-        {" "}o al correo <strong>[POR COMPLETAR: correo de contacto]</strong>. Respondemos en
+        {" "}o al correo{" "}
+        <a href="mailto:privacidad@usevoyage.pro" className="underline underline-offset-2">
+          privacidad@usevoyage.pro
+        </a>
+        . Respondemos en
         horario laboral.
       </P>
     </LegalPage>

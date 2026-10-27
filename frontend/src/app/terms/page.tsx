@@ -166,6 +166,10 @@ export default function TermsPage() {
         >
           +52 55 1854 2255
         </a>
+        {" "}o al correo{" "}
+        <a href="mailto:contacto@usevoyage.pro" className="underline underline-offset-2">
+          contacto@usevoyage.pro
+        </a>
         . Respondemos en horario laboral.
       </P>
     </LegalPage>
