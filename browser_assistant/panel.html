@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voyage Assistant</title>
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <h1>Cotizar en HotelDO</h1>
+  <p class="hint">Abre tu portal de HotelDO, inicia sesión y deja esa pestaña activa.</p>
+
+  <form id="form">
+    <label>Tipo
+      <select id="mode">
+        <option value="hotels">Solo hotel</option>
+        <option value="packages">Paquete (vuelo + hotel)</option>
+      </select>
+    </label>
+    <label id="originRow" hidden>Sale de
+      <input id="origin" value="Ciudad de Mexico">
+    </label>
+    <label>Destino <input id="destination" value="Cancun" required></label>
+    <div class="row">
+      <label>Entrada <input id="checkIn" type="date" required></label>
+      <label>Salida <input id="checkOut" type="date" required></label>
+    </div>
+    <div class="row">
+      <label>Adultos <input id="adults" type="number" min="1" max="8" value="2"></label>
+      <label>Edades de menores <input id="children" placeholder="ej. 5,8"></label>
+    </div>
+    <button id="go" type="submit">Buscar</button>
+  </form>
+
+  <p id="status" role="status"></p>
+
+  <section id="results" hidden>
+    <table>
+      <thead><tr><th></th><th>Hotel</th><th>Plan</th><th class="num wide">Base</th><th class="num wide">Comisión</th><th class="num">Final cliente</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <label id="flightRow" class="check" hidden>
+      <span><input id="includeFlight" type="checkbox" checked> Incluir el vuelo en el mensaje</span>
+      <small id="flightNote"></small>
+    </label>
+    <div class="row">
+      <button id="copyMessage" type="button">Copiar mensaje para el cliente</button>
+      <button id="copyDiagnostic" type="button" class="secondary">Copiar diagnóstico</button>
+    </div>
+    <pre id="preview"></pre>
+  </section>
+
+  <script src="lib.js"></script>
+  <script src="runner.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

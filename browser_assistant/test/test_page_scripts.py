@@ -1,0 +1,196 @@
+# -*- coding: utf-8 -*-
+"""`page_scripts.js` run in a real Chromium against a synthetic page shaped like HotelDO's result cards.
+No network and no portal: the fixture only has the class names the extractor reads (taken from providers/hoteldo_scraper.py)."""
+import glob
+import os
+import pathlib
+
+import pytest
+
+playwright_sync = pytest.importorskip("playwright.sync_api")
+
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "page_scripts.js"
+
+CARDS = """
+<div class="results-cluster-container accommodation-cluster">
+  <span class="primary-tag-text">All inclusive</span>
+  <h2 class="accommodation-name -has-preferential-icon">Riu Ventura - All Inclusive</h2>
+  <span class="rating-text -eva-3-bold">8.9</span>
+  <span class="-eva-3-mr-xsm location">Cancún, Plaza. A 11.43 km del centro</span>
+  <i class="eva-3-icon-star-filled"></i><i class="eva-3-icon-star-filled"></i><i class="eva-3-icon-star-filled"></i><i class="eva-3-icon-star-filled"></i>
+  <span class="list-item-text">Cancelación gratis</span>
+  <span class="label-text">- 45 %</span>
+  <p class="first-message">5 noches, 2 personas</p>
+  <span class="tax-message">Impuestos incluidos</span>
+  <p class="from-label">Desde</p>
+  <span class="currency">MXN$</span><span class="base-price-value">26,004</span>
+  <p class="revenue-message">Tu Comisión</p><span class="currency">MXN$</span><span class="revenue-value">4,953</span>
+  <p class="final-client-label">Final cliente</p><span class="currency">MXN$</span><span class="main-value">30,957</span>
+</div>
+<div class="results-cluster-container accommodation-cluster">
+  <span class="sponsored-label">Anuncio</span>
+  <h2 class="accommodation-name">Hotel Solo Cuarto</h2>
+  <p class="first-message">5 noches, 2 personas</p>
+  <span class="tax-message">Impuestos incluidos</span>
+  <span class="base-price-value">5,000</span><span class="revenue-value">800</span><span class="main-value">5,800</span>
+</div>
+<div class="accommodation-cluster">
+  <h2 class="accommodation-name">Hotel Diseño Viejo</h2>
+  <span class="mealplan">Desayuno incluido</span>
+  <span class="tertiary-price">Final 3 personas MXN$ 29,945</span>
+</div>
+<div class="results-cluster-container accommodation-cluster"><h2 class="accommodation-name">Riu Ventura - All Inclusive</h2><span class="main-value">1</span></div>
+<div class="results-cluster-container accommodation-cluster"><h2 class="accommodation-name">Hotel Sin Precio</h2></div>
+"""
+
+
+def _chromium_path():
+    local = os.environ.get("LOCALAPPDATA", "")
+    found = sorted(glob.glob(os.path.join(local, "ms-playwright", "chromium-*", "chrome-win64", "chrome.exe")))
+    return found[-1] if found else None
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright_sync.sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Exception:
+            path = _chromium_path()
+            if not path:
+                pytest.skip("no Chromium available for Playwright")
+            b = p.chromium.launch(executable_path=path)
+        yield b
+        b.close()
+
+
+def _page(browser, body):
+    page = browser.new_page()
+    page.set_content(f"<html><body>{body}</body></html>")
+    page.add_script_tag(path=str(SCRIPT))
+    return page
+
+
+def test_it_reads_the_real_card_layout_once_per_hotel_and_skips_cards_without_a_price(browser):
+    page = _page(browser, CARDS)
+    out = page.evaluate("VoyagePage.waitAndExtract(3000)")
+    assert out["ok"] is True
+    by_name = {h["hotel_name"]: h for h in out["hotels"]}
+    assert set(by_name) == {"Riu Ventura - All Inclusive", "Hotel Solo Cuarto", "Hotel Diseño Viejo"}   # the duplicate name and the card with no price are dropped
+    riu = by_name["Riu Ventura - All Inclusive"]
+    assert (riu["price_client"], riu["price_base"], riu["commission_amount"]) == (30957.0, 26004.0, 4953.0)   # Final cliente = base + the agency's commission
+    assert riu["price_base"] + riu["commission_amount"] == riu["price_client"]
+    assert (riu["board"], riu["stars"], riu["nights"], riu["people"], riu["taxes_included"], riu["free_cancellation"], riu["discount"], riu["sponsored"]) == ("Todo Incluido", 4, 5, 2, True, True, "- 45 %", False)
+    assert riu["rating"] == "8.9" and riu["price_currency"] == "MXN"
+    room_only = by_name["Hotel Solo Cuarto"]
+    assert (room_only["board"], room_only["sponsored"], room_only["free_cancellation"]) == ("", True, False)   # no plan tag: left empty, not guessed
+    old = by_name["Hotel Diseño Viejo"]
+    assert (old["price_client"], old["price_base"], old["board"]) == (29945.0, 0, "Desayuno")   # the older layout still reads, with no base price
+
+
+PACKAGE_CARD = """
+<div class="results-cluster-container accommodation-cluster">
+  <span class="primary-tag-text">All inclusive</span>
+  <h2 class="accommodation-name -has-preferential-icon">Riu Dunamar - All Inclusive</h2>
+  <span class="product-message">Vuelo + Alojamiento</span>
+  <p class="first-message">Precio final por persona</p>
+  <span class="tax-message">Incluye impuestos, tasas y cargos</span>
+  <span class="base-price-value">13,309</span><span class="revenue-value">4,080</span><span class="main-value">17,389</span>
+</div>
+"""
+
+
+def test_a_package_card_is_priced_per_person_and_says_so(browser):
+    page = _page(browser, PACKAGE_CARD)
+    hotel = page.evaluate("VoyagePage.waitAndExtract(3000)")["hotels"][0]
+    assert (hotel["price_basis"], hotel["product"], hotel["taxes_included"]) == ("per_person", "Vuelo + Alojamiento", True)
+    assert (hotel["price_client"], hotel["price_base"], hotel["commission_amount"]) == (17389.0, 13309.0, 4080.0)
+
+
+FLIGHT_HEADER = """
+<div class="route" style="display:flex;gap:4px"><img class="airline-icon" alt="Aeroméxico" src="airline/AM"><span>MEX</span><b>21:00</b><span class="stops">Directo<i></i></span><span>CUN</span><b>00:32</b><sup>+1</sup></div>
+<div class="route" style="display:flex;gap:4px"><img class="airline-icon" alt="Aeroméxico" src="airline/AM"><span>CUN</span><b>06:04</b><span class="stops">Directo<i></i></span><span>MEX</span><b>07:40</b></div>
+<div class="luggage-item-title">Incluye una mochila o bolsa</div><div class="luggage-item-title">No incluye equipaje de mano</div><div class="luggage-item-title">No incluye equipaje para documentar</div>
+<div class="luggage-item-title">Incluye una mochila o bolsa</div><div class="luggage-item-title">No incluye equipaje de mano</div><div class="luggage-item-title">No incluye equipaje para documentar</div>
+"""
+
+
+def test_the_flight_header_of_a_package_page_is_read_leg_by_leg_with_its_baggage(browser):
+    page = _page(browser, FLIGHT_HEADER + PACKAGE_CARD)
+    flight = page.evaluate("VoyagePage.waitAndExtract(3000)")["flight"]
+    assert [(l["airline"], l["from"], l["depart"], l["stops"], l["to"], l["arrive"], l["days_later"]) for l in flight] == [
+        ("Aeroméxico", "MEX", "21:00", "Directo", "CUN", "00:32", 1),
+        ("Aeroméxico", "CUN", "06:04", "Directo", "MEX", "07:40", 0),
+    ]
+    assert flight[0]["baggage"] == ["Incluye una mochila o bolsa", "No incluye equipaje de mano", "No incluye equipaje para documentar"] == flight[1]["baggage"]
+
+
+def test_a_hotel_only_page_has_no_flight(browser):
+    assert _page(browser, CARDS).evaluate("VoyagePage.waitAndExtract(3000)")["flight"] == []
+
+
+def test_a_hotel_only_card_is_priced_for_the_whole_stay(browser):
+    page = _page(browser, CARDS)
+    riu = {h["hotel_name"]: h for h in page.evaluate("VoyagePage.waitAndExtract(3000)")["hotels"]}["Riu Ventura - All Inclusive"]
+    assert riu["price_basis"] == "stay_total"
+
+
+def test_a_page_without_results_says_so_and_gives_a_hint(browser):
+    page = _page(browser, "<p>Tu sesión ha expirado, inicia sesión de nuevo</p>")
+    out = page.evaluate("VoyagePage.waitAndExtract(700)")
+    assert out["ok"] is False and out["reason"] == "no_results" and "sesión ha expirado" in out["hint"]
+
+
+def test_a_verification_frame_is_reported_and_left_alone(browser):
+    page = _page(browser, '<iframe src="about:blank" data-x></iframe>')
+    page.evaluate("() => document.querySelector('iframe').setAttribute('src', 'https://geo.captcha-delivery.com/captcha/')")
+    out = page.evaluate("VoyagePage.waitAndExtract(700)")
+    assert out["ok"] is False and out["reason"] == "challenge"
+
+
+def test_cards_that_appear_after_the_call_are_picked_up_without_polling(browser):
+    page = _page(browser, "<p>cargando</p>")
+    page.evaluate("""() => setTimeout(() => {
+        document.body.insertAdjacentHTML('beforeend', '<div class="results-cluster-container accommodation-cluster"><h2 class="accommodation-name">Hotel Tardío</h2><span class="main-value">9,999</span></div>');
+    }, 300)""")
+    out = page.evaluate("VoyagePage.waitAndExtract(5000)")
+    assert out["ok"] is True and [h["hotel_name"] for h in out["hotels"]] == ["Hotel Tardío"] and out["hotels"][0]["price_client"] == 9999.0
+    assert page.evaluate("VoyagePage.probe().stage").startswith("done")
+
+
+def test_a_page_that_is_not_the_one_asked_for_is_not_read(browser):
+    page = _page(browser, CARDS)   # cards present, but the page's path is not the results path
+    out = page.evaluate("VoyagePage.waitAndExtract(700, { expect: '^/trip/' })")
+    assert out["ok"] is False and out["reason"] == "wrong_page"
+    assert page.evaluate("VoyagePage.waitAndExtract(700, { expect: 'blank' })")["ok"] is True
+
+
+def test_a_package_page_waits_briefly_for_its_flight_header(browser):
+    page = _page(browser, PACKAGE_CARD)
+    page.evaluate("""() => setTimeout(() => {
+        document.body.insertAdjacentHTML('beforeend', '<div class="route"><img class="airline-icon" alt="Aeroméxico"><span>MEX</span><b>21:00</b><span>Directo</span><span>CUN</span><b>00:32</b></div>');
+    }, 400)""")
+    out = page.evaluate("VoyagePage.waitAndExtract(3000, { wantFlight: true })")
+    assert out["ok"] is True and [l["from"] for l in out["flight"]] == ["MEX"]
+
+
+def test_a_package_page_without_a_readable_flight_reports_what_it_does_have(browser):
+    page = _page(browser, PACKAGE_CARD + '<div class="route">sin logo</div>')
+    out = page.evaluate("VoyagePage.waitAndExtract(3000, { wantFlight: true, flightWaitMs: 300 })")
+    assert out["ok"] is True and out["flight"] == []
+    assert out["flight_debug"] == {"routes": 1, "airline_icons": 0, "luggage": 0, "direct_labels": 0, "path": "blank"}
+
+
+def test_a_hotel_only_read_has_no_flight_debug(browser):
+    out = _page(browser, CARDS).evaluate("VoyagePage.waitAndExtract(3000)")
+    assert "flight_debug" not in out
+
+
+def test_what_the_reader_returns_for_a_package_with_its_flight_is_accepted_by_the_server(browser):
+    """The contract between the two sides: the reader's output, as the extension posts it, passes the server's own validation."""
+    from staff_bot_v2 import portal_quotes
+    page = _page(browser, FLIGHT_HEADER + PACKAGE_CARD)
+    out = page.evaluate("VoyagePage.waitAndExtract(3000, { wantFlight: true })")
+    clean = portal_quotes.clean_result({"ok": True, "hotels": out["hotels"], "flight": out["flight"]})
+    assert clean["hotels"][0]["price_basis"] == "per_person" and [leg["from"] for leg in clean["flight"]] == ["MEX", "CUN"]
+    assert clean["flight"][0]["stops"] == "Directo" and clean["flight"][0]["airline"] == "Aeroméxico"

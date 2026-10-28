@@ -46,10 +46,10 @@ import os
 import re
 from urllib.parse import quote
 
-from flask import Flask, Response, abort, g, request, session
+from flask import Flask, Response, abort, g, jsonify, request, session
 
 from staff_bot_v2 import alerts, chat_upload, download_links, inbound, outbound
-from staff_bot_v2 import person_numbers
+from staff_bot_v2 import person_numbers, portal_quotes
 from staff_bot_v2 import meta_whatsapp as meta_whatsapp_module
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
@@ -330,6 +330,19 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
             return chat_upload.read_token(token), None
         except download_links.LinkError as error:
             return None, upload_page(chat_upload.page(str(error), "error"), 410 if error.expired else 404)
+
+    @app.post("/api/portal-quotes/<int:job_id>/results")
+    def portal_quote_result(job_id: int):
+        """The person's browser posts what it read for a search (document 55). The bearer token is the job's single-use secret: it opens this one result and nothing else. A wrong token and a missing job are the
+        same 404; the body is checked field by field in `portal_quotes.clean_result`. No CORS headers on purpose: the extension posts from its own background, which its host permission allows, and no web page may."""
+        header = request.headers.get("Authorization", "")
+        token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        if request.content_length is None or request.content_length > portal_quotes.MAX_RESULT_BYTES:
+            return jsonify({"error": "demasiado grande"}), 413
+        try:
+            return jsonify(portal_quotes.receive_result(db(), job_id, token, request.get_json(silent=True)))
+        except portal_quotes.PortalQuoteError as error:
+            return jsonify({"error": str(error)}), error.status
 
     @app.get("/subir/<token>")
     def upload_form(token: str):

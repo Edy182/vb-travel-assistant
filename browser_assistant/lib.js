@@ -1,0 +1,167 @@
+// Pure helpers for the Voyage browser assistant: no DOM and no chrome.* in here, so node can test them.
+(function (root) {
+  const DEFAULT_CHILD_AGE = 8; // the same default the server-side HotelDO scraper used
+  const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+  function isIsoDate(text) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text || "")) return false;
+    const d = new Date(text + "T00:00:00Z");
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
+  }
+
+  // HotelDO's occupancy segment: adults, then one age per child ("2" or "2-5-8").
+  function occupancy(adults, childAges) {
+    const parts = [String(adults)];
+    (childAges || []).forEach((age) => parts.push(String(Number.isInteger(age) ? age : DEFAULT_CHILD_AGE)));
+    return parts.join("-");
+  }
+
+  function hotelResultsUrl(origin, cityCode, checkIn, checkOut, occ) {
+    return `${origin}/accommodations/results/${cityCode}/${checkIn}/${checkOut}/${occ}?from=SB2&facet=city&reSearch=true`;
+  }
+
+  function packageResultsUrl(origin, fromCode, toCode, checkIn, checkOut, occ) {
+    return `${origin}/trip/start/FH/${fromCode}/${toCode}/${checkIn}/${checkOut}/${toCode}/${checkIn}/${checkOut}/${occ}?from=PSB&nw=true&reSearch=true`;
+  }
+
+  // "MXN$ 29,945" -> { currency: "MXN", amount: 29945 }
+  function parseMoney(text) {
+    const m = /(MXN|USD)[\s$]*(\d[\d,.]*)/.exec(text || "");
+    if (!m) return null;
+    const amount = parseFloat(m[2].replace(/,/g, ""));
+    return Number.isFinite(amount) ? { currency: m[1], amount } : null;
+  }
+
+  function formatMoney(amount, currency) {
+    return "$" + amount.toLocaleString("en-US") + " " + currency;
+  }
+
+  function longDate(iso) {
+    const [y, m, d] = iso.split("-").map(Number);
+    return `${d} de ${MONTHS[m - 1]} de ${y}`;
+  }
+
+  function nightsBetween(checkIn, checkOut) {
+    return Math.round((new Date(checkOut + "T00:00:00Z") - new Date(checkIn + "T00:00:00Z")) / 86400000);
+  }
+
+  // The flight block of a package, as the portal shows it for the selected combination (Spanish: the client reads it).
+  function flightLines(legs) {
+    if (!legs || !legs.length) return [];
+    const label = (i) => (legs.length === 1 ? "Vuelo" : i === 0 ? "Ida" : i === 1 ? "Regreso" : `Tramo ${i + 1}`);
+    const lines = ["Vuelo (referencia del portal):"];
+    legs.forEach((leg, i) => {
+      const next = leg.days_later ? ` (+${leg.days_later} día${leg.days_later === 1 ? "" : "s"})` : "";
+      const airline = leg.airline ? leg.airline + " " : "";
+      lines.push(`${label(i)}: ${airline}${leg.from} ${leg.depart} → ${leg.to} ${leg.arrive}${next}${leg.stops ? ", " + leg.stops.toLowerCase() : ""}`);
+    });
+    const sets = legs.map((l) => (l.baggage || []).join("; "));
+    if (sets.every((s) => s) && sets.every((s) => s === sets[0])) lines.push(`Equipaje: ${sets[0].replace(/^./, (c) => c.toLowerCase())}`);
+    else legs.forEach((leg, i) => leg.baggage && leg.baggage.length && lines.push(`Equipaje ${label(i).toLowerCase()}: ${leg.baggage.join("; ").replace(/^./, (c) => c.toLowerCase())}`));
+    return lines;
+  }
+
+  // The WhatsApp text the agent can send to the client (Spanish: it is what the client reads).
+  function quoteMessage({ destination, checkIn, checkOut, adults, children, options, mode, flight }) {
+    const who = `${adults} adulto${adults === 1 ? "" : "s"}` + (children ? ` y ${children} menor${children === 1 ? "" : "es"}` : "");
+    const nights = nightsBetween(checkIn, checkOut);
+    const what = mode === "packages" ? "paquete de vuelo y hotel" : "hotel";
+    const lines = [`Hola, estas son las opciones de ${what} para ${destination}, del ${longDate(checkIn)} al ${longDate(checkOut)} (${nights} noches, ${who}):`, ""];
+    options.forEach((o, i) => {
+      const stars = o.stars ? " " + "★".repeat(o.stars) : "";
+      const board = o.board ? ` · ${o.board}` : "";
+      lines.push(`${i + 1}) ${o.hotel_name}${stars}${board}`);
+      const taxes = o.taxes_included ? " (impuestos incluidos)" : "";
+      const price = Math.round(o.price_client); // the portal's own "Final cliente": base + the agency's commission
+      const money = (n) => formatMoney(n, o.price_currency || "MXN");
+      if (o.price_basis === "per_person") {
+        // Package cards quote one traveller; children are priced differently, so only an adults-only party gets a total.
+        lines.push(`   Desde ${money(price)} por persona${taxes}`);
+        if (!children && adults > 1) lines.push(`   (${adults} personas: ${money(price * adults)})`);
+        if (children) lines.push("   (el precio con menores se confirma al reservar)");
+      } else {
+        lines.push(`   Total desde ${money(price)}${taxes}`);
+      }
+    });
+    const flightBlock = flightLines(flight);
+    if (flightBlock.length) lines.push("", ...flightBlock);
+    lines.push("", "Precios sujetos a disponibilidad al momento de reservar.");
+    return lines.join("\n");
+  }
+
+  // The search URL for either mode, from what the portal resolved (destination and, for packages, origin).
+  function searchUrl(portal, request, destination, origin) {
+    const occ = occupancy(request.adults, request.childAges);
+    return request.mode === "packages"
+      ? packageResultsUrl(portal, origin.code, destination.code, request.checkIn, request.checkOut, occ)
+      : hotelResultsUrl(portal, destination.code, request.checkIn, request.checkOut, occ);
+  }
+
+  // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
+  function resultsPathPattern(mode) {
+    return mode === "packages" ? "^/trip/" : "^/accommodations/results/";
+  }
+
+  // A search can travel in a link's fragment ("#v=<base64url JSON>"): the fragment is never sent to the portal.
+  // It is untrusted input (anyone can send a link), so it is rebuilt field by field and anything unexpected is refused.
+  function b64urlEncode(text) {
+    let bin = "";
+    new TextEncoder().encode(text).forEach((b) => { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function b64urlDecode(token) {
+    const bin = atob(token.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  }
+
+  function encodeJobFragment(request) {
+    return "#v=" + b64urlEncode(JSON.stringify(request));
+  }
+
+  // Where a result may be posted: only Voyage's own server (the manifest's host permission says the same), only the results route of the job the link names.
+  const CALLBACK_ORIGINS = ["https://staff-bot-web-production.up.railway.app"];
+
+  function allowedCallback(url, job) {
+    if (typeof url !== "string" || url.length > 200) return false;
+    try {
+      const u = new URL(url);
+      return u.protocol === "https:" && CALLBACK_ORIGINS.includes(u.origin) && !u.search && !u.hash && u.pathname === `/api/portal-quotes/${job}/results`;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  const clean = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max) : "");
+
+  function parseJobFragment(token) {
+    let raw;
+    try {
+      if (typeof token !== "string" || !/^[A-Za-z0-9_-]{8,4000}$/.test(token)) return null;
+      raw = JSON.parse(b64urlDecode(token));
+    } catch (e) {
+      return null;
+    }
+    if (!raw || typeof raw !== "object") return null;
+    const mode = raw.mode === "packages" ? "packages" : raw.mode === "hotels" ? "hotels" : null;
+    const destination = clean(raw.destination, 60);
+    const origin = clean(raw.origin, 60);
+    const adults = raw.adults;
+    const childAges = Array.isArray(raw.childAges) ? raw.childAges : [];
+    if (!mode || destination.length < 2 || (mode === "packages" && origin.length < 2)) return null;
+    if (!isIsoDate(raw.checkIn) || !isIsoDate(raw.checkOut) || raw.checkOut <= raw.checkIn || nightsBetween(raw.checkIn, raw.checkOut) > 60) return null;
+    if (!Number.isInteger(adults) || adults < 1 || adults > 8) return null;
+    if (childAges.length > 6 || !childAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 17)) return null;
+    const request = { mode, destination, origin, checkIn: raw.checkIn, checkOut: raw.checkOut, adults, childAges };
+    if (raw.job !== undefined || raw.token !== undefined || raw.callback !== undefined) {
+      // A link from Voyage: where to post the result and the single-use secret that allows it. All three or the link is refused.
+      if (!Number.isInteger(raw.job) || raw.job < 1 || typeof raw.token !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(raw.token) || !allowedCallback(raw.callback, raw.job)) return null;
+      request.post = { job: raw.job, token: raw.token, url: raw.callback };
+    }
+    return request;
+  }
+
+  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.VoyageLib = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

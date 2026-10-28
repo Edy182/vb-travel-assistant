@@ -294,7 +294,7 @@ def test_the_greeting_says_what_it_reads_and_offers_the_link_as_a_button_and_as_
     assert kind == "buttons" and [(b["label"], b["id"]) for b in body["buttons"]] == [("Subir un chat", "help:upload")] and scene.model.calls == 0
     for fact in ("PDF", "captura", "chat exportado de WhatsApp", "escribe *chat* o *export*", "te envío el enlace", "nota de voz", "texto copiado"):
         assert fact in body["body"]
-    assert body["body"].count("\n• ") == 14 and len(body["body"]) <= 1024 and "/chat" not in body["body"]          # a list of what it does, inside the 1024 characters of a button message
+    assert body["body"].count("\n• ") == 15 and len(body["body"]) <= 1024 and "/chat" not in body["body"]          # a list of what it does, inside the 1024 characters of a button message
     [(kind, link)] = scene.say(button="help:upload")                                       # the tap gives the same link as the word, with no model
     assert kind == "text" and "/subir/" in link["body"] and scene.model.calls == 0
 
