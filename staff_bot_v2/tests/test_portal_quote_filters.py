@@ -301,3 +301,27 @@ def test_a_hotel_request_carries_the_budget_and_the_cancellation_to_the_portal_b
     assert hotel["portal_query"]["total_price_range"] == ["0-40000"] and hotel["portal_query"]["roompack_tags"] == ["free_cancellation"]
     package = request_for(mode="packages", origin="Ciudad de Mexico", filters=filters)
     assert "total_price_range" not in package["portal_query"] and "roompack_tags" not in package["portal_query"]
+
+
+def test_paying_in_instalments_is_a_hotel_only_parameter_that_changes_the_prices():
+    assert portal_quotes.clean_filters({"pay_in_installments": True}) == {"pay_in_installments": True} and portal_quotes.clean_filters({"pay_in_installments": False}) == {}
+    assert portal_quotes.portal_query({"pay_in_installments": True})["payment_type"] == ["prepaid_installments"]
+    assert "payment_type" not in portal_quotes.portal_query({"pay_in_installments": True}, "packages")           # never tried on the package pages
+    assert "pagando a meses" in portal_quotes.describe_filters({"pay_in_installments": True})
+    stored = {"stars": ["5"], "sorting": ["total_price_ascending"]}
+    assert not portal_quotes.query_covers(stored, {"stars": ["5"], "payment_type": ["prepaid_installments"]})   # a stored cash-price result cannot answer «a meses»: the prices differ
+    assert not portal_quotes.query_covers({**stored, "payment_type": ["prepaid_installments"]}, {"stars": ["5"]})   # and the other way round
+    assert portal_quotes.query_covers({**stored, "payment_type": ["prepaid_installments"]}, {"stars": ["5"], "payment_type": ["prepaid_installments"]})
+    assert "pay_in_installments" in portal_quotes.FILTER_KEYS and request_for(filters={"pay_in_installments": True})["portal_query"]["payment_type"] == ["prepaid_installments"]
+
+
+def test_refining_with_instalments_needs_a_new_search_in_a_hotel_and_is_only_said_in_a_package(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": []})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"pay_in_installments": True})
+    assert text is None and previous["mode"] == "hotels"                                                        # the stored prices are the cash ones: a new search
+    package_id, package_token = portal_quotes.create_job(conn, tenant, person, request_for(mode="packages", origin="Ciudad de Mexico"))
+    portal_quotes.receive_result(conn, package_id, package_token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": []})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"pay_in_installments": True})
+    assert previous is None and portal_quotes.NO_INSTALLMENTS_IN_PACKAGES in text and "pagando a meses" not in text   # never applied there, so never claimed

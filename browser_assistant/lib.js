@@ -90,9 +90,9 @@
   }
 
   // The portal filters and sorts on its side and its address carries the choice (`&stars=5&stars=4&meal_plans=A&rate_score=9&sorting=total_price_ascending`: several values repeat the parameter).
-  // Only these six parameters and only these values are ever put in the address: a link is untrusted input, and the portal's own filters are all it may ask for.
-  // `total_price_range` is «<min>-<max>» in pesos (`0-40000`, one value); `roompack_tags=free_cancellation` is free cancellation (both read from the address bar on 2026-10-28).
-  const QUERY_VALUES = { stars: ["2", "3", "4", "5"], meal_plans: ["A", "B", "H", "M"], rate_score: ["6", "7", "8", "9"], sorting: ["total_price_ascending"], roompack_tags: ["free_cancellation"] };
+  // Only these seven parameters and only these values are ever put in the address: a link is untrusted input, and the portal's own filters are all it may ask for.
+  // `total_price_range` is «<min>-<max>» in pesos (`0-40000`, one value); `roompack_tags=free_cancellation` is free cancellation (both read from the address bar on 2026-10-28); `payment_type=prepaid_installments` is «pagar a meses» (changes the prices).
+  const QUERY_VALUES = { stars: ["2", "3", "4", "5"], meal_plans: ["A", "B", "H", "M"], rate_score: ["6", "7", "8", "9"], sorting: ["total_price_ascending"], roompack_tags: ["free_cancellation"], payment_type: ["prepaid_installments"] };
 
   function validRange(value) {
     const m = /^(\d{1,8})-(\d{1,8})$/.exec(value);
