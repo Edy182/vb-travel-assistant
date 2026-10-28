@@ -69,7 +69,7 @@ def job_status(conn, job_id):
 
 def test_a_complete_request_is_rebuilt_in_the_shape_the_extension_reads():
     request = portal_quotes.clean_request(ASK, today=TODAY)
-    assert request == {"mode": "hotels", "destination": "Cancún", "origin": "", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": []}
+    assert request == {"mode": "hotels", "destination": "Cancún", "origin": "", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": [], "portal_query": {"sorting": ["total_price_ascending"]}}
 
 
 @pytest.mark.parametrize("change, fragment", [
@@ -141,7 +141,8 @@ def test_the_link_carries_the_search_the_job_and_where_to_answer_in_its_fragment
     assert link.startswith(f"https://{HOST}/#v=")
     encoded = link.split("#v=")[1]
     payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-    assert payload == {**request, "job": job_id, "token": token, "callback": f"{BASE}/api/portal-quotes/{job_id}/results"}
+    shown = {k: v for k, v in request.items() if k != "portal_query"}   # what the browser needs: the search, and the portal's own parameters under `query`
+    assert payload == {**shown, "query": {"sorting": ["total_price_ascending"]}, "job": job_id, "token": token, "callback": f"{BASE}/api/portal-quotes/{job_id}/results"}
 
 
 # --- the result ---

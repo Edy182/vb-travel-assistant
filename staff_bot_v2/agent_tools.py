@@ -63,10 +63,29 @@ _DRAFT_FIELDS = {
     "operation_date": {"type": "string", "description": "the day the quote was made or the sale closed, YYYY-MM-DD"},
     "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline"}, "currency": {"type": "string", "description": "MXN, USD or EUR"}}
 
-_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. The airport of departure, the airline, the stops and being on the beach are NOT filters you have: do not invent a key for them.",
+_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. If they ask for something that has no key here (the airport of departure, the airline, the stops, being on the beach...), do not invent a key: name it in not_filterable and the system tells them it cannot be filtered.",
                    "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean"},
+                                  "not_filterable": {"type": "array", "items": {"type": "string"}, "description": "what the person asked for that has no key here, a few words each (for example «aeropuerto de salida», «frente al mar»)"},
                                   "max_total": {"type": "number", "description": "the person's budget for the WHOLE trip (all travellers), in pesos, digits only: you never divide or multiply it"},
                                   "min_rating": {"type": "number", "description": "minimum guest rating, 0 to 10"}, "free_cancellation": {"type": "boolean"}}}
+
+# What the person may ask for that the bot cannot filter (document 55): said BY CODE, in fixed words, never left to the model's wording (it missed it once in fifteen runs with the real model).
+_NOT_FILTERS = {"beachfront": "estar frente al mar", "beach": "estar frente al mar", "airport": "el aeropuerto de salida", "airline": "la aerolínea", "stops": "las escalas", "stopovers": "las escalas"}
+
+
+def unfilterable(filters) -> list[str]:
+    """What the person asked for that the code has no filter for: what the model listed in `not_filterable` and any other key it passed (it must not be silently dropped)."""
+    from staff_bot_v2 import portal_quotes
+    raw = filters or {}
+    named = [x.strip()[:40] for x in raw["not_filterable"] if isinstance(x, str) and x.strip()][:5] if isinstance(raw.get("not_filterable"), list) else []
+    stray = sorted(k for k in raw if k not in portal_quotes.FILTER_KEYS and k != "not_filterable")
+    return list(dict.fromkeys(named + stray))
+
+
+def cannot_filter_by(keys) -> str:
+    names = [_NOT_FILTERS.get(k, str(k).replace("_", " ")) for k in keys]
+    return "No puedo filtrar por " + (names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ni " + names[-1]) + ": revísalo en el portal."
+
 
 TOOLS = [
     {"name": "search_operations", "description": "Find quotes and sales of the franchise. Every filter is optional. show=act: to ACT on one (change, cancel, log a payment, convert): you get each match with its id; with no filters, the latest. show=list: the person asks for SEVERAL operations and names none in particular: the list is built by code and sent to the person as it is. show=card: they ask for ONE operation itself, its whole detail (needs exactly one match; with several you are told so and ask which). show=facts: they ask one fact about operations (a price, a date, a balance) and you answer from the rows; an empty result means there is no such data.",
@@ -298,31 +317,31 @@ class AgentTools:
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
         link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
-        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré a lo que llegue: {applied}." if (applied := portal_quotes.describe_filters(request.get("filters") or {})) else ""))
+        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_filters(request.get("filters") or {})) else "")
+                      + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else ""))
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
-        ignored = sorted(k for k in (filters or {}) if k not in portal_quotes.FILTER_KEYS)
-        if ignored:   # a filter the code does not have (the airport, the airline, the stops): said to the person, never pretended
-            return {"sent_to_the_person": True, "not_applied": ignored, "note": "the person receives the link by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline, the stops and being on the beach are not filters yet); the rest is applied"}
-        return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code, and the options arrive on WhatsApp after they tap it: write NOTHING more"}
+        return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
 
     def refine_portal_quote(self, filters: dict | None = None) -> dict:
         """The person's latest received search, seen through other filters (document 55). Nothing is searched: the stored result is filtered again by code and sent as it is."""
         from staff_bot_v2 import portal_quotes
         raw = filters or {}
-        ignored = sorted(k for k in raw if k not in portal_quotes.FILTER_KEYS)
+        ignored = unfilterable(raw)
         try:
             clean = portal_quotes.clean_filters({k: v for k, v in raw.items() if k in portal_quotes.FILTER_KEYS})
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
-        text = portal_quotes.refine_latest(self.conn, self.tenant, self.person, clean)
+        text, previous = portal_quotes.refine_latest(self.conn, self.tenant, self.person, clean)
+        if previous is not None:
+            # The portal was asked more narrowly for that search than these filters allow (it never sent the wider options): the SAME trip is searched again with the new filters, by a new link.
+            self._say_as_is("Esos filtros son más amplios que los de la búsqueda anterior: hace falta una búsqueda nueva en el portal.")
+            return self.request_portal_quote(mode=previous["mode"], destination=previous["destination"], check_in=previous["checkIn"], check_out=previous["checkOut"], adults=previous["adults"],
+                                             child_ages=previous.get("childAges") or [], origin=previous.get("origin") or None, filters=clean)
         if text is None:
             return {"error": "there is no search of this person with results from the last 6 hours: they have to ask for a new search (request_portal_quote)"}
-        self._say_as_is(text)
-        note = "the person receives the filtered options by themselves, built by code: write NOTHING more"
-        if ignored:
-            note = "the person receives the filtered options by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline, the stops and being on the beach are not filters yet)"
-        return {"sent_to_the_person": True, **({"not_applied": ignored} if ignored else {}), "note": note}
+        self._say_as_is(text + (f"\n\n{cannot_filter_by(ignored)}" if ignored else ""))
+        return {"sent_to_the_person": True, "note": "the person receives the filtered options by themselves (it also says what could not be filtered), built by code: write NOTHING more"}
 
     def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, reference_number: int | None = None,
                           booking_number: str | None = None, date_field: str | None = None, date_from: str | None = None, date_to: str | None = None) -> dict:

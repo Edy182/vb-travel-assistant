@@ -53,3 +53,22 @@ test("a link that names another server, another job's route or an incomplete pos
   const { callback, ...noCallback } = WITH_POST;
   assert.strictEqual(L.parseJobFragment(token(noCallback)), null);
 });
+
+test("a link may carry the portal filters and sort: only the four known parameters with their known values", () => {
+  const query = { stars: ["5", "4"], meal_plans: ["A"], rate_score: ["9"], sorting: ["total_price_ascending"] };
+  assert.deepStrictEqual(L.parseJobFragment(token({ ...GOOD, query })).query, query);
+  assert.strictEqual(L.parseJobFragment(token(GOOD)).query, undefined);                          // no query: nothing is added
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, query: {} })).query, undefined);
+  for (const bad of [{ stars: ["9"] }, { stars: [] }, { stars: ["5", "5"] }, { stars: "5" }, { meal_plans: ["Z"] }, { sorting: ["price_descending"] }, { sorting: ["x&evil=1"] }, { zones: ["1"] }, { redirect: ["https://evil.example"] }, ["stars"], "stars=5"]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...GOOD, query: bad })), null, JSON.stringify(bad));   // a link that asks for anything else is refused whole
+  }
+});
+
+test("the search URL carries the portal parameters, repeating the parameter for several values", () => {
+  const portal = "https://ag1-hoteldo.e-agencias.com";
+  const query = { stars: ["4", "5"], meal_plans: ["A"], sorting: ["total_price_ascending"] };
+  assert.strictEqual(L.searchUrl(portal, { ...GOOD, query }, { code: "CIT_1569" }, null),
+    `${portal}/accommodations/results/CIT_1569/2026-11-12/2026-11-17/2-5?from=SB2&facet=city&reSearch=true&stars=4&stars=5&meal_plans=A&sorting=total_price_ascending`);
+  assert.match(L.searchUrl(portal, { ...GOOD, mode: "packages", query }, { code: "CIT_1569" }, { code: "CIT_4474" }), /\?from=PSB&nw=true&reSearch=true&stars=4&stars=5&meal_plans=A&sorting=total_price_ascending$/);
+  assert.strictEqual(L.searchUrl(portal, GOOD, { code: "CIT_1569" }, null).endsWith("reSearch=true"), true);   // without a query the URL is exactly what it was
+});

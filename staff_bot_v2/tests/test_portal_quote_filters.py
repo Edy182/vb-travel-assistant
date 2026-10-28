@@ -144,14 +144,14 @@ def test_filters_stay_out_of_the_link_and_are_applied_when_the_result_arrives(co
 
 def test_the_latest_result_can_be_filtered_again_without_searching(conn, who):
     tenant, person, _ = who
-    assert portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5}) is None                          # nothing received yet
+    assert portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5}) == (None, None)                  # nothing received yet
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5, price=9000.0), card("Tres", stars=3, price=5000.0)], "flight": []})
-    text = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
+    text, _ = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
     assert "Cinco" in text and "Tres" not in text and "De 2 opciones, 1 cumplen" in text
-    both = portal_quotes.refine_latest(conn, tenant, person, {})                                                # the filters REPLACE the earlier ones: none shows everything
+    both, _ = portal_quotes.refine_latest(conn, tenant, person, {})                                             # the filters REPLACE the earlier ones: none shows everything
     assert "Cinco" in both and "Tres" in both and "Filtros" not in both
-    assert portal_quotes.refine_latest(conn, tenant, person, {}, now=datetime.now(timezone.utc) + timedelta(hours=7)) is None   # too old: the prices have moved
+    assert portal_quotes.refine_latest(conn, tenant, person, {}, now=datetime.now(timezone.utc) + timedelta(hours=7)) == (None, None)   # too old: the prices have moved
 
 
 def test_refining_never_uses_another_persons_search(conn, who):
@@ -159,7 +159,47 @@ def test_refining_never_uses_another_persons_search(conn, who):
     other = make_salesperson(conn, tenant)
     job_id, token = portal_quotes.create_job(conn, tenant, other, request_for())
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Ajeno")], "flight": []})
-    assert portal_quotes.refine_latest(conn, tenant, person, {}) is None
+    assert portal_quotes.refine_latest(conn, tenant, person, {}) == (None, None)
+
+
+# --- the filters in the portal's address ---
+
+def test_the_filters_become_the_portals_own_parameters_and_the_rest_stays_in_code():
+    assert portal_quotes.portal_query({"min_stars": 5, "all_inclusive": True, "min_rating": 9}) == {"stars": ["5"], "meal_plans": ["A"], "rate_score": ["9"], "sorting": ["total_price_ascending"]}
+    assert portal_quotes.portal_query({"min_stars": 4})["stars"] == ["4", "5"]                                  # several values repeat the parameter: &stars=4&stars=5
+    assert portal_quotes.portal_query({"min_stars": 2})["stars"] == ["2", "3", "4", "5"]
+    assert portal_quotes.portal_query({"min_rating": 8.5})["rate_score"] == ["8"]                               # the portal's bound is «8 o más»; the exact 8.5 is applied by code
+    assert "rate_score" not in portal_quotes.portal_query({"min_rating": 5})                                    # below the portal's lowest option
+    assert portal_quotes.portal_query({"min_stars": 1, "max_total": 30000, "free_cancellation": True}) == {"sorting": ["total_price_ascending"]}   # the budget and the cancellation have no parameter
+    assert portal_quotes.portal_query(None) == {"sorting": ["total_price_ascending"]}
+
+
+def test_the_link_carries_the_portals_query_and_not_the_filters(conn, who):
+    tenant, person, _ = who
+    request = request_for(filters={"min_stars": 5, "all_inclusive": True, "max_total": 40000})
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request)
+    encoded = portal_quotes.build_link(HOST, job_id, token, request, BASE).split("#v=")[1]
+    payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    assert payload["query"] == {"stars": ["5"], "meal_plans": ["A"], "sorting": ["total_price_ascending"]} and "filters" not in payload and "portal_query" not in payload
+
+
+def test_a_narrower_refinement_uses_the_stored_result_and_a_wider_one_needs_a_new_search(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(filters={"min_stars": 4}))   # the portal was asked for 4 and 5 stars
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5), card("Cuatro", stars=4)], "flight": []})
+    narrower, again = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
+    assert again is None and "Cinco" in narrower and "Cuatro" not in narrower
+    wider, previous = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 3})                  # 3 stars were never asked of the portal
+    assert wider is None and previous["destination"] == "Cancún" and previous["checkIn"] == "2026-11-12"
+    nothing, previous = portal_quotes.refine_latest(conn, tenant, person, {})                                # no stars filter at all is wider too
+    assert nothing is None and previous is not None
+
+
+def test_when_the_portal_already_applied_the_filters_the_message_does_not_count_options(conn, who):
+    tenant, person, _ = who
+    request = request_for(filters={"min_stars": 5})
+    text = portal_quotes.render_result(request, result_of(card("Cinco uno", stars=5), card("Cinco dos", stars=5, price=12000.0)))
+    assert "Filtros: 5 estrellas." in text and "cumplen" not in text and "Cinco uno" in text and "Cinco dos" in text
 
 
 # --- the agent's tools ---
@@ -180,12 +220,12 @@ def test_the_request_tool_keeps_the_filters_and_says_what_it_cannot_filter(conn,
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
     out = tools.request_portal_quote("hotels", "Cancún", "2026-11-12", "2026-11-17", 2, filters={"min_stars": 5, "all_inclusive": True, "airport": "AICM", "beachfront": True})
-    assert out["sent_to_the_person"] and out["not_applied"] == ["airport", "beachfront"]
+    assert out["sent_to_the_person"]
     with conn.cursor() as cur:
         cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s", (tenant,))
         assert cur.fetchone()[0]["filters"] == {"min_stars": 5, "all_inclusive": True}
     said = " ".join(m["body"] for m in tools.verbatim)
-    assert "#v=" in said and "Filtros que aplicaré a lo que llegue: 5 estrellas, todo incluido." in said
+    assert "#v=" in said and "Filtros que aplicaré: 5 estrellas, todo incluido." in said and "No puedo filtrar por el aeropuerto de salida ni estar frente al mar: revísalo en el portal." in said
 
 
 def test_the_refine_tool_filters_the_latest_result_and_refuses_what_is_not_sound(conn, who):
@@ -195,10 +235,27 @@ def test_the_refine_tool_filters_the_latest_result_and_refuses_what_is_not_sound
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5), card("Tres", stars=3)], "flight": []})
     out = tools.refine_portal_quote({"min_stars": 5, "airline": "Volaris"})
-    assert out["sent_to_the_person"] and out["not_applied"] == ["airline"]
+    assert out["sent_to_the_person"]
     said = " ".join(m["body"] for m in tools.verbatim)
-    assert "Cinco" in said and "Tres" not in said
+    assert "Cinco" in said and "Tres" not in said and "No puedo filtrar por la aerolínea: revísalo en el portal." in said
     assert "error" in tools_for(conn, who).refine_portal_quote({"min_stars": 9})
+
+
+def test_a_refinement_wider_than_the_search_sends_a_new_link_for_the_same_trip(conn, who):
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(filters={"min_stars": 5}))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": []})
+    tools = tools_for(conn, who)
+    out = tools.refine_portal_quote({"min_stars": 4})                                              # 4 stars were never asked of the portal
+    assert out["sent_to_the_person"]
+    said = [m["body"] for m in tools.verbatim]
+    assert "búsqueda nueva" in said[0] and "#v=" in said[1]
+    with conn.cursor() as cur:
+        cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s ORDER BY id", (tenant,))
+        jobs = [row[0] for row in cur.fetchall()]
+    assert len(jobs) == 2 and jobs[1]["destination"] == "Cancún" and jobs[1]["checkIn"] == "2026-11-12" and jobs[1]["portal_query"]["stars"] == ["4", "5"]
+
 
 
 def test_a_second_call_in_the_same_message_sends_no_second_link(conn, who):
@@ -212,3 +269,19 @@ def test_a_second_call_in_the_same_message_sends_no_second_link(conn, who):
         cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s", (tenant,))
         assert cur.fetchone()[0] == 1
     assert len(tools.verbatim) == 1
+
+
+def test_what_the_bot_cannot_filter_is_said_in_fixed_words_whatever_the_model_called_it():
+    from staff_bot_v2.agent_tools import cannot_filter_by
+    assert cannot_filter_by(["airport"]) == "No puedo filtrar por el aeropuerto de salida: revísalo en el portal."
+    assert cannot_filter_by(["airline", "stops"]) == "No puedo filtrar por la aerolínea ni las escalas: revísalo en el portal."
+    assert cannot_filter_by(["airport", "airline", "stops"]) == "No puedo filtrar por el aeropuerto de salida, la aerolínea ni las escalas: revísalo en el portal."
+    assert cannot_filter_by(["near_the_metro"]) == "No puedo filtrar por near the metro: revísalo en el portal."   # an unknown key is still said, as it came
+
+
+def test_what_the_model_lists_as_not_filterable_and_any_stray_key_are_both_said():
+    from staff_bot_v2.agent_tools import unfilterable
+    assert unfilterable({"min_stars": 5, "not_filterable": ["aeropuerto de salida", "frente al mar"]}) == ["aeropuerto de salida", "frente al mar"]
+    assert unfilterable({"min_stars": 5, "airline": "Volaris", "not_filterable": ["escalas"]}) == ["escalas", "airline"]
+    assert unfilterable({"min_stars": 5}) == [] and unfilterable(None) == [] and unfilterable({"not_filterable": "no es lista"}) == []
+    assert len(unfilterable({"not_filterable": ["a", "b", "c", "d", "e", "f", "g"]})) == 5      # bounded

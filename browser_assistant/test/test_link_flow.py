@@ -39,7 +39,7 @@ def world():
     path = _chromium()
     if not path:
         pytest.skip("no Chromium available")
-    state = {"logged_in": True, "visited": [], "posted": [], "post_status": 200}
+    state = {"logged_in": True, "visited": [], "urls": [], "posted": [], "post_status": 200}
     with sync_api.sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         ctx = p.chromium.launch_persistent_context(
             profile, executable_path=path, headless=False,
@@ -51,6 +51,7 @@ def world():
             url = route.request.url
             path_ = url[len(HOST):].split("?")[0]
             state["visited"].append(path_)
+            state["urls"].append(url)
             if "/suggestions" in url:
                 route.fulfill(status=200, content_type="application/json", body=json.dumps(SUGGESTIONS))
             elif path_.startswith("/login"):
@@ -162,3 +163,38 @@ def test_a_link_naming_another_server_is_refused_and_nothing_is_posted(world):
     page.goto(voyage_link(callback="https://evil.example/api/portal-quotes/7/results"))
     wait_overlay(page, "no es válido")
     assert state["posted"] == []
+
+
+QUERY = {"stars": ["5", "4"], "meal_plans": ["A"], "rate_score": ["9"], "sorting": ["total_price_ascending"]}
+
+
+def test_a_link_with_portal_filters_opens_the_results_already_filtered_and_sorted(world):
+    ctx, state = world
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "query": QUERY}))
+    wait_overlay(page, "1 opciones leídas")
+    results = [u for u in state["urls"] if "/accommodations/results/" in u]
+    assert results and results[0].endswith("reSearch=true&stars=5&stars=4&meal_plans=A&rate_score=9&sorting=total_price_ascending")
+
+
+def test_a_link_asking_for_any_other_parameter_is_refused_and_nothing_is_opened(world):
+    ctx, state = world
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "query": {"stars": ["5"], "redirect": ["https://evil.example"]}}))
+    wait_overlay(page, "no es válido")
+    assert not any("/accommodations/" in u or "/suggestions" in u for u in state["urls"])
+
+
+def test_a_link_built_by_the_server_with_filters_is_understood_by_the_extension(world):
+    """The contract between both sides: the link `portal_quotes.build_link` really writes, for real filters, opens the filtered search and the result is posted back."""
+    from datetime import date
+    from staff_bot_v2 import portal_quotes
+    ctx, state = world
+    request = portal_quotes.clean_request({"mode": "hotels", "destination": "Cancún", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": [],
+                                           "filters": {"min_stars": 4, "all_inclusive": True, "min_rating": 9, "max_total": 40000}}, today=date(2026, 10, 28))
+    page = ctx.new_page()
+    page.goto(portal_quotes.build_link("t2.e-agencias.com", 7, TOKEN, request, SERVER))
+    wait_overlay(page, "Los mandé a Voyage")
+    results = [u for u in state["urls"] if "/accommodations/results/" in u]
+    assert results and results[0].endswith("reSearch=true&stars=4&stars=5&meal_plans=A&rate_score=9&sorting=total_price_ascending")   # the budget has no parameter: it stays with the server
+    assert len(state["posted"]) == 1 and state["posted"][0]["url"] == f"{SERVER}/api/portal-quotes/7/results"
