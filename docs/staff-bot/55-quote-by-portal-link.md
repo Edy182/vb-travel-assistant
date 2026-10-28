@@ -106,3 +106,15 @@ Travel Inn and Xiinbal (server-side providers that must be revived and checked; 
 **Not verified.** The budget and cancellation parameters on the package pages (kept in code there); whether `total_price_range` compares the whole-stay price in every case (it matched the «Final cliente» of the hotel-only cards).
 
 **Measured, and what was NOT run.** Only the files touched: the two portal server test files with real Postgres (70 passed), the extension's link tests (8) and the two Chromium tests that touch the new parameters (a link with every filter opens the results with the budget, the stars, the plan, the rating and the sort as parameters; the link the server really writes is understood). Not run: the real model (neither the agent's prompt nor its tools changed), the wider `staff_bot_v2` suite and the rest of the extension's Chromium tests.
+
+## Paying in instalments («pagar a meses») (2026-10-28, fifth PR)
+
+**What.** Edgar decided the agent may ask for it. The portal's filter is `&payment_type=prepaid_installments` (read from the address bar after ticking it by hand). It CHANGES the price: the same hotel went from $20,560 to $21,788 (about 6 % more, the financed price). So the filters line of the message says it in words («precios pagando a meses (precio financiado, más alto que el de contado)»), written by code, so nobody compares a financed price with a cash one without knowing.
+
+**Where.** New filter key `pay_in_installments` (`portal_quotes.FILTER_KEYS`, `clean_filters`, `describe_filters`, the tool schema of `request_portal_quote` / `refine_portal_quote`). `portal_query` sends the parameter on the hotel-only route only. `query_covers` treats the payment type as NOT a narrowing: a stored result answers only a request with exactly the same payment type, either way, because the prices differ (so «ahora a meses» over a cash result sends a new link). Extension 0.5.2: `payment_type` accepts only `prepaid_installments`.
+
+**Not applied in a package, and said.** The parameter was never tried on the package pages. There the key is dropped and the message adds, in fixed words, «No puedo filtrar por pagar a meses en paquetes: revísalo en el portal.» (`NO_INSTALLMENTS_IN_PACKAGES`), both on a new search and when refining a stored package result.
+
+**Measured, and what was NOT run.** Only what the change touches: the two portal server test files with real Postgres (72 passed, two new tests), the extension's link tests (9), and the new case with the real model (Haiku 5.5, `agent_portal_quote.py --only pay_in_instalments`, 3 runs, 3/3, $0.003). Not run: the rest of the real-model cases, the wider `staff_bot_v2` suite and the extension's Chromium tests.
+
+**Not verified.** Whether `payment_type` behaves the same with every other filter on the real portal (it was ticked together with stars and all inclusive by hand and the sidebar kept all of them).

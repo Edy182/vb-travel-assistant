@@ -67,7 +67,8 @@ _PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked,
                    "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean"},
                                   "not_filterable": {"type": "array", "items": {"type": "string"}, "description": "what the person asked for that has no key here, a few words each (for example «aeropuerto de salida», «frente al mar»)"},
                                   "max_total": {"type": "number", "description": "the person's budget for the WHOLE trip (all travellers), in pesos, digits only: you never divide or multiply it"},
-                                  "min_rating": {"type": "number", "description": "minimum guest rating, 0 to 10"}, "free_cancellation": {"type": "boolean"}}}
+                                  "min_rating": {"type": "number", "description": "minimum guest rating, 0 to 10"}, "free_cancellation": {"type": "boolean"},
+                                  "pay_in_installments": {"type": "boolean", "description": "the person wants to pay in monthly instalments («a meses»): the portal then shows its financed prices, higher than the cash ones; only for hotel-only searches"}}}
 
 # What the person may ask for that the bot cannot filter (document 55): said BY CODE, in fixed words, never left to the model's wording (it missed it once in fifteen runs with the real model).
 _NOT_FILTERS = {"beachfront": "estar frente al mar", "beach": "estar frente al mar", "airport": "el aeropuerto de salida", "airline": "la aerolínea", "stops": "las escalas", "stopovers": "las escalas"}
@@ -302,6 +303,8 @@ class AgentTools:
     def request_portal_quote(self, mode: str, destination: str, check_in: str, check_out: str, adults: int, child_ages: list | None = None, origin: str | None = None, filters: dict | None = None) -> dict:
         """A search at the portal, run by the person's own browser (document 55). The agent only reads the request; the link, the token and the later message are the code's."""
         from staff_bot_v2 import portal_quotes
+        filters = dict(filters or {})
+        installments_in_package = mode == "packages" and filters.pop("pay_in_installments", None) is True   # only tried on the hotel-only route: said, not applied
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another. If they asked for a second, different search, tell them in one short line to ask for it once the first options arrive."}
         try:
@@ -318,7 +321,8 @@ class AgentTools:
             return {"error": str(error)}
         link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
         self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_filters(request.get("filters") or {})) else "")
-                      + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else ""))
+                      + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
+                      + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}

@@ -72,7 +72,7 @@ def _day(value) -> date | None:
 # What the person can narrow the options by. Applied by code to the cards the browser read (a deterministic filter, never a model's judgement). NOT here, on purpose: the airport of departure, the airline and the stops
 # (in a package they belong to the flight of each combination, which the list cards do not show) and BEING ON THE BEACH: the portal says it with a code in its data («PDBEACH», «Propiedad directamente en la playa»), not on the card;
 # the card's own text misses most beachfront hotels (checked 2026-10-28: «Secrets Playa Blanca», «Le Blanc», «St. Regis» and «Moon Palace» have the code and a card that says only «Costa Mujeres», «Plaza» or «Cerca de la playa»). It comes back when the browser reads that data (document 55).
-FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation")
+FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation", "pay_in_installments")
 RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtered: the prices have moved, the person searches again
 
 # The portal filters on ITS side, over every result, and its address carries the filters (read in the address bar on 2026-10-28: ticking 5 stars added `&stars=5`, 258 -> 53 hotels; several values repeat the
@@ -81,6 +81,8 @@ RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtere
 PORTAL_STARS = ("2", "3", "4", "5")
 PORTAL_MEAL_PLANS = ("A", "B", "H", "M")      # A all inclusive, B breakfast, H lodging only, M half board (the portal's own labels)
 PORTAL_RATING = (6, 7, 8, 9)                  # «6 o más» ... «9 o más»
+PORTAL_INSTALLMENTS = "prepaid_installments"  # «pagar a meses»: read from the address bar on 2026-10-28; it CHANGES the price (the same hotel went from $20,560 to $21,788, about 6 % more: the financed price)
+NO_INSTALLMENTS_IN_PACKAGES = "No puedo filtrar por pagar a meses en paquetes: revísalo en el portal."   # the parameter was only tried on the hotel-only route
 PORTAL_SORT = "total_price_ascending"         # cheapest first (seen working on the hotel-only route; the package route is checked by the extension's test against the real page)
 
 
@@ -96,6 +98,8 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
             query["total_price_range"] = [f"0-{int(filters['max_total'])}"]
         if filters.get("free_cancellation"):
             query["roompack_tags"] = ["free_cancellation"]
+        if filters.get("pay_in_installments"):
+            query["payment_type"] = [PORTAL_INSTALLMENTS]
     stars = filters.get("min_stars")
     if stars is not None and stars >= 2:
         query["stars"] = [s for s in PORTAL_STARS if int(s) >= stars]
@@ -112,7 +116,9 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
 
 def query_covers(stored: dict, needed: dict) -> bool:
     """Can the result stored from a search made with `stored` answer filters that need `needed`? Only if every constraint the portal applied then is still wanted now, at least as narrowly: a wider filter would
-    need options the portal never sent."""
+    need options the portal never sent. The payment type is not a narrowing: it changes the PRICES, so the stored result answers only a request that asks for exactly the same one."""
+    if ("payment_type" in stored) != ("payment_type" in needed):
+        return False
     for key, values in stored.items():
         if key == "sorting":
             continue
@@ -145,7 +151,7 @@ def clean_filters(raw) -> dict:
         if isinstance(stars, bool) or not isinstance(stars, int) or not 1 <= stars <= 5:
             raise PortalQuoteError("Las estrellas deben ser de 1 a 5.")
         out["min_stars"] = stars
-    for switch in ("all_inclusive", "free_cancellation"):
+    for switch in ("all_inclusive", "free_cancellation", "pay_in_installments"):
         if raw.get(switch) is True:
             out[switch] = True
     if raw.get("max_total") is not None:
@@ -173,6 +179,8 @@ def describe_filters(filters: dict) -> str:
         parts.append(f"calificación de {filters['min_rating']:g} o más")
     if filters.get("free_cancellation"):
         parts.append("cancelación gratis")
+    if filters.get("pay_in_installments"):
+        parts.append("precios pagando a meses (precio financiado, más alto que el de contado)")
     return ", ".join(parts)
 
 
@@ -445,9 +453,13 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
     if row is None:
         return None, None
     request, result = row
+    package_installments = bool(filters.get("pay_in_installments")) and request.get("mode") == "packages"
+    if package_installments:   # never tried on the package pages: said, not applied
+        filters = {k: v for k, v in filters.items() if k != "pay_in_installments"}
     if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels"))):
         return None, request
     request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
     if filters:
         request["filters"] = filters
-    return render_result(request, result), None
+    note = "\n\n" + NO_INSTALLMENTS_IN_PACKAGES if package_installments else ""
+    return render_result(request, result) + note, None

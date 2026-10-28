@@ -81,3 +81,12 @@ test("the budget and free cancellation are portal parameters too, with their exa
   }
   assert.match(L.searchUrl("https://x.e-agencias.com", { ...GOOD, query }, { code: "CIT_1" }, null), /reSearch=true&total_price_range=0-40000&roompack_tags=free_cancellation&stars=5$/);
 });
+
+test("paying in instalments is one more portal parameter, with its only value", () => {
+  const query = { payment_type: ["prepaid_installments"], stars: ["5"] };
+  assert.deepStrictEqual(L.parseJobFragment(token({ ...GOOD, query })).query, query);
+  for (const bad of [{ payment_type: ["cash"] }, { payment_type: ["prepaid_installments", "prepaid_installments"] }, { payment_type: "prepaid_installments" }]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...GOOD, query: bad })), null, JSON.stringify(bad));
+  }
+  assert.match(L.searchUrl("https://x.e-agencias.com", { ...GOOD, query }, { code: "CIT_1" }, null), /reSearch=true&payment_type=prepaid_installments&stars=5$/);
+});
