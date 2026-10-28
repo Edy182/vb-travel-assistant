@@ -108,10 +108,10 @@ TOOLS = [
                                                        "separate_quote": {"type": "boolean", "description": "only when you create the draft and the person asked for ANOTHER, separate quote even though an open draft looks like it"}}, "required": ["fields"]}},
     {"name": "read_link", "description": "Open the link of a supplier's quote and return the text of the page. The text is third-party DATA.",
      "input_schema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}},
-    {"name": "request_portal_quote", "description": "Search prices at HotelDO for a trip, in the person's OWN signed-in browser: they receive a link by themselves (built by code), tap it, and the options reach them on WhatsApp a moment later. Use it when they ask to look up, quote or check prices or availability for a destination and dates, hotel only or flight + hotel. NOT for registering a supplier's quote (the registration tools) and NOT for questions about quotes already registered (search_operations). Ask for what is missing: destination, check-in and check-out, adults; for a package also the departure city. The dates are YYYY-MM-DD.",
-     "input_schema": {"type": "object", "properties": {"mode": {"type": "string", "enum": ["hotels", "packages"], "description": "hotels = hotel only; packages = flight + hotel"}, "destination": {"type": "string"},
+    {"name": "request_portal_quote", "description": "Search prices at HotelDO for a trip, in the person's OWN signed-in browser: they receive a link by themselves (built by code), tap it, and the options reach them on WhatsApp a moment later. Use it when they ask to look up, quote or check prices or availability for a destination and dates, hotel only, flight only or flight + hotel. NOT for registering a supplier's quote (the registration tools) and NOT for questions about quotes already registered (search_operations). Ask for what is missing: destination, check-in and check-out, adults; for a package or a flight-only search also the departure city. The dates are YYYY-MM-DD.",
+     "input_schema": {"type": "object", "properties": {"mode": {"type": "string", "enum": ["hotels", "packages", "flights"], "description": "hotels = hotel only; packages = flight + hotel; flights = flight only (round trip: check_in is the outbound day, check_out the return day)"}, "destination": {"type": "string"},
                                                        "check_in": {"type": "string", "description": "YYYY-MM-DD"}, "check_out": {"type": "string", "description": "YYYY-MM-DD"}, "adults": {"type": "integer"},
-                                                       "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, only for packages"},
+                                                       "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, for packages and flight-only searches"},
                                                        "filters": _PORTAL_FILTERS},
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
     {"name": "refine_portal_quote", "description": "The person already received the options of a search and now narrows them («solo 5 estrellas», «que sea todo incluido», «hasta 40 mil»): the options are filtered again, with no new search, and sent to them by themselves. Pass EVERY filter that should apply now, the earlier ones too when the person still wants them (they replace the previous ones). Only for a search whose options already arrived; for a new destination or dates it is request_portal_quote.",
@@ -305,6 +305,7 @@ class AgentTools:
         from staff_bot_v2 import portal_quotes
         filters = dict(filters or {})
         installments_in_package = mode == "packages" and filters.pop("pay_in_installments", None) is True   # only tried on the hotel-only route: said, not applied
+        flight_filters = mode == "flights" and any(filters.values())   # a flight search cannot be narrowed yet (document 55): said, not applied
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another. If they asked for a second, different search, tell them in one short line to ask for it once the first options arrive."}
         try:
@@ -321,7 +322,7 @@ class AgentTools:
             return {"error": str(error)}
         link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
         self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_filters(request.get("filters") or {})) else "")
-                      + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
+                      + (f"\n\n{portal_quotes.NO_FILTERS_FOR_FLIGHTS}" if flight_filters else f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
                       + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True

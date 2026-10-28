@@ -325,3 +325,39 @@ def test_refining_with_instalments_needs_a_new_search_in_a_hotel_and_is_only_sai
     portal_quotes.receive_result(conn, package_id, package_token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": []})
     text, previous = portal_quotes.refine_latest(conn, tenant, person, {"pay_in_installments": True})
     assert previous is None and portal_quotes.NO_INSTALLMENTS_IN_PACKAGES in text and "pagando a meses" not in text   # never applied there, so never claimed
+
+
+# --- a flight-only search ---
+
+def flight_option(price=6687.0, airline="Aeroméxico", stops="Directo"):
+    leg = lambda a, b, dep, arr, st: {"airline": airline, "from": a, "to": b, "depart": dep, "arrive": arr, "stops": st, "days_later": 0, "baggage": ["Mochila"]}
+    return {"price_total": price, "currency": "MXN", "legs": [leg("MEX", "CUN", "20:05", "23:38", stops), leg("CUN", "MEX", "10:34", "11:56", "Directo")]}
+
+
+def test_a_flight_search_needs_the_departure_city_and_carries_no_hotel_filters():
+    request = request_for(mode="flights", origin="Ciudad de Mexico", filters={"min_stars": 5, "pay_in_installments": True})
+    assert request["mode"] == "flights" and request["origin"] == "Ciudad de Mexico" and "filters" not in request and request["portal_query"] == {}
+    with pytest.raises(portal_quotes.PortalQuoteError):
+        request_for(mode="flights", origin="")
+
+
+def test_a_flight_result_is_rebuilt_and_written_cheapest_first_with_the_price_of_the_whole_party(conn, who):
+    tenant, person, _ = who
+    clean = portal_quotes.clean_result({"ok": True, "hotels": [], "flights": [flight_option(9000.0, "Viva"), flight_option()]}, "flights")
+    assert clean["hotels"] == [] and len(clean["flights"]) == 2
+    for bad in ({"ok": True, "flights": []}, {"ok": True, "flights": [{"price_total": 0, "currency": "MXN", "legs": []}]}, {"ok": True, "flights": [{**flight_option(), "currency": "EUR"}]}):
+        with pytest.raises(portal_quotes.PortalQuoteError):
+            portal_quotes.clean_result(bad, "flights")
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico"))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(9000.0, "Viva"), flight_option()]})
+    text = outbox(conn, tenant, person)[0]
+    assert "opciones de vuelo de Ciudad de Mexico a Cancún" in text and text.index("Aeroméxico") < text.index("Viva")
+    assert "Ida: MEX 20:05 → CUN 23:38, directo" in text and "Total $6,687 MXN (2 adultos)" in text and "Equipaje: mochila" in text
+
+
+def test_a_flight_result_cannot_be_narrowed_yet_and_it_says_so(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico"))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option()]})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
+    assert previous is None and "Aeroméxico" in text and portal_quotes.NO_FILTERS_FOR_FLIGHTS in text

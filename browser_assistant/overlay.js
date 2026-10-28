@@ -102,5 +102,21 @@
     refresh();
   }
 
-  root.VoyageOverlay = { status, results };
+  // A flight-only search: the options went to Voyage; here the agent only sees what was read (nothing to pick, the message is Voyage's).
+  function flights(run, note) {
+    ensure();
+    const body = shadow.querySelector(".body");
+    body.textContent = "";
+    const s = shadow.querySelector(".status");
+    s.textContent = `${run.flights.length} vuelos leídos.` + (note ? " " + note : "");
+    s.className = "status";
+    const list = el("div", { className: "opts" });
+    run.flights.forEach((f) => list.append(el("div", { className: "opt" }, [
+      el("div", {}, [f.legs.map((l) => `${l.airline} ${l.from} ${l.depart} → ${l.to} ${l.arrive}`).join(" · "), el("small", { textContent: f.legs[0].stops })]),
+      el("span", { className: "price", textContent: L.formatMoney(Math.round(f.price_total), f.currency) }),
+    ])));
+    body.append(list);
+  }
+
+  root.VoyageOverlay = { status, results, flights };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -194,3 +194,41 @@ def test_what_the_reader_returns_for_a_package_with_its_flight_is_accepted_by_th
     clean = portal_quotes.clean_result({"ok": True, "hotels": out["hotels"], "flight": out["flight"]})
     assert clean["hotels"][0]["price_basis"] == "per_person" and [leg["from"] for leg in clean["flight"]] == ["MEX", "CUN"]
     assert clean["flight"][0]["stops"] == "Directo" and clean["flight"][0]["airline"] == "Aeroméxico"
+
+
+FLIGHT_CLUSTER = """
+<div class="cluster-container COMMON">
+  <div class="sub-cluster">
+    <span data-sfa-id="sense" style="text-transform:uppercase"> Ida </span> <span>jue. 3 dic. 2026</span> <b>MEX</b> <span>Ciudad de México</span> <b>CUN</b> <span>Cancún</span> <span>Equipaje</span>
+    <div data-sfa-id="airline-container"> Aeroméxico </div>
+    <div><b>20:05</b> <span data-sfa-id="stops-text"> Directo </span> <b>23:38</b> <span>2 h 33 m</span></div>
+    <div><b>21:00</b> <span>Directo</span> <b>00:32</b> <sup>+1</sup> <span>2 h 32 m</span></div>
+    <i class="backpack-image baggage-icon -INCLUDED"></i><i class="handbag-image baggage-icon NOT-INCLUDED"></i><i class="bag-image baggage-icon NOT-INCLUDED"></i>
+  </div>
+  <div class="sub-cluster">
+    <span data-sfa-id="sense" style="text-transform:uppercase"> Regreso </span> <span>mar. 8 dic. 2026</span> <b>CUN</b> <span>Cancún</span> <b>NLU</b> <span>Ciudad de México</span>
+    <div data-sfa-id="airline-container"> Aeroméxico </div>
+    <div><b>10:34</b> <span data-sfa-id="stops-text"> 1 Escala </span> <b>11:56</b> <span>2 h 22 m</span></div>
+    <i class="backpack-image baggage-icon -INCLUDED"></i><i class="handbag-image baggage-icon -INCLUDED"></i><i class="bag-image baggage-icon NOT-INCLUDED"></i>
+  </div>
+  <span data-sfa-id="total-desglose-desktop">Precio finalMXN$6,687</span>
+</div>
+<div class="cluster-container COMMON"><div class="sub-cluster">IDA sin precio</div></div>
+"""
+
+
+def test_a_flight_only_page_is_read_option_by_option_with_the_selected_row_of_each_direction(browser):
+    page = _page(browser, FLIGHT_CLUSTER)
+    out = page.evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True and out["hotels"] == [] and len(out["flights"]) == 1      # the cluster with no price is skipped
+    option = out["flights"][0]
+    assert (option["price_total"], option["currency"]) == (6687.0, "MXN")
+    ida, vuelta = option["legs"]
+    assert (ida["airline"], ida["from"], ida["to"], ida["depart"], ida["arrive"], ida["stops"], ida["days_later"]) == ("Aeroméxico", "MEX", "CUN", "20:05", "23:38", "Directo", 0)   # the first row; «IDA» is not an airport
+    assert (vuelta["from"], vuelta["to"], vuelta["depart"], vuelta["arrive"], vuelta["stops"]) == ("CUN", "NLU", "10:34", "11:56", "1 Escala")
+    assert ida["baggage"] == ["Mochila"] and vuelta["baggage"] == ["Mochila", "Equipaje de mano"]
+
+
+def test_a_flight_page_without_cards_says_so(browser):
+    out = _page(browser, "<p>No encontramos vuelos</p>").evaluate("VoyagePage.waitAndExtractFlights(700)")
+    assert out["ok"] is False and out["reason"] == "no_results"

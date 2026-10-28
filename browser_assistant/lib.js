@@ -24,6 +24,13 @@
     return `${origin}/trip/start/FH/${fromCode}/${toCode}/${checkIn}/${checkOut}/${toCode}/${checkIn}/${checkOut}/${occ}?from=PSB&nw=true&reSearch=true`;
   }
 
+  // A flight-only round trip: IATA codes, dates, and the travellers as adults / children / infants (under 2).
+  function flightResultsUrl(origin, fromIata, toIata, checkIn, checkOut, adults, childAges) {
+    const ages = childAges || [];
+    const infants = ages.filter((a) => a < 2).length;
+    return `${origin}/shop/flights/results/roundtrip/${fromIata}/${toIata}/${checkIn}/${checkOut}/${adults}/${ages.length - infants}/${infants}?from=SB&di=1&reSearch=true`;
+  }
+
   // "MXN$ 29,945" -> { currency: "MXN", amount: 29945 }
   function parseMoney(text) {
     const m = /(MXN|USD)[\s$]*(\d[\d,.]*)/.exec(text || "");
@@ -126,6 +133,10 @@
 
   // The search URL for either mode, from what the portal resolved (destination and, for packages, origin), already filtered and sorted when the link said so.
   function searchUrl(portal, request, destination, origin) {
+    if (request.mode === "flights") {
+      if (!/^[A-Z]{3}$/.test((origin && origin.iata) || "") || !/^[A-Z]{3}$/.test((destination && destination.iata) || "")) return null;   // the portal gave no airport code for one of the cities
+      return flightResultsUrl(portal, origin.iata, destination.iata, request.checkIn, request.checkOut, request.adults, request.childAges);
+    }
     const occ = occupancy(request.adults, request.childAges);
     const base = request.mode === "packages"
       ? packageResultsUrl(portal, origin.code, destination.code, request.checkIn, request.checkOut, occ)
@@ -135,7 +146,7 @@
 
   // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
   function resultsPathPattern(mode) {
-    return mode === "packages" ? "^/trip/" : "^/accommodations/results/";
+    return mode === "packages" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
   }
 
   // A search can travel in a link's fragment ("#v=<base64url JSON>"): the fragment is never sent to the portal.
@@ -179,12 +190,12 @@
       return null;
     }
     if (!raw || typeof raw !== "object") return null;
-    const mode = raw.mode === "packages" ? "packages" : raw.mode === "hotels" ? "hotels" : null;
+    const mode = raw.mode === "packages" ? "packages" : raw.mode === "flights" ? "flights" : raw.mode === "hotels" ? "hotels" : null;
     const destination = clean(raw.destination, 60);
     const origin = clean(raw.origin, 60);
     const adults = raw.adults;
     const childAges = Array.isArray(raw.childAges) ? raw.childAges : [];
-    if (!mode || destination.length < 2 || (mode === "packages" && origin.length < 2)) return null;
+    if (!mode || destination.length < 2 || (mode !== "hotels" && origin.length < 2)) return null;
     if (!isIsoDate(raw.checkIn) || !isIsoDate(raw.checkOut) || raw.checkOut <= raw.checkIn || nightsBetween(raw.checkIn, raw.checkOut) > 60) return null;
     if (!Number.isInteger(adults) || adults < 1 || adults > 8) return null;
     if (childAges.length > 6 || !childAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 17)) return null;
@@ -200,7 +211,7 @@
     return request;
   }
 
-  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
