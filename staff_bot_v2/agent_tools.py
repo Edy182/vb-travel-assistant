@@ -63,16 +63,16 @@ _DRAFT_FIELDS = {
     "operation_date": {"type": "string", "description": "the day the quote was made or the sale closed, YYYY-MM-DD"},
     "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline"}, "currency": {"type": "string", "description": "MXN, USD or EUR"}}
 
-_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. If they ask for something that has no key here (being on the beach, or for a hotel or package search the flight's airline, stops or airport...), do not invent a key: name it in not_filterable and the system tells them it cannot be filtered.",
+_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. If they ask for something that has no key here (being on the beach, or in a hotel-only search the flight's airline, stops or airport...), do not invent a key: name it in not_filterable and the system tells them it cannot be filtered.",
                    "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean"},
                                   "not_filterable": {"type": "array", "items": {"type": "string"}, "description": "what the person asked for that has no key here, a few words each (for example «aeropuerto de salida», «frente al mar»)"},
                                   "max_total": {"type": "number", "description": "the person's budget for the WHOLE trip (all travellers), in pesos, digits only: you never divide or multiply it"},
                                   "min_rating": {"type": "number", "description": "minimum guest rating, 0 to 10"}, "free_cancellation": {"type": "boolean"},
                                   "pay_in_installments": {"type": "boolean", "description": "the person wants to pay in monthly instalments («a meses»): the portal then shows its financed prices, higher than the cash ones; only for hotel-only searches"},
-                                  "max_stops": {"type": "integer", "enum": [0, 1], "description": "FLIGHT-ONLY searches: 0 = only direct flights, 1 = at most one stop"},
-                                  "airlines": {"type": "array", "items": {"type": "string"}, "description": "FLIGHT-ONLY searches: the airlines the person wants, by name (Aeroméxico, Viva, Volaris...)"},
-                                  "airports": {"type": "array", "items": {"type": "string"}, "description": "FLIGHT-ONLY searches: the airports of DEPARTURE the person wants, by IATA code (Ciudad de México: MEX = AICM, NLU = AIFA, TLC = Toluca)"},
-                                  "baggage": {"type": "string", "enum": ["carry_on", "checked"], "description": "FLIGHT-ONLY searches: carry_on = hand luggage included, checked = checked luggage included"}}}
+                                  "max_stops": {"type": "integer", "enum": [0, 1], "description": "FLIGHT-ONLY and PACKAGE searches (in a package they narrow the alternative flights, not the hotels): 0 = only direct flights, 1 = at most one stop"},
+                                  "airlines": {"type": "array", "items": {"type": "string"}, "description": "FLIGHT-ONLY and PACKAGE searches: the airlines the person wants, by name (Aeroméxico, Viva, Volaris...)"},
+                                  "airports": {"type": "array", "items": {"type": "string"}, "description": "FLIGHT-ONLY and PACKAGE searches: the airports of DEPARTURE the person wants, by IATA code (Ciudad de México: MEX = AICM, NLU = AIFA, TLC = Toluca)"},
+                                  "baggage": {"type": "string", "enum": ["carry_on", "checked"], "description": "FLIGHT-ONLY and PACKAGE searches: carry_on = hand luggage included, checked = checked luggage included"}}}
 
 # What the person may ask for that the bot cannot filter (document 55): said BY CODE, in fixed words, never left to the model's wording (it missed it once in fifteen runs with the real model).
 _NOT_FILTERS = {"beachfront": "estar frente al mar", "beach": "estar frente al mar", "airport": "el aeropuerto de salida", "airline": "la aerolínea", "stops": "las escalas", "stopovers": "las escalas"}
@@ -309,7 +309,7 @@ class AgentTools:
         from staff_bot_v2 import portal_quotes
         filters = dict(filters or {})
         installments_in_package = mode == "packages" and filters.pop("pay_in_installments", None) is True   # only tried on the hotel-only route: said, not applied
-        foreign = [k for k, v in filters.items() if v and k in portal_quotes.FILTER_KEYS and (k in portal_quotes.FLIGHT_FILTER_KEYS) != (mode == "flights")]   # the filters of the other kind of search: said, not applied
+        foreign = [k for k, v in filters.items() if v and k in portal_quotes.FILTER_KEYS and ((mode == "hotels" and k in portal_quotes.FLIGHT_FILTER_KEYS) or (mode == "flights" and k not in portal_quotes.FLIGHT_FILTER_KEYS))]   # the filters of the other kind of search: said, not applied
         filter_note = (portal_quotes.FILTERS_NOT_FOR_FLIGHTS if mode == "flights" else portal_quotes.FLIGHT_FILTERS_NOT_HERE) if foreign else ""
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another. If they asked for a second, different search, tell them in one short line to ask for it once the first options arrive."}

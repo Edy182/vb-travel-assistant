@@ -24,6 +24,33 @@ RESULTS = """<html><body>
 </body></html>"""
 
 
+PACKAGE_RESULTS = """<html><body>
+<div class="route"><img class="airline-icon" alt="Aeroméxico" src="/airline/AM"><span>MEX</span><b>21:00</b><span class="stops">Directo<i></i></span><span>CUN</span><b>00:32</b><sup>+1</sup></div>
+<div class="route"><img class="airline-icon" alt="Aeroméxico" src="/airline/AM"><span>CUN</span><b>10:34</b><span class="stops">Directo<i></i></span><span>NLU</span><b>11:56</b></div>
+<div class="results-cluster-container accommodation-cluster"><h2 class="accommodation-name">Riu Prueba</h2><span class="product-message">Vuelo + Alojamiento</span>
+  <p class="first-message">Precio final por persona</p><span class="tax-message">Incluye impuestos, tasas y cargos</span>
+  <span class="base-price-value">13,309</span><span class="revenue-value">4,080</span><span class="main-value">17,389</span></div>
+</body></html>"""
+
+
+def _flight_cluster(price, airline="Aeroméxico", stops="Directo"):
+    return f"""<div class="cluster-container COMMON">
+  <div class="sub-cluster"><span data-sfa-id="sense" style="text-transform:uppercase">Ida</span> <b>MEX</b> <b>CUN</b>
+    <div data-sfa-id="airline-container">{airline}</div><div><b>21:00</b> <span data-sfa-id="stops-text">{stops}</span> <b>00:32</b> <sup>+1</sup></div>
+    <i class="backpack-image baggage-icon -INCLUDED"></i></div>
+  <div class="sub-cluster"><span data-sfa-id="sense" style="text-transform:uppercase">Regreso</span> <b>CUN</b> <b>NLU</b>
+    <div data-sfa-id="airline-container">{airline}</div><div><b>10:34</b> <span data-sfa-id="stops-text">Directo</span> <b>11:56</b></div>
+    <i class="backpack-image baggage-icon -INCLUDED"></i></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN${price}</span></div>"""
+
+
+PICKER = ("<html><body><label><input type='checkbox' name='inline-filters-stops' value='NA' checked> Todas las escalas</label>"
+          "<label><input type='checkbox' name='inline-filters-stops' value='NONE'> Directo</label>"
+          + _flight_cluster("36,693") + _flight_cluster("38,167", "Viva") +
+          "<script>document.querySelectorAll('input').forEach(i => i.addEventListener('change', () => document.body.appendChild(document.createElement('i'))))</script></body></html>")
+PACKAGE = {**REQUEST, "mode": "packages"}
+
+
 def link(request=REQUEST):
     return f"{HOST}/#v=" + base64.urlsafe_b64encode(json.dumps(request).encode()).decode().rstrip("=")
 
@@ -58,6 +85,12 @@ def world():
                 route.fulfill(status=200, content_type="text/html", body="<html><body>Inicia sesión</body></html>")
             elif not state["logged_in"]:
                 route.fulfill(status=200, content_type="text/html", body="<html><body><script>location.replace('/login/signin')</script></body></html>")
+            elif path_.startswith("/trip/start/"):   # the portal ends a package search on its results page, under the results address
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?searchParams=abc&tripItem=H1&searchId=s1&stepNum=0&abcv=zz&currency=MXN&flow=FH&pageviewId=old')</script>", 1))
+            elif path_.startswith("/trip/accommodations/results/"):
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS)
+            elif path_.startswith("/trip/flight/"):
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PICKER)
             elif path_.startswith("/accommodations/results/"):
                 route.fulfill(status=200, content_type="text/html", body="<html><body>Sin resultados</body></html>" if state.get("no_results") else RESULTS)
             else:
@@ -200,3 +233,20 @@ def test_a_link_built_by_the_server_with_filters_is_understood_by_the_extension(
     asked = parse_qs(urlsplit(results[0]).query)   # the budget now goes to the portal too (hotel-only): every filter is a parameter of the address
     assert results and asked["stars"] == ["4", "5"] and asked["meal_plans"] == ["A"] and asked["rate_score"] == ["9"] and asked["total_price_range"] == ["0-40000"] and asked["sorting"] == ["total_price_ascending"]
     assert len(state["posted"]) == 1 and state["posted"][0]["url"] == f"{SERVER}/api/portal-quotes/7/results"
+
+
+def test_a_package_link_also_reads_the_flight_picker_and_posts_the_alternatives_with_the_hotels(world):
+    ctx, state = world
+    page = ctx.new_page()
+    page.goto(link({**PACKAGE, "job": 8, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/8/results", "flightQuery": {"stops": ["NONE"]}}))
+    wait_posted(page, state, 30000)
+    assert len(state["posted"]) == 1
+    body = state["posted"][0]["body"]
+    assert body["ok"] is True and [h["hotel_name"] for h in body["hotels"]] == ["Riu Prueba"] and body["base_hotel"] == "Riu Prueba"
+    assert [(o["price_total"], o["legs"][0]["airline"]) for o in body["flight_options"]] == [(36693.0, "Aeroméxico"), (38167.0, "Viva")]
+    picker = [u for u in state["urls"] if "/trip/flight/" in u]
+    assert len(picker) == 1 and "/PRTEST1?" in picker[0] and "tripItem=F0" in picker[0] and "stepNum=1" in picker[0] and "searchId=s1" in picker[0]   # the package's own address, path swapped
+    from staff_bot_v2 import portal_quotes   # the contract between the two sides
+    clean = portal_quotes.clean_result(body)
+    assert len(clean["flight_options"]) == 2 and clean["base_hotel"] == "Riu Prueba"
+

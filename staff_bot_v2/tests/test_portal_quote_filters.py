@@ -411,3 +411,68 @@ def test_flight_filters_over_a_hotel_result_are_said_not_applied(conn, who):
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": []})
     text, previous = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})
     assert previous is None and "Cinco" in text and portal_quotes.FLIGHT_FILTERS_NOT_HERE in text
+
+
+# --- the alternative flights of a package ---
+
+def package_request(**change):
+    return request_for(mode="packages", origin="Ciudad de Mexico", **change)
+
+
+def test_a_package_carries_its_flight_filters_apart_from_the_hotel_ones():
+    request = package_request(filters={"min_stars": 5, **FLIGHT_ASK})
+    assert request["filters"]["min_stars"] == 5 and request["filters"]["max_stops"] == 0
+    assert request["flight_query"] == {"stops": ["NONE"], "airlines": ["Aeroméxico"], "outboundAirports": ["MEX"], "baggage": ["checked"]}
+    assert request["portal_query"] == {"stars": ["5"], "sorting": ["total_price_ascending"]}          # the hotel part of the address has none of the flight ones
+    payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(portal_quotes.build_link(HOST, 1, "t" * 24, request, BASE).split("#v=")[1])))
+    assert payload["flightQuery"] == request["flight_query"] and "flight_query" not in payload and payload["query"]["stars"] == ["5"]
+    assert "flight_query" not in package_request(filters={"min_stars": 5})
+
+
+def test_the_flight_options_of_a_package_are_rebuilt_with_the_hotel_they_were_priced_with():
+    raw = {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": [], "flight_options": [flight_option(36693.0), flight_option(38167.0, "Viva")], "base_hotel": "Riu Ventura"}
+    clean = portal_quotes.clean_result(raw)
+    assert [o["price_total"] for o in clean["flight_options"]] == [36693.0, 38167.0] and clean["base_hotel"] == "Riu Ventura"
+    assert "flight_options" not in portal_quotes.clean_result({"ok": True, "hotels": [card("Cinco")], "flight": []})      # a result without them is as it was
+    with pytest.raises(portal_quotes.PortalQuoteError):
+        portal_quotes.clean_result({**raw, "flight_options": [{"price_total": 0, "currency": "MXN", "legs": []}]})
+
+
+def test_the_message_of_a_package_lists_the_other_flights_with_the_total_of_the_package(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request(filters={"max_stops": 0}))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": [],
+                                                       "flight_options": [flight_option(36693.0), flight_option(37000.0, stops="1 Escala"), flight_option(38167.0, "Viva")], "base_hotel": "Riu Ventura"})
+    text = outbox(conn, tenant, person)[0]
+    assert "Cinco" in text and "Filtros: ." not in text                                                          # the flight filter is not a hotel filter
+    assert "Otras opciones de vuelo (precio total del paquete con Riu Ventura, 2 adultos): Filtros: directo." in text
+    assert "Paquete $36,693 MXN" in text and "Paquete $38,167 MXN" in text and "$37,000" not in text            # the one-stop option is out
+    assert text.index("Aeroméxico") < text.index("Viva")
+
+
+def test_a_package_without_alternatives_or_with_none_that_meet_the_filters_says_so(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request())
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco")], "flight": []})
+    assert "Otras opciones de vuelo" not in outbox(conn, tenant, person)[0]
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request(filters={"airports": ["NLU"]}))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco")], "flight": [], "flight_options": [flight_option()], "base_hotel": "Riu"})
+    assert "Ninguna opción de vuelo cumple esos filtros." in outbox(conn, tenant, person)[-1]
+
+
+def test_refining_a_package_by_flight_filters_uses_the_stored_alternatives_when_it_can(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request(filters={"max_stops": 1}))
+    options = [flight_option(36693.0), flight_option(37000.0, "Viva", "1 Escala")]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco")], "flight": [], "flight_options": options, "base_hotel": "Riu"})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})                          # narrower: in code
+    assert previous is None and "Cinco" in text and "Filtros: directo." in text and "Paquete $37,000" not in text
+    assert portal_quotes.refine_latest(conn, tenant, person, {})[1]["mode"] == "packages"                         # wider than the picker was asked for: a new search
+    assert portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 1, "baggage": "checked"})[1]["mode"] == "packages"
+
+
+def test_asking_flight_filters_of_a_package_whose_picker_could_not_be_read_needs_a_new_search(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request())
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco")], "flight": []})
+    assert portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})[1]["mode"] == "packages"

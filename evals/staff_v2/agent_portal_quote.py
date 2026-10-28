@@ -44,13 +44,14 @@ CREATES = [
     ("flight_only", "cuánto cuesta un vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre para 2 adultos", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2}),
     ("flight_direct_only", "cotízame un vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre para 2 adultos, solo directos", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "adults": 2, "filters": {"max_stops": 0}}),
     ("flight_airline_and_airport", "busca vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, con Volaris saliendo del AIFA", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "adults": 2, "filters": {"airlines": ["Volaris"], "airports": ["NLU"]}}),
+    ("package_direct_flights_only", "cotízame un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, con vuelo directo", {"mode": "packages", "destination_has": "canc", "origin_has": "méxico", "adults": 2, "filters": {"max_stops": 0}}),
     ("informal_wording", "ey checa cuánto está un hotel en Playa del Carmen del 3 al 8 de diciembre pa 3 personas", {"mode": "hotels", "destination_has": "playa", "checkIn": "2026-12-03", "checkOut": "2026-12-08", "adults": 3}),
 ]
 CREATES += [
     ("filters_stars_and_board", "cotízame hotel en Cancún del 12 al 17 de noviembre para 2 adultos, de 5 estrellas y todo incluido", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"min_stars": 5, "all_inclusive": True}}),
     ("beach_is_not_a_filter_yet", "busca hotel en Cancún del 12 al 17 de noviembre, 2 adultos, frente al mar y que no pase de 40 mil pesos en total", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"max_total": 40000.0}, "says": "frente al mar|playa"}),
     ("pay_in_instalments", "cotízame hotel en Cancún del 12 al 17 de noviembre para 2 adultos, que se pueda pagar a meses", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"pay_in_installments": True}}),
-    ("airport_is_not_a_filter", "cotízame un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, que salga del AICM", {"mode": "packages", "destination_has": "canc", "adults": 2, "no_filters": True, "says": "aeropuerto|aicm"}),
+    ("package_airport_is_a_flight_filter", "cotízame un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, que salga del AICM", {"mode": "packages", "destination_has": "canc", "adults": 2, "filters": {"airports": ["MEX"]}}),
 ]
 # the options of a search already arrived (three hotels): the person narrows them
 SEEDED = [("Cinco Todo Incluido", 5, "Todo Incluido", 20000.0), ("Cuatro Todo Incluido", 4, "Todo Incluido", 9000.0), ("Cinco Desayuno", 5, "Desayuno", 8000.0)]

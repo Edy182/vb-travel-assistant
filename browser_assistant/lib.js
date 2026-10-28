@@ -31,6 +31,24 @@
     return `${origin}/shop/flights/results/roundtrip/${fromIata}/${toIata}/${checkIn}/${checkOut}/${adults}/${ages.length - infants}/${infants}?from=SB&di=1&reSearch=true`;
   }
 
+  // The flight picker of a package (read from the live portal on 2026-10-28): the page «Cambiar vuelo» opens is the package's own results address with the path swapped to
+  // /trip/flight/ (same PR token), tripItem=F0, stepNum=1, real_traffic_4 / real_traffic and a fresh pageviewId; every other parameter is the same. Built from the address the portal itself
+  // gave, so no click is needed (a click made by a script does not open it: the portal wants a real one). null for any address that is not a package's results page.
+  function flightPickerUrl(href, id) {
+    let u;
+    try { u = new URL(href); } catch (e) { return null; }
+    const FROM = "/trip/accommodations/results/";
+    if (!/\.e-agencias\.com$/.test(u.hostname) || !u.pathname.startsWith(FROM) || !/^[A-Za-z0-9-]{8,60}$/.test(id || "")) return null;
+    u.pathname = "/trip/flight/" + u.pathname.slice(FROM.length);
+    u.searchParams.set("tripItem", "F0");
+    u.searchParams.set("stepNum", "1");
+    u.searchParams.set("real_traffic_4", "true");
+    u.searchParams.set("real_traffic", "true");
+    u.searchParams.set("pageviewId", "shopping-accommodations-it-" + id);
+    u.hash = "";
+    return u.toString();
+  }
+
   // "MXN$ 29,945" -> { currency: "MXN", amount: 29945 }
   function parseMoney(text) {
     const m = /(MXN|USD)[\s$]*(\d[\d,.]*)/.exec(text || "");
@@ -229,6 +247,11 @@
     const query = mode === "flights" ? cleanFlightQuery(raw.query) : cleanQuery(raw.query);
     if (query === null) return null;
     if (Object.keys(query).length) request.query = query;
+    if (raw.flightQuery !== undefined) {   // what to tick in the flight picker of a package; no other kind of search carries it
+      const flightQuery = mode === "packages" ? cleanFlightQuery(raw.flightQuery) : null;
+      if (flightQuery === null) return null;
+      if (Object.keys(flightQuery).length) request.flightQuery = flightQuery;
+    }
     if (raw.job !== undefined || raw.token !== undefined || raw.callback !== undefined) {
       // A link from Voyage: where to post the result and the single-use secret that allows it. All three or the link is refused.
       if (!Number.isInteger(raw.job) || raw.job < 1 || typeof raw.token !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(raw.token) || !allowedCallback(raw.callback, raw.job)) return null;
@@ -237,7 +260,7 @@
     return request;
   }
 
-  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

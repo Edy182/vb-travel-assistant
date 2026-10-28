@@ -110,3 +110,27 @@ test("a flight link carries what to tick in the flight page's sidebar, by the bo
   }
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, query: { stops: ["NONE"] } })), null);   // a hotel link cannot ask for flight boxes
 });
+
+test("the flight picker of a package is opened from the package's own address, with the path swapped and nothing else changed", () => {
+  const results = "https://x.e-agencias.com/trip/accommodations/results/PR8f2f6dc3?searchParams=abc%3D&tripItem=H1&searchId=s1&stepNum=0&abcv=zz&currency=MXN&flow=FH&pageviewId=old#frag";
+  const url = new URL(L.flightPickerUrl(results, "11111111-2222-4333-8444-555555555555"));
+  assert.strictEqual(url.pathname, "/trip/flight/PR8f2f6dc3");
+  const p = url.searchParams;
+  assert.deepStrictEqual([p.get("searchParams"), p.get("searchId"), p.get("abcv"), p.get("currency"), p.get("flow")], ["abc=", "s1", "zz", "MXN", "FH"]);
+  assert.deepStrictEqual([p.get("tripItem"), p.get("stepNum"), p.get("real_traffic_4"), p.get("real_traffic")], ["F0", "1", "true", "true"]);
+  assert.strictEqual(p.get("pageviewId"), "shopping-accommodations-it-11111111-2222-4333-8444-555555555555");
+  assert.strictEqual(url.hash, "");
+  for (const bad of ["https://x.e-agencias.com/accommodations/results/CIT_1/2026-11-12/2026-11-17/2", "https://evil.example.com/trip/accommodations/results/PR1?a=b", "not a url"]) {
+    assert.strictEqual(L.flightPickerUrl(bad, "11111111-2222-4333-8444-555555555555"), null, bad);
+  }
+  assert.strictEqual(L.flightPickerUrl(results, "<script>"), null);
+});
+
+test("only a package link may carry what to tick in the picker", () => {
+  const pkg = { ...GOOD, mode: "packages", origin: "Ciudad de México", destination: "Cancún" };
+  const flightQuery = { stops: ["NONE"], outboundAirports: ["MEX"] };
+  assert.deepStrictEqual(L.parseJobFragment(token({ ...pkg, flightQuery })).flightQuery, flightQuery);
+  assert.strictEqual(L.parseJobFragment(token({ ...pkg, flightQuery: { stops: ["TWO"] } })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, flightQuery })), null);                                   // a hotel-only link cannot
+  assert.strictEqual(L.parseJobFragment(token({ ...pkg, query: { stops: ["NONE"] } })), null);                     // and a package's hotel query still refuses flight keys
+});

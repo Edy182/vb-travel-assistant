@@ -77,7 +77,8 @@ FLIGHT_FILTER_KEYS = ("max_stops", "airlines", "airports", "baggage")   # the fi
 FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation", "pay_in_installments", *FLIGHT_FILTER_KEYS)
 MAX_FLIGHTS = 10                   # the portal shows ten options per page of a flight search
 FILTERS_NOT_FOR_FLIGHTS = "Esos filtros son de hotel y no aplican a una búsqueda de solo vuelo."
-FLIGHT_FILTERS_NOT_HERE = "No puedo filtrar por escalas, aerolínea, aeropuerto ni equipaje en una búsqueda de hotel o paquete: revísalo en el portal."
+FLIGHT_FILTERS_NOT_HERE = "No puedo filtrar por escalas, aerolínea, aeropuerto ni equipaje en una búsqueda de solo hotel: revísalo en el portal."
+MAX_PACKAGE_FLIGHTS_SHOWN = 4      # the alternative flights of a package shown under the hotels
 RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtered: the prices have moved, the person searches again
 
 # The portal filters on ITS side, over every result, and its address carries the filters (read in the address bar on 2026-10-28: ticking 5 stars added `&stars=5`, 258 -> 53 hotels; several values repeat the
@@ -211,6 +212,8 @@ def clean_filters(raw) -> dict:
 
 def _for_mode(filters: dict, mode: str) -> dict:
     """The filters that mean something for this kind of search: the flight ones for a flight-only search, the hotel ones for the rest."""
+    if mode == "packages":   # the hotel filters narrow the hotels, the flight ones the alternative flights offered with them
+        return dict(filters)
     keys = FLIGHT_FILTER_KEYS if mode == "flights" else tuple(k for k in FILTER_KEYS if k not in FLIGHT_FILTER_KEYS)
     return {k: v for k, v in filters.items() if k in keys}
 
@@ -334,6 +337,9 @@ def clean_request(raw: dict, *, today: date) -> dict:
     filters = _for_mode(clean_filters(raw.get("filters")), mode)   # the hotel filters mean nothing for a flight and the flight ones nothing for a hotel
     if filters:
         request["filters"] = filters   # kept with the job and applied by code when the result arrives
+    flight_part = {k: filters[k] for k in FLIGHT_FILTER_KEYS if k in filters}
+    if mode == "packages" and flight_part:   # ticked in the flight picker the extension opens after reading the hotels
+        request["flight_query"] = portal_query(flight_part, "flights")
     request["portal_query"] = portal_query(filters, mode)   # the part the PORTAL applies: it goes in the link, so the browser opens the search already filtered and sorted
     return request
 
@@ -374,7 +380,9 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
 
 def build_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
     """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server)."""
-    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    if request.get("flight_query"):
+        payload["flightQuery"] = request["flight_query"]
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"https://{host}/#v={encoded}"
 
@@ -455,7 +463,14 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     legs = raw.get("flight") or []
     if not isinstance(hotels, list) or not 1 <= len(hotels) <= MAX_HOTELS or not isinstance(legs, list) or len(legs) > MAX_LEGS:
         raise PortalQuoteError("resultado inválido")
-    return {"ok": True, "hotels": [_hotel(h) for h in hotels], "flight": [_leg(leg) for leg in legs]}
+    result = {"ok": True, "hotels": [_hotel(h) for h in hotels], "flight": [_leg(leg) for leg in legs]}
+    options = raw.get("flight_options") or []
+    if not isinstance(options, list) or len(options) > MAX_FLIGHTS:
+        raise PortalQuoteError("resultado inválido")
+    if options:   # the picker's clusters: each one the TOTAL price of the package with that flight and the hotel the portal had selected
+        result["flight_options"] = [_flight_option(o) for o in options]
+        result["base_hotel"] = _text(raw.get("base_hotel"), 0, 120)
+    return result
 
 
 def _long_date(day: str) -> str:
@@ -465,6 +480,20 @@ def _long_date(day: str) -> str:
 
 def _money(amount: float, currency: str) -> str:
     return f"${round(amount):,} {currency}"
+
+
+def _option_lines(option: dict, total_line: str) -> list[str]:
+    lines = []
+    for j, leg in enumerate(option["legs"]):
+        label = "Ida" if j == 0 else "Regreso"
+        later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
+        stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
+        lines.append(f"   {label}: {leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
+    baggage = option["legs"][0]["baggage"]
+    if baggage:
+        lines.append("   Equipaje: " + ", ".join(baggage).lower())
+    lines.append(total_line)
+    return lines
 
 
 def _render_flights(request: dict, result: dict) -> str:
@@ -482,15 +511,7 @@ def _render_flights(request: dict, result: dict) -> str:
     for i, option in enumerate(sorted(options, key=lambda f: f["price_total"])[:OPTIONS_SHOWN], start=1):
         airlines = " / ".join(dict.fromkeys(leg["airline"] for leg in option["legs"] if leg["airline"])) or "Vuelo"
         lines.append(f"{i}) {airlines}")
-        for j, leg in enumerate(option["legs"]):
-            label = "Ida" if j == 0 else "Regreso"
-            later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
-            stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
-            lines.append(f"   {label}: {leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
-        baggage = option["legs"][0]["baggage"]
-        if baggage:
-            lines.append("   Equipaje: " + ", ".join(baggage).lower())
-        lines.append(f"   Total {_money(option['price_total'], option['currency'])} ({who})")
+        lines += _option_lines(option, f"   Total {_money(option['price_total'], option['currency'])} ({who})")
     lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
     return "\n".join(lines)
 
@@ -506,7 +527,8 @@ def render_result(request: dict, result: dict) -> str:
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
     what = "paquete de vuelo y hotel" if request["mode"] == "packages" else "hotel"
     lines = [f"Hola, estas son las opciones de {what} para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):", ""]
-    filters = request.get("filters") or {}
+    all_filters = request.get("filters") or {}
+    filters = {k: v for k, v in all_filters.items() if k not in FLIGHT_FILTER_KEYS}   # the flight filters narrow the alternative flights, not the hotels
     candidates, notes = apply_filters(result["hotels"], filters, adults=adults, minors=children) if filters else (result["hotels"], [])
     if filters:
         counted = f" De {len(result['hotels'])} opciones, {len(candidates)} cumplen." if len(candidates) != len(result["hotels"]) else ""   # when the portal already applied them, every option met them
@@ -539,6 +561,18 @@ def render_result(request: dict, result: dict) -> str:
         if all(baggage) and len(set(baggage)) == 1:
             lines.append("Equipaje: " + baggage[0][0].lower() + baggage[0][1:])
         lines.append("(Es el vuelo de la combinación que eligió el portal: confírmalo para el hotel que escoja el cliente.)")
+    options = result.get("flight_options") or []
+    if options:
+        flight_filters = {k: v for k, v in all_filters.items() if k in FLIGHT_FILTER_KEYS}
+        offered = apply_flight_filters(options, flight_filters) if flight_filters else options
+        base = f" con {result['base_hotel']}" if result.get("base_hotel") else ""
+        lines += ["", f"Otras opciones de vuelo (precio total del paquete{base}, {who}):" + (f" Filtros: {describe_flight_filters(flight_filters)}." if flight_filters else "")]
+        if not offered:
+            lines.append("Ninguna opción de vuelo cumple esos filtros.")
+        for i, option in enumerate(sorted(offered, key=lambda f: f["price_total"])[:MAX_PACKAGE_FLIGHTS_SHOWN], start=1):
+            lines.append(f"{i}) {' / '.join(dict.fromkeys(leg['airline'] for leg in option['legs'] if leg['airline'])) or 'Vuelo'}")
+            lines += _option_lines(option, f"   Paquete {_money(option['price_total'], option['currency'])}")
+        lines.append("(El precio cambia el paquete completo: el hotel que elija el cliente puede variar.)")
     lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
     return "\n".join(lines)
 
@@ -594,6 +628,13 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
     foreign = {k: v for k, v in filters.items() if k not in _for_mode(filters, mode)}   # hotel filters over a flight, flight filters over a hotel: said, not applied
     foreign_note = ("\n\n" + (FILTERS_NOT_FOR_FLIGHTS if mode == "flights" else FLIGHT_FILTERS_NOT_HERE)) if foreign else ""
     filters = _for_mode(filters, mode)
+    if mode == "packages":   # the flight part is ticked in the picker: the stored alternatives answer a narrower request, never a wider one or a luggage filter the search lacked
+        stored_flight = request.get("flight_query") or {}
+        needed_flight = portal_query({k: v for k, v in filters.items() if k in FLIGHT_FILTER_KEYS}, "flights")
+        if needed_flight and not result.get("flight_options"):
+            return None, request
+        if not query_covers(stored_flight, needed_flight) or needed_flight.get("baggage") != stored_flight.get("baggage"):
+            return None, request
     if mode == "flights":
         stored, needed = request.get("portal_query") or {}, portal_query(filters, "flights")
         if not query_covers(stored, needed) or needed.get("baggage") != stored.get("baggage"):   # code cannot check the luggage: a luggage filter the search did not have needs the portal
@@ -607,7 +648,7 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
         filters = {k: v for k, v in filters.items() if k != "pay_in_installments"}
     if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels"))):
         return None, request
-    request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
+    request = {key: value for key, value in request.items() if key not in ("filters", "portal_query", "flight_query")}
     if filters:
         request["filters"] = filters
     installments_note = "\n\n" + NO_INSTALLMENTS_IN_PACKAGES if package_installments else ""
