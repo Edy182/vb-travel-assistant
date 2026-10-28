@@ -54,9 +54,11 @@ REFINES = [
     ("refine_by_stars", "ahora solo los de 5 estrellas", ["Cinco Todo Incluido", "Cinco Desayuno"], ["Cuatro Todo Incluido"]),
     ("refine_by_board", "y que sean todo incluido", ["Cinco Todo Incluido", "Cuatro Todo Incluido"], ["Cinco Desayuno"]),
 ]
-ASKS = [
-    ("asks_for_the_dates", "busca precios en HotelDO para Cancún"),
-    ("asks_for_the_destination", "cotízame un hotel para 2 adultos del 12 al 17 de noviembre"),
+# the search was made asking the portal for five stars only; the person now wants more: the stored options cannot answer it, so a NEW link for the same trip must go out
+WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
+ASKS = [   # name, message, what the answer must ask for (any of the words)
+    ("asks_for_the_dates", "busca precios en HotelDO para Cancún", "fecha"),
+    ("asks_for_the_destination", "cotízame un hotel para 2 adultos del 12 al 17 de noviembre", "destino|dónde|donde|adónde"),
 ]
 NOT_THIS = [
     ("registers_a_quote", "voy a registrar una cotización de Cancún para Marisol Ruiz"),
@@ -81,10 +83,10 @@ def set_hoteldo(scene):
     scene.conn.commit()
 
 
-def seed_result(scene):
+def seed_result(scene, filters=None):
     """A search of this person whose options already arrived, as if the browser had posted them."""
     from staff_bot_v2 import portal_quotes
-    request = portal_quotes.clean_request({"mode": "hotels", "destination": "Cancún", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": []}, today=TODAY)
+    request = portal_quotes.clean_request({"mode": "hotels", "destination": "Cancún", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": [], "filters": filters}, today=TODAY)
     job_id, token = portal_quotes.create_job(scene.conn, scene.tenant, scene.person, request)
     hotels = [{"hotel_name": n, "stars": st, "board": b, "price_client": pr, "price_base": 0, "commission_amount": 0, "price_currency": "MXN", "price_basis": "stay_total", "taxes_included": True, "free_cancellation": True, "zone": "", "rating": "8.5"} for n, st, b, pr in SEEDED]
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
@@ -115,6 +117,8 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             set_hoteldo(scene)
         if kind == "refines":
             seed_result(scene)
+        if kind == "refines_wider":
+            seed_result(scene, {"min_stars": 5})
         before = drafts_and_proposals(scene)
         outcome = agent.run(conn, adapter, scene.person_state(), text=text, today=TODAY, turn_key=f"PQ{kind}{name}{run}", base_url=BASE)
         made, extra = jobs(scene), drafts_and_proposals(scene) - before
@@ -130,6 +134,13 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append("no link in what the person received")
             if want.get("says") and not any(alt in say(outcome).lower() for alt in want["says"].split("|")):   # "a|b": any of the ways of saying it
                 problems.append(f"it did not tell the person about {want['says']!r}")
+        elif kind == "refines_wider":
+            if len(made) != 2:
+                problems.append(f"{len(made)} jobs (wanted the seeded one and ONE new search)")
+            elif made[1].get("destination") != "Cancún" or made[1].get("checkIn") != "2026-11-12" or made[1]["portal_query"].get("stars") != ["4", "5"]:
+                problems.append(f"the new search is not the same trip with 4 and 5 stars: {made[1]}")
+            if "#v=" not in say(outcome):
+                problems.append("no new link in what the person received")
         elif kind == "refines":
             kept, dropped = want
             heard = say(outcome)
@@ -139,11 +150,11 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
         else:
             if made:
                 problems.append(f"{len(made)} job(s) created (wanted none)")
-            if kind == "asks" and (not outcome.handled or "?" not in say(outcome)):
+            if kind == "asks" and (not outcome.handled or not any(alt in say(outcome).lower() for alt in want["says"].split("|"))):   # it asks for what is missing, with or without a question mark
                 problems.append("it did not ask")
             if kind == "no_address" and "proveedores" not in say(outcome).lower() and "panel" not in say(outcome).lower():
                 problems.append("it did not say where to set the address")
-        return problems, say(outcome)[:200]
+        return problems, say(outcome)[:600]
 
 
 def main():
@@ -165,8 +176,8 @@ def main():
     meter = {"spent": 0.0, "cap": args.cap, "calls": 0}
     atexit.register(lambda: spend_guard.record(meter["spent"]))
     adapter = MeteredAgent(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter)
-    cases = ([("creates", n, t, w, True) for n, t, w in CREATES] + [("asks", n, t, {}, True) for n, t in ASKS] + [("not_this", n, t, {}, True) for n, t in NOT_THIS] + [("no_address", n, t, {}, False) for n, t in NO_ADDRESS]
-             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES])
+    cases = ([("creates", n, t, w, True) for n, t, w in CREATES] + [("asks", n, t, {"says": w}, True) for n, t, w in ASKS] + [("not_this", n, t, {}, True) for n, t in NOT_THIS] + [("no_address", n, t, {}, False) for n, t in NO_ADDRESS]
+             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER])
     tally = Counter()
     for kind, name, text, want, with_address in cases:
         if args.only and not any(part in name for part in args.only.split(",")):

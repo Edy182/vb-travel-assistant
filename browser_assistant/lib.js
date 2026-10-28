@@ -89,12 +89,37 @@
     return lines.join("\n");
   }
 
-  // The search URL for either mode, from what the portal resolved (destination and, for packages, origin).
+  // The portal filters and sorts on its side and its address carries the choice (`&stars=5&stars=4&meal_plans=A&rate_score=9&sorting=total_price_ascending`: several values repeat the parameter).
+  // Only these four parameters and only these values are ever put in the address: a link is untrusted input, and the portal's own filters are all it may ask for.
+  const QUERY_VALUES = { stars: ["2", "3", "4", "5"], meal_plans: ["A", "B", "H", "M"], rate_score: ["6", "7", "8", "9"], sorting: ["total_price_ascending"] };
+
+  // `{}` for none; `null` for anything that is not exactly that shape.
+  function cleanQuery(raw) {
+    if (raw === undefined) return {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const out = {};
+    for (const key of Object.keys(raw)) {
+      const allowed = QUERY_VALUES[key];
+      const values = raw[key];
+      if (!allowed || !Array.isArray(values) || !values.length || values.length > allowed.length || !values.every((v) => allowed.includes(v)) || new Set(values).size !== values.length) return null;
+      out[key] = values.slice();
+    }
+    return out;
+  }
+
+  function queryString(query) {
+    const parts = [];
+    Object.keys(query || {}).forEach((key) => (query[key] || []).forEach((value) => parts.push(`${key}=${encodeURIComponent(value)}`)));
+    return parts.length ? "&" + parts.join("&") : "";
+  }
+
+  // The search URL for either mode, from what the portal resolved (destination and, for packages, origin), already filtered and sorted when the link said so.
   function searchUrl(portal, request, destination, origin) {
     const occ = occupancy(request.adults, request.childAges);
-    return request.mode === "packages"
+    const base = request.mode === "packages"
       ? packageResultsUrl(portal, origin.code, destination.code, request.checkIn, request.checkOut, occ)
       : hotelResultsUrl(portal, destination.code, request.checkIn, request.checkOut, occ);
+    return base + queryString(request.query);
   }
 
   // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
@@ -153,6 +178,9 @@
     if (!Number.isInteger(adults) || adults < 1 || adults > 8) return null;
     if (childAges.length > 6 || !childAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 17)) return null;
     const request = { mode, destination, origin, checkIn: raw.checkIn, checkOut: raw.checkOut, adults, childAges };
+    const query = cleanQuery(raw.query);
+    if (query === null) return null;
+    if (Object.keys(query).length) request.query = query;
     if (raw.job !== undefined || raw.token !== undefined || raw.callback !== undefined) {
       // A link from Voyage: where to post the result and the single-use secret that allows it. All three or the link is refused.
       if (!Number.isInteger(raw.job) || raw.job < 1 || typeof raw.token !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(raw.token) || !allowedCallback(raw.callback, raw.job)) return null;

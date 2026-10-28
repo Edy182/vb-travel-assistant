@@ -75,6 +75,44 @@ def _day(value) -> date | None:
 FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation")
 RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtered: the prices have moved, the person searches again
 
+# The portal filters on ITS side, over every result, and its address carries the filters (read in the address bar on 2026-10-28: ticking 5 stars added `&stars=5`, 258 -> 53 hotels; several values repeat the
+# parameter, `&stars=5&stars=4`; then `&meal_plans=A` and `&rate_score=9`, 13 left; the sort is `&sorting=`). The browser opens the search with those parameters, so the first page is the cheapest of ALL the matches and not
+# of the first 21. Only these four parameters and only these values are ever sent: the link is built here and the extension refuses anything else.
+PORTAL_STARS = ("2", "3", "4", "5")
+PORTAL_MEAL_PLANS = ("A", "B", "H", "M")      # A all inclusive, B breakfast, H lodging only, M half board (the portal's own labels)
+PORTAL_RATING = (6, 7, 8, 9)                  # «6 o más» ... «9 o más»
+PORTAL_SORT = "total_price_ascending"         # cheapest first (seen working on the hotel-only route; the package route is checked by the extension's test against the real page)
+
+
+def portal_query(filters: dict | None) -> dict:
+    """The parameters of the portal's address for these filters, as lists of values. What the portal cannot filter (the budget, free cancellation, an exact rating such as 8.5) stays with `apply_filters`,
+    which always runs on what arrives, so the message is right even if a parameter is ignored. «Cheapest first» is always asked."""
+    filters = filters or {}
+    query: dict = {}
+    stars = filters.get("min_stars")
+    if stars is not None and stars >= 2:
+        query["stars"] = [s for s in PORTAL_STARS if int(s) >= stars]
+    if filters.get("all_inclusive"):
+        query["meal_plans"] = ["A"]
+    rating = filters.get("min_rating")
+    if rating is not None:
+        floor = [r for r in PORTAL_RATING if r <= rating]
+        if floor:   # the portal's bound is the highest option not above the person's (8.5 asks the portal for «8 o más»; the exact 8.5 is applied by code)
+            query["rate_score"] = [str(max(floor))]
+    query["sorting"] = [PORTAL_SORT]
+    return query
+
+
+def query_covers(stored: dict, needed: dict) -> bool:
+    """Can the result stored from a search made with `stored` answer filters that need `needed`? Only if every constraint the portal applied then is still wanted now, at least as narrowly: a wider filter would
+    need options the portal never sent."""
+    for key, values in stored.items():
+        if key == "sorting":
+            continue
+        if key not in needed or not set(needed[key]) <= set(values):
+            return False
+    return True
+
 
 def _plain_number(value, low: float, high: float) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
@@ -183,7 +221,8 @@ def clean_request(raw: dict, *, today: date) -> dict:
     request = {"mode": mode, "destination": destination, "origin": origin if mode == "packages" else "", "checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "adults": adults, "childAges": ages}
     filters = clean_filters(raw.get("filters"))
     if filters:
-        request["filters"] = filters   # kept with the job and applied when the result arrives; never sent to the browser
+        request["filters"] = filters   # kept with the job and applied by code when the result arrives
+    request["portal_query"] = portal_query(filters)   # the part the PORTAL applies: it goes in the link, so the browser opens the search already filtered and sorted
     return request
 
 
@@ -223,7 +262,7 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
 
 def build_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
     """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server)."""
-    payload = {**{k: v for k, v in request.items() if k != "filters"}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"https://{host}/#v={encoded}"
 
@@ -312,7 +351,8 @@ def render_result(request: dict, result: dict) -> str:
     filters = request.get("filters") or {}
     candidates, notes = apply_filters(result["hotels"], filters, adults=adults, minors=children) if filters else (result["hotels"], [])
     if filters:
-        lines[1:1] = [f"Filtros: {describe_filters(filters)}. De {len(result['hotels'])} opciones, {len(candidates)} cumplen."] + notes
+        counted = f" De {len(result['hotels'])} opciones, {len(candidates)} cumplen." if len(candidates) != len(result["hotels"]) else ""   # when the portal already applied them, every option met them
+        lines[1:1] = [f"Filtros: {describe_filters(filters)}.{counted}"] + notes
         if not candidates:
             return "\n".join(lines[:-1] + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."])
     shown = sorted(candidates, key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
@@ -380,18 +420,21 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
     return {"status": "received" if result["ok"] else "failed"}
 
 
-def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: datetime | None = None) -> str | None:
-    """The person's latest RECEIVED search, filtered again with `filters` (they replace the earlier ones) and rendered. None when there is none fresh enough (RESULT_FRESH): the prices have moved and the person
-    searches again. Nothing is searched and nothing is written: it is the stored result seen through other filters."""
+def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: datetime | None = None) -> tuple[str | None, dict | None]:
+    """The person's latest RECEIVED search, filtered again with `filters` (they replace the earlier ones). Returns `(text, None)`; `(None, None)` when there is none fresh enough (RESULT_FRESH: the prices have moved and
+    the person searches again); or `(None, previous_request)` when the portal was asked more narrowly then than these filters need now (it never sent the wider options), so the SAME trip must be searched again.
+    Nothing is searched and nothing is written: it is the stored result seen through other filters."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
         cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s ORDER BY received_at DESC, id DESC LIMIT 1",
                     (tenant_id, person_id, now - RESULT_FRESH))
         row = cur.fetchone()
     if row is None:
-        return None
+        return None, None
     request, result = row
-    request = {key: value for key, value in request.items() if key != "filters"}
+    if not query_covers(request.get("portal_query") or {}, portal_query(filters)):
+        return None, request
+    request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
     if filters:
         request["filters"] = filters
-    return render_result(request, result)
+    return render_result(request, result), None
