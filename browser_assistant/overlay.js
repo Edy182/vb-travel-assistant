@@ -118,5 +118,21 @@
     body.append(list);
   }
 
-  root.VoyageOverlay = { status, results, flights };
+  // The fares of one flight: nothing to pick here, the message is Voyage's.
+  function fares(run, note) {
+    ensure();
+    const body = shadow.querySelector(".body");
+    body.textContent = "";
+    const s = shadow.querySelector(".status");
+    s.textContent = `${run.fares.items.length} tarifas leídas.` + (note ? " " + note : "");
+    s.className = "status";
+    const list = el("div", { className: "opts" });
+    run.fares.items.forEach((f) => list.append(el("div", { className: "opt" }, [
+      el("div", {}, [f.name, el("small", { textContent: [f.cabin, f.baggage.join(", ")].filter(Boolean).join(" · ") })]),
+      el("span", { className: "price", textContent: f.extra ? "+" + L.formatMoney(Math.round(f.extra), run.fares.currency) : "incluida" }),
+    ])));
+    body.append(list);
+  }
+
+  root.VoyageOverlay = { status, results, flights, fares };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -42,6 +42,7 @@ FAILURES = {
     "no_results": "HotelDO no mostró resultados para esa búsqueda (puede que no haya disponibilidad o que tu sesión haya vencido). Revísalo en el portal o pídeme otra búsqueda.",
     "wrong_page": "No pude llegar a la página de resultados de HotelDO. Vuelve a tocar el enlace.",
     "error": "No pude leer los resultados de HotelDO. Vuelve a tocar el enlace o pídeme otra búsqueda.",
+    "fare_option_not_found": "No encontré ese vuelo en el portal (la lista puede haber cambiado) o no ofrece otras tarifas. Pídeme la búsqueda otra vez.",
 }
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
@@ -447,6 +448,23 @@ def _flight_option(raw) -> dict:
     return {"price_total": _number(raw.get("price_total"), 1, 10_000_000), "currency": currency, "legs": [_leg(leg) for leg in legs]}
 
 
+MAX_FARES = 12
+
+
+def _fares(raw) -> dict:
+    """The fares of one flight as the portal's dialog showed them: each one with the EXTRA price per traveller over the fare the flight was listed with (0 for that one)."""
+    if not isinstance(raw, dict) or raw.get("currency") not in ("MXN", "USD") or not isinstance(raw.get("items"), list) or not 1 <= len(raw["items"]) <= MAX_FARES:
+        raise PortalQuoteError("resultado inválido")
+    items = []
+    for item in raw["items"]:
+        baggage = item.get("baggage") if isinstance(item, dict) else None
+        name = _text(item.get("name"), 1, 40) if isinstance(item, dict) else ""
+        if not name or not isinstance(baggage, list) or len(baggage) > 4:
+            raise PortalQuoteError("resultado inválido")
+        items.append({"name": name, "cabin": _text(item.get("cabin"), 0, 40), "extra": _number(item.get("extra", 0), 0, 1_000_000), "baggage": [_text(b, 0, 40) for b in baggage], "selected": item.get("selected") is True})
+    return {"base_total": _number(raw.get("base_total"), 1, 10_000_000), "currency": raw["currency"], "items": items}
+
+
 def clean_result(raw, mode: str = "hotels") -> dict:
     """What the browser sent, rebuilt: either `{"ok": False, "reason": ...}` or `{"ok": True, "hotels": [...], "flight": [...]}` (a flight-only search: `"flights": [...]` and no hotels). Anything else is refused."""
     if not isinstance(raw, dict):
@@ -454,6 +472,8 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if raw.get("ok") is not True:
         reason = raw.get("reason")
         return {"ok": False, "reason": reason if reason in FAILURES else "error"}
+    if mode == "flights" and raw.get("fares") is not None:   # the fares of ONE flight (document 55): the extension opened its fare dialog and read the cards
+        return {"ok": True, "hotels": [], "flight": [], "flights": [], "fares": _fares(raw["fares"])}
     if mode == "flights":
         flights = raw.get("flights")
         if not isinstance(flights, list) or not 1 <= len(flights) <= MAX_FLIGHTS:
@@ -496,6 +516,29 @@ def _option_lines(option: dict, total_line: str) -> list[str]:
     return lines
 
 
+def _render_fares(request: dict, result: dict) -> str:
+    """The fares of one flight, written by code. The total of a fare is the flight's price plus its extra per traveller times the adults (checked on the live portal: Basic +$725 over $6,687 for 2 adults = $8,137, the dialog's own total); with minors the portal prices them differently, so only the extra per person is said."""
+    fares, adults, minors = result["fares"], request["adults"], len(request["childAges"])
+    who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {minors} menor{'' if minors == 1 else 'es'}" if minors else "")
+    sig = request["faresFor"]
+    airline = " / ".join(dict.fromkeys(leg.get("airline") for leg in sig["legs"] if leg.get("airline"))) or "Vuelo"
+    first = sig["legs"][0]
+    lines = [f"Tarifas del vuelo de {airline} ({first['from']} {first['depart']} → {first['to']} {first['arrive']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])}, {who}):", ""]
+    for i, item in enumerate(fares["items"], start=1):
+        cabin = f" · {item['cabin']}" if item["cabin"] else ""
+        lines.append(f"{i}) {item['name']}{cabin}")
+        if minors:
+            lines.append("   Ya incluida en el precio del vuelo" if not item["extra"] else f"   +{_money(item['extra'], fares['currency'])} por persona sobre el precio del vuelo")
+        else:
+            total = fares["base_total"] + item["extra"] * adults
+            lines.append(f"   Total {_money(total, fares['currency'])}" + (f" (+{_money(item['extra'], fares['currency'])} por persona)" if item["extra"] else " (la tarifa del precio de la lista)"))
+        lines.append("   Equipaje incluido: " + (", ".join(item["baggage"]).lower() if item["baggage"] else "solo lo que cabe bajo el asiento (mochila)"))
+    if minors:
+        lines.append("\n(El total con menores se confirma al reservar.)")
+    lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
+    return "\n".join(lines)
+
+
 def _render_flights(request: dict, result: dict) -> str:
     """The options of a flight-only search as the person reads them: cheapest first, the portal's final price for the whole party (read 2026-10-28: 2 adults, MXN$6,687 = the price per adult plus taxes, twice)."""
     adults, children = request["adults"], len(request["childAges"])
@@ -521,7 +564,7 @@ def render_result(request: dict, result: dict) -> str:
     if not result["ok"]:
         return FAILURES[result["reason"]]
     if request["mode"] == "flights":
-        return _render_flights(request, result)
+        return _render_fares(request, result) if request.get("faresFor") else _render_flights(request, result)
     adults, children = request["adults"], len(request["childAges"])
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
@@ -612,13 +655,33 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
     return {"status": "received" if result["ok"] else "failed"}
 
 
+def fares_request(conn, tenant_id: int, person_id: int, option: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The search that reads the fares of ONE of the flight options the person last received (the number it had in the message: cheapest first, after the filters). `(request, None)`, or `(None, reason)` with
+    reason `no_search` (no flight-only result of the last 6 hours) or `bad_option`. The request is the same trip with `faresFor`: the option's price and legs, which is how the page tells it apart."""
+    now = now or datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s AND request->>'mode' = 'flights' AND request->'faresFor' IS NULL ORDER BY received_at DESC, id DESC LIMIT 1",
+                    (tenant_id, person_id, now - RESULT_FRESH))
+        row = cur.fetchone()
+    if row is None or not row[1].get("ok") or not row[1].get("flights"):
+        return None, "no_search"
+    request, result = row
+    filters = request.get("filters") or {}
+    shown = sorted(apply_flight_filters(result["flights"], filters) if filters else result["flights"], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]
+    if isinstance(option, bool) or not isinstance(option, int) or not 1 <= option <= len(shown):
+        return None, "bad_option"
+    chosen = shown[option - 1]
+    signature = {"price_total": chosen["price_total"], "currency": chosen["currency"], "legs": [{key: leg[key] for key in ("airline", "from", "to", "depart", "arrive")} for leg in chosen["legs"]]}
+    return {**{k: v for k, v in request.items() if k != "filters"}, "faresFor": signature}, None
+
+
 def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: datetime | None = None) -> tuple[str | None, dict | None]:
     """The person's latest RECEIVED search, filtered again with `filters` (they replace the earlier ones). Returns `(text, None)`; `(None, None)` when there is none fresh enough (RESULT_FRESH: the prices have moved and
     the person searches again); or `(None, previous_request)` when the portal was asked more narrowly then than these filters need now (it never sent the wider options), so the SAME trip must be searched again.
     Nothing is searched and nothing is written: it is the stored result seen through other filters."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
-        cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s ORDER BY received_at DESC, id DESC LIMIT 1",
+        cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s AND request->'faresFor' IS NULL ORDER BY received_at DESC, id DESC LIMIT 1",
                     (tenant_id, person_id, now - RESULT_FRESH))
         row = cur.fetchone()
     if row is None:

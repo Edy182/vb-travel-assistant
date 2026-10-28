@@ -169,6 +169,19 @@
     return out;
   }
 
+  // The flight whose fares to read: the price and the legs as the server remembers the option (how the page's option is told apart). Rebuilt field by field.
+  function cleanFaresFor(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    if (typeof raw.price_total !== "number" || !(raw.price_total > 0) || raw.price_total > 10000000 || (raw.currency !== "MXN" && raw.currency !== "USD")) return null;
+    if (!Array.isArray(raw.legs) || raw.legs.length < 1 || raw.legs.length > 2) return null;
+    const legs = [];
+    for (const l of raw.legs) {
+      if (!l || typeof l !== "object" || !/^[A-Z]{3}$/.test(l.from) || !/^[A-Z]{3}$/.test(l.to) || !/^\d{2}:\d{2}$/.test(l.depart) || !/^\d{2}:\d{2}$/.test(l.arrive)) return null;
+      legs.push({ from: l.from, to: l.to, depart: l.depart, arrive: l.arrive });
+    }
+    return { price_total: raw.price_total, currency: raw.currency, legs };
+  }
+
   function queryString(query) {
     const parts = [];
     Object.keys(query || {}).forEach((key) => (query[key] || []).forEach((value) => parts.push(`${key}=${encodeURIComponent(value)}`)));
@@ -247,6 +260,11 @@
     const query = mode === "flights" ? cleanFlightQuery(raw.query) : cleanQuery(raw.query);
     if (query === null) return null;
     if (Object.keys(query).length) request.query = query;
+    if (raw.faresFor !== undefined) {   // only a flight-only link asks for the fares of one flight
+      const faresFor = mode === "flights" ? cleanFaresFor(raw.faresFor) : null;
+      if (faresFor === null) return null;
+      request.faresFor = faresFor;
+    }
     if (raw.flightQuery !== undefined) {   // what to tick in the flight picker of a package; no other kind of search carries it
       const flightQuery = mode === "packages" ? cleanFlightQuery(raw.flightQuery) : null;
       if (flightQuery === null) return null;

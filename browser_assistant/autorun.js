@@ -80,6 +80,16 @@
       }
     }
     await ext.storage.local.remove("job");
+    if (request.mode === "flights" && request.faresFor) {
+      const fares = await P.readFares(request.faresFor, RESULTS_TIMEOUT_MS);
+      if (!fares.ok) {
+        await fail("No pude leer las tarifas de ese vuelo en el portal: la lista cambió o ese vuelo no ofrece otras tarifas.", fares.reason);
+        return;
+      }
+      const sentFares = await report({ ok: true, hotels: [], flight: [], fares: fares.fares });
+      O.fares({ request, fares: fares.fares }, sentFares === "sent" ? "Las mandé a Voyage: te llegan por WhatsApp." : sentFares ? "No pude mandarlas a Voyage." : "");
+      return;
+    }
     if (request.mode === "flights") {
       const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
       O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : sentFlights ? "No pude mandarlos a Voyage." : "");

@@ -13,6 +13,8 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
+from test_page_scripts import FARES_PAGE, FARES_SCRIPT, FARES_TARGET   # the same fare dialog, served by the fake portal
+
 EXT = pathlib.Path(__file__).resolve().parents[1]
 HOST = "https://t2.e-agencias.com"
 REQUEST = {"mode": "hotels", "destination": "Cancun", "origin": "Ciudad de Mexico", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": []}
@@ -91,6 +93,8 @@ def world():
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS)
             elif path_.startswith("/trip/flight/"):
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PICKER)
+            elif path_.startswith("/shop/flights/results/"):   # a flight search: the options and, per option, the fare dialog
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{FARES_PAGE}<script>{FARES_SCRIPT}</script></body></html>")
             elif path_.startswith("/accommodations/results/"):
                 route.fulfill(status=200, content_type="text/html", body="<html><body>Sin resultados</body></html>" if state.get("no_results") else RESULTS)
             else:
@@ -249,4 +253,17 @@ def test_a_package_link_also_reads_the_flight_picker_and_posts_the_alternatives_
     from staff_bot_v2 import portal_quotes   # the contract between the two sides
     clean = portal_quotes.clean_result(body)
     assert len(clean["flight_options"]) == 2 and clean["base_hotel"] == "Riu Prueba"
+
+
+def test_a_fares_link_opens_the_flight_reads_its_fare_dialog_and_posts_the_fares(world):
+    ctx, state = world
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "mode": "flights", "job": 9, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/9/results", "faresFor": FARES_TARGET}))
+    wait_posted(page, state, 30000)
+    assert len(state["posted"]) == 1
+    body = state["posted"][0]["body"]
+    assert body["ok"] is True and [i["name"] for i in body["fares"]["items"]] == ["Light", "Basic", "Am Plus Basic", "Classic", "Flex"] and body["fares"]["base_total"] == 7472.0
+    assert any(v.startswith("/shop/flights/results/roundtrip/CUN/CUN/2026-11-12/2026-11-17/2/0/0") for v in state["visited"])
+    from staff_bot_v2 import portal_quotes   # the contract between the two sides
+    assert len(portal_quotes.clean_result(body, "flights")["fares"]["items"]) == 5
 
