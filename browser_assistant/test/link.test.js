@@ -72,3 +72,12 @@ test("the search URL carries the portal parameters, repeating the parameter for 
   assert.match(L.searchUrl(portal, { ...GOOD, mode: "packages", query }, { code: "CIT_1569" }, { code: "CIT_4474" }), /\?from=PSB&nw=true&reSearch=true&stars=4&stars=5&meal_plans=A&sorting=total_price_ascending$/);
   assert.strictEqual(L.searchUrl(portal, GOOD, { code: "CIT_1569" }, null).endsWith("reSearch=true"), true);   // without a query the URL is exactly what it was
 });
+
+test("the budget and free cancellation are portal parameters too, with their exact shapes", () => {
+  const query = { total_price_range: ["0-40000"], roompack_tags: ["free_cancellation"], stars: ["5"] };
+  assert.deepStrictEqual(L.parseJobFragment(token({ ...GOOD, query })).query, query);
+  for (const bad of [{ total_price_range: ["40000"] }, { total_price_range: ["0-40000", "0-50000"] }, { total_price_range: ["50000-40000"] }, { total_price_range: ["0-4000x"] }, { total_price_range: "0-40000" }, { total_price_range: ["0-40000&evil=1"] }, { roompack_tags: ["refundable"] }, { roompack_tags: ["free_cancellation", "free_cancellation"] }]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...GOOD, query: bad })), null, JSON.stringify(bad));
+  }
+  assert.match(L.searchUrl("https://x.e-agencias.com", { ...GOOD, query }, { code: "CIT_1" }, null), /reSearch=true&total_price_range=0-40000&roompack_tags=free_cancellation&stars=5$/);
+});

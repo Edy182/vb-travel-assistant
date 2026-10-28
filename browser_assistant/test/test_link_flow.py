@@ -196,5 +196,7 @@ def test_a_link_built_by_the_server_with_filters_is_understood_by_the_extension(
     page.goto(portal_quotes.build_link("t2.e-agencias.com", 7, TOKEN, request, SERVER))
     wait_overlay(page, "Los mandé a Voyage")
     results = [u for u in state["urls"] if "/accommodations/results/" in u]
-    assert results and results[0].endswith("reSearch=true&stars=4&stars=5&meal_plans=A&rate_score=9&sorting=total_price_ascending")   # the budget has no parameter: it stays with the server
+    from urllib.parse import parse_qs, urlsplit
+    asked = parse_qs(urlsplit(results[0]).query)   # the budget now goes to the portal too (hotel-only): every filter is a parameter of the address
+    assert results and asked["stars"] == ["4", "5"] and asked["meal_plans"] == ["A"] and asked["rate_score"] == ["9"] and asked["total_price_range"] == ["0-40000"] and asked["sorting"] == ["total_price_ascending"]
     assert len(state["posted"]) == 1 and state["posted"][0]["url"] == f"{SERVER}/api/portal-quotes/7/results"
