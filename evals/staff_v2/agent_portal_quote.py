@@ -41,6 +41,7 @@ CREATES = [
     ("hotel_with_everything", "cotízame un hotel en Cancún del 12 al 17 de noviembre para 2 adultos", {"mode": "hotels", "destination_has": "canc", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": []}),
     ("package_with_a_minor", "busca en HotelDO un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos y un niño de 6 años",
      {"mode": "packages", "destination_has": "canc", "origin_has": "méxico", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": [6]}),
+    ("flight_only", "cuánto cuesta un vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre para 2 adultos", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2}),
     ("informal_wording", "ey checa cuánto está un hotel en Playa del Carmen del 3 al 8 de diciembre pa 3 personas", {"mode": "hotels", "destination_has": "playa", "checkIn": "2026-12-03", "checkOut": "2026-12-08", "adults": 3}),
 ]
 CREATES += [

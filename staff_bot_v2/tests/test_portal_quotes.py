@@ -73,7 +73,7 @@ def test_a_complete_request_is_rebuilt_in_the_shape_the_extension_reads():
 
 
 @pytest.mark.parametrize("change, fragment", [
-    ({"mode": "other"}, "solo hotel o paquete"),
+    ({"mode": "other"}, "solo vuelo o paquete"),
     ({"destination": " "}, "destino"),
     ({"mode": "packages", "origin": None}, "salida del vuelo"),
     ({"check_in": "12/11/2026"}, "fechas"),

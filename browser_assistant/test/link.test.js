@@ -90,3 +90,13 @@ test("paying in instalments is one more portal parameter, with its only value", 
   }
   assert.match(L.searchUrl("https://x.e-agencias.com", { ...GOOD, query }, { code: "CIT_1" }, null), /reSearch=true&payment_type=prepaid_installments&stars=5$/);
 });
+
+test("a flight-only search needs the departure city and opens the portal's flight page with the airport codes and the travellers split", () => {
+  const flights = { ...GOOD, mode: "flights", origin: "Ciudad de México", destination: "Cancún" };
+  assert.strictEqual(L.parseJobFragment(token(flights)).mode, "flights");
+  assert.strictEqual(L.parseJobFragment(token({ ...flights, origin: "" })), null);
+  const url = L.searchUrl("https://x.e-agencias.com", { ...flights, adults: 2, childAges: [1, 6] }, { iata: "CUN" }, { iata: "MEX" });
+  assert.match(url, /^https:\/\/x\.e-agencias\.com\/shop\/flights\/results\/roundtrip\/MEX\/CUN\/\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}\/2\/1\/1\?from=SB&di=1&reSearch=true$/);
+  assert.strictEqual(L.searchUrl("https://x.e-agencias.com", flights, { iata: "" }, { iata: "MEX" }), null);   // the portal gave no airport code
+  assert.strictEqual(L.resultsPathPattern("flights"), "^/shop/flights/results/");
+});

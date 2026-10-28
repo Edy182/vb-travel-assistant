@@ -73,6 +73,8 @@ def _day(value) -> date | None:
 # (in a package they belong to the flight of each combination, which the list cards do not show) and BEING ON THE BEACH: the portal says it with a code in its data («PDBEACH», «Propiedad directamente en la playa»), not on the card;
 # the card's own text misses most beachfront hotels (checked 2026-10-28: «Secrets Playa Blanca», «Le Blanc», «St. Regis» and «Moon Palace» have the code and a card that says only «Costa Mujeres», «Plaza» or «Cerca de la playa»). It comes back when the browser reads that data (document 55).
 FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation", "pay_in_installments")
+MAX_FLIGHTS = 10                   # the portal shows ten options per page of a flight search
+NO_FILTERS_FOR_FLIGHTS = "No puedo filtrar una búsqueda de solo vuelo todavía (aerolínea, aeropuerto, escalas): revísalo en el portal."
 RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtered: the prices have moved, the person searches again
 
 # The portal filters on ITS side, over every result, and its address carries the filters (read in the address bar on 2026-10-28: ticking 5 stars added `&stars=5`, 258 -> 53 hotels; several values repeat the
@@ -91,6 +93,8 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
     `apply_filters`, which always runs on what arrives, so the message is right even if a parameter is ignored. «Cheapest first» is always asked.
     The budget and free cancellation were read from the address bar and tried on the HOTEL-ONLY route (2026-10-28: `&total_price_range=0-40000` kept every result under 40,000, the portal moving the minimum to its
     cheapest; `&roompack_tags=free_cancellation`). On the package pages the price is per person and nobody has checked either parameter, so there they stay with `apply_filters`."""
+    if mode == "flights":   # the flight page filters through its own signed requests, not through its address (read 2026-10-28): nothing to put in the link
+        return {}
     filters = filters or {}
     query: dict = {}
     if mode == "hotels":
@@ -218,13 +222,13 @@ def clean_request(raw: dict, *, today: date) -> dict:
     if not isinstance(raw, dict):
         raise PortalQuoteError("Faltan los datos de la búsqueda.")
     mode = raw.get("mode")
-    if mode not in ("hotels", "packages"):
-        raise PortalQuoteError("Dime si buscas solo hotel o paquete con vuelo.")
+    if mode not in ("hotels", "packages", "flights"):
+        raise PortalQuoteError("Dime si buscas solo hotel, solo vuelo o paquete con vuelo.")
     destination = _text(raw.get("destination"), 2, 60)
     if not destination:
         raise PortalQuoteError("Falta el destino.")
     origin = _text(raw.get("origin"), 2, 60)
-    if mode == "packages" and not origin:
+    if mode in ("packages", "flights") and not origin:
         raise PortalQuoteError("Falta la ciudad de salida del vuelo.")
     check_in, check_out = _day(raw.get("check_in")), _day(raw.get("check_out"))
     if check_in is None or check_out is None:
@@ -239,8 +243,8 @@ def clean_request(raw: dict, *, today: date) -> dict:
     ages = raw.get("child_ages") or []
     if not isinstance(ages, list) or len(ages) > 6 or not all(isinstance(a, int) and not isinstance(a, bool) and 0 <= a <= 17 for a in ages):
         raise PortalQuoteError("Las edades de los menores deben ser números de 0 a 17 (hasta 6 menores).")
-    request = {"mode": mode, "destination": destination, "origin": origin if mode == "packages" else "", "checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "adults": adults, "childAges": ages}
-    filters = clean_filters(raw.get("filters"))
+    request = {"mode": mode, "destination": destination, "origin": origin if mode in ("packages", "flights") else "", "checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "adults": adults, "childAges": ages}
+    filters = {} if mode == "flights" else clean_filters(raw.get("filters"))   # the hotel filters mean nothing for a flight
     if filters:
         request["filters"] = filters   # kept with the job and applied by code when the result arrives
     request["portal_query"] = portal_query(filters, mode)   # the part the PORTAL applies: it goes in the link, so the browser opens the search already filtered and sorted
@@ -337,13 +341,29 @@ def _leg(raw) -> dict:
     return leg
 
 
-def clean_result(raw) -> dict:
-    """What the browser sent, rebuilt: either `{"ok": False, "reason": ...}` or `{"ok": True, "hotels": [...], "flight": [...]}`. Anything else is refused."""
+def _flight_option(raw) -> dict:
+    """One option of a flight-only search: the portal's final price for the whole party and its legs (outbound, return)."""
+    if not isinstance(raw, dict):
+        raise PortalQuoteError("resultado inválido")
+    currency = raw.get("currency", "MXN")
+    legs = raw.get("legs")
+    if currency not in ("MXN", "USD") or not isinstance(legs, list) or not 1 <= len(legs) <= 2:
+        raise PortalQuoteError("resultado inválido")
+    return {"price_total": _number(raw.get("price_total"), 1, 10_000_000), "currency": currency, "legs": [_leg(leg) for leg in legs]}
+
+
+def clean_result(raw, mode: str = "hotels") -> dict:
+    """What the browser sent, rebuilt: either `{"ok": False, "reason": ...}` or `{"ok": True, "hotels": [...], "flight": [...]}` (a flight-only search: `"flights": [...]` and no hotels). Anything else is refused."""
     if not isinstance(raw, dict):
         raise PortalQuoteError("resultado inválido")
     if raw.get("ok") is not True:
         reason = raw.get("reason")
         return {"ok": False, "reason": reason if reason in FAILURES else "error"}
+    if mode == "flights":
+        flights = raw.get("flights")
+        if not isinstance(flights, list) or not 1 <= len(flights) <= MAX_FLIGHTS:
+            raise PortalQuoteError("resultado inválido")
+        return {"ok": True, "hotels": [], "flight": [], "flights": [_flight_option(f) for f in flights]}
     hotels = raw.get("hotels")
     legs = raw.get("flight") or []
     if not isinstance(hotels, list) or not 1 <= len(hotels) <= MAX_HOTELS or not isinstance(legs, list) or len(legs) > MAX_LEGS:
@@ -360,10 +380,33 @@ def _money(amount: float, currency: str) -> str:
     return f"${round(amount):,} {currency}"
 
 
+def _render_flights(request: dict, result: dict) -> str:
+    """The options of a flight-only search as the person reads them: cheapest first, the portal's final price for the whole party (read 2026-10-28: 2 adults, MXN$6,687 = the price per adult plus taxes, twice)."""
+    adults, children = request["adults"], len(request["childAges"])
+    who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
+    lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])} ({who}):", ""]
+    for i, option in enumerate(sorted(result["flights"], key=lambda f: f["price_total"])[:OPTIONS_SHOWN], start=1):
+        airlines = " / ".join(dict.fromkeys(leg["airline"] for leg in option["legs"] if leg["airline"])) or "Vuelo"
+        lines.append(f"{i}) {airlines}")
+        for j, leg in enumerate(option["legs"]):
+            label = "Ida" if j == 0 else "Regreso"
+            later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
+            stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
+            lines.append(f"   {label}: {leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
+        baggage = option["legs"][0]["baggage"]
+        if baggage:
+            lines.append("   Equipaje: " + ", ".join(baggage).lower())
+        lines.append(f"   Total {_money(option['price_total'], option['currency'])} ({who})")
+    lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
+    return "\n".join(lines)
+
+
 def render_result(request: dict, result: dict) -> str:
     """The options as the person reads them on WhatsApp. Built by code from the stored result: the portal's own "Final cliente" figure, cheapest first, the flight of a package as the portal showed it."""
     if not result["ok"]:
         return FAILURES[result["reason"]]
+    if request["mode"] == "flights":
+        return _render_flights(request, result)
     adults, children = request["adults"], len(request["childAges"])
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
@@ -424,7 +467,7 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             conn.commit()
             raise PortalQuoteError("vencido", 410)
         try:
-            result = clean_result(payload)
+            result = clean_result(payload, request.get("mode", "hotels"))
         except PortalQuoteError:
             conn.rollback()
             raise
@@ -453,6 +496,8 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
     if row is None:
         return None, None
     request, result = row
+    if request.get("mode") == "flights":   # nothing of a flight search can be narrowed yet: the same options, and it says so
+        return render_result(request, result) + (f"\n\n{NO_FILTERS_FOR_FLIGHTS}" if filters else ""), None
     package_installments = bool(filters.get("pay_in_installments")) and request.get("mode") == "packages"
     if package_installments:   # never tried on the package pages: said, not applied
         filters = {k: v for k, v in filters.items() if k != "pay_in_installments"}

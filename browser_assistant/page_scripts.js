@@ -181,6 +181,62 @@
     return result;
   }
 
+  // The flight-only results page (read from the live portal on 2026-10-28): one ".cluster-container.COMMON" per option, one ".sub-cluster" per direction
+  // ("IDA" / "REGRESO", the airports, then one row per alternative time of that airline: the first row is the one the portal has selected), the final price
+  // for the whole party in [data-sfa-id="total-desglose-desktop"] ("Precio finalMXN$6,687") and three luggage icons per row.
+  // Same rules as waitAndExtract: nothing depends on timers, the portal's own render wakes the observer.
+  async function waitAndExtractFlights(timeoutMs, options) {
+    const opts = options || {};
+    const CLUSTER = ".cluster-container.COMMON";
+    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
+    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector('[data-sfa-id="total-desglose-desktop"]') || {}).textContent || "")));
+    const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
+    const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
+    const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
+    if (opts.expect && !new RegExp(opts.expect).test(location.pathname)) {
+      return { ok: false, reason: "wrong_page", hint: "", url: location.pathname.slice(0, 80) };
+    }
+    stage("waiting-for-flights");
+    await new Promise((resolve) => {
+      if (priced() || challenged()) return resolve();
+      const done = () => { observer.disconnect(); clearTimeout(timer); resolve(); };
+      const observer = new MutationObserver(() => { if (priced() || challenged()) done(); });
+      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      const timer = setTimeout(done, timeoutMs);
+    });
+    if (challenged()) return { ok: false, reason: "challenge", hint: "", url: location.href };
+    if (!document.querySelectorAll(CLUSTER).length) {
+      return { ok: false, reason: "no_results", hint: (document.body.innerText || "").replace(/\s+/g, " ").slice(0, 160), url: location.href };
+    }
+    stage("settling");
+    await Promise.race([new Promise((r) => setTimeout(r, 700)), turns(4000)]);
+    stage("reading-flights");
+    const text = (el) => (el ? (el.textContent || "").trim() : "");
+    const flights = [];
+    document.querySelectorAll(CLUSTER).forEach((cluster) => {
+      const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]')));
+      if (!price) return;
+      const legs = [];
+      cluster.querySelectorAll(".sub-cluster").forEach((sub) => {
+        const body = (sub.innerText || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim(); // the page upper-cases the label: «IDA» would pass for an airport code
+        const airports = (body.match(/\b[A-Z]{3}\b/g) || []).slice(0, 2);
+        const row = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i.exec(body);   // the first row: the selected alternative
+        if (airports.length < 2 || !row) return;
+        const icons = Array.from(sub.querySelectorAll(".baggage-icon")).slice(0, 3).map((i) => i.className || "");
+        const has = (kind) => icons.some((c) => c.split(/\s+/).includes(kind + "-image") && c.includes("INCLUDED") && !c.includes("NOT"));   // by class token: "handbag-image" also contains "bag-image"
+        const baggage = [has("backpack") && "Mochila", has("handbag") && "Equipaje de mano", has("bag") && "Equipaje documentado"].filter(Boolean);
+        legs.push({
+          airline: text(sub.querySelector('[data-sfa-id="airline-container"]')), from: airports[0], to: airports[1], depart: row[1], arrive: row[3],
+          stops: row[2], days_later: row[4] ? parseInt(row[4], 10) : 0, baggage: baggage.length ? baggage : ["Solo mochila"],
+        });
+      });
+      if (legs.length) flights.push({ price_total: parseFloat(price[2].replace(/,/g, "")), currency: price[1], legs });
+    });
+    stage("done");
+    if (!flights.length) return { ok: false, reason: "no_results", hint: "hay tarjetas de vuelo pero no pude leerlas", url: location.href };
+    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10) };
+  }
+
   // What the page looks like right now: used to explain a read that did not finish.
   function probe() {
     return {
@@ -194,5 +250,5 @@
     };
   }
 
-  root.VoyagePage = { resolveCity, waitAndExtract, probe };
+  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, probe };
 })(typeof globalThis !== "undefined" ? globalThis : this);

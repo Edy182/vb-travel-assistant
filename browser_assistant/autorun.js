@@ -59,7 +59,7 @@
 
   async function readResults() {
     O.status("Leyendo los resultados…");
-    const out = await P.waitAndExtract(RESULTS_TIMEOUT_MS, { expect, wantFlight: request.mode === "packages" });
+    const out = request.mode === "flights" ? await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect }) : await P.waitAndExtract(RESULTS_TIMEOUT_MS, { expect, wantFlight: request.mode === "packages" });
     if (!out.ok) {
       if (out.reason === "challenge") {
         await report({ ok: false, reason: "challenge" });
@@ -70,6 +70,11 @@
       return;
     }
     await ext.storage.local.remove("job");
+    if (request.mode === "flights") {
+      const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
+      O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : sentFlights ? "No pude mandarlos a Voyage." : "");
+      return;
+    }
     const hotels = out.hotels.slice().sort((a, b) => a.price_client - b.price_client);
     const sent = await report({ ok: true, hotels, flight: out.flight || [] });
     O.results({
@@ -84,17 +89,19 @@
   async function startSearch() {
     await save({ attempts: (job.attempts || 0) + 1 });
     O.status("Buscando el destino…");
-    const destination = await P.resolveCity(request.destination, "sbox-hotels-facet");
+    const destination = await P.resolveCity(request.destination, request.mode === "flights" ? "sbox-flights" : "sbox-hotels-facet");
     if (!destination.code) return fail(`El portal no reconoció el destino «${request.destination}». Detalle: ${destination.debug || ""}`, "error");
     let origin = null;
-    if (request.mode === "packages") {
+    if (request.mode === "packages" || request.mode === "flights") {
       origin = await P.resolveCity(request.origin, "sbox-flights");
       if (!origin.code) return fail(`El portal no reconoció la ciudad de salida «${request.origin}».`, "error");
-      if (String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
+      if (request.mode === "packages" && String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
     }
+    const searchUrl = L.searchUrl(location.origin, request, destination, origin);
+    if (!searchUrl) return fail("El portal no dio el código de aeropuerto de la salida o del destino. Pide el enlace con otra ciudad.", "error");
     await save({ stage: "searching", stageAt: Date.now(), destinationShown: destination.display || request.destination });
     O.status("Abriendo los resultados…");
-    location.assign(L.searchUrl(location.origin, request, destination, origin));
+    location.assign(searchUrl);
   }
 
   const waitForResultsPath = (ms) => new Promise((resolve) => {
