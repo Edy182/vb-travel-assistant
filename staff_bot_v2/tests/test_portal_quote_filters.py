@@ -476,3 +476,86 @@ def test_asking_flight_filters_of_a_package_whose_picker_could_not_be_read_needs
     job_id, token = portal_quotes.create_job(conn, tenant, person, package_request())
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco")], "flight": []})
     assert portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})[1]["mode"] == "packages"
+
+
+# --- the fares of one flight ---
+
+def fares_payload(extra_light=0.0):
+    return {"base_total": 6687.0, "currency": "MXN", "items": [
+        {"name": "Light", "cabin": "Económica", "extra": extra_light, "baggage": ["Mochila"], "selected": True},
+        {"name": "Basic", "cabin": "Económica", "extra": 725.0, "baggage": ["Mochila", "Equipaje de mano"], "selected": False},
+        {"name": "Am Plus Basic", "cabin": "Premium Economy", "extra": 1068.0, "baggage": [], "selected": False},
+    ]}
+
+
+def received_flight_search(conn, who, filters=None):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico", filters=filters or {}))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(9000.0, "Viva"), flight_option(5000.0), flight_option(4000.0, stops="1 Escala")]})
+    return job_id
+
+
+def test_the_fares_request_names_the_option_by_the_number_it_had_in_the_message(conn, who):
+    tenant, person, _ = who
+    assert portal_quotes.fares_request(conn, tenant, person, 1) == (None, "no_search")
+    received_flight_search(conn, who, {"max_stops": 1})
+    request, problem = portal_quotes.fares_request(conn, tenant, person, 2)                       # cheapest first: 4,000 (one stop), 5,000, 9,000
+    assert problem is None and request["faresFor"]["price_total"] == 5000.0 and request["faresFor"]["legs"][0]["airline"] == "Aeroméxico"
+    assert "filters" not in request and request["portal_query"] == {"stops": ["NONE", "ONE"]} and request["mode"] == "flights"   # same trip, the filters ticked again
+    assert portal_quotes.fares_request(conn, tenant, person, 4) == (None, "bad_option") and portal_quotes.fares_request(conn, tenant, person, 0) == (None, "bad_option")
+    narrowed = received_flight_search(conn, who, {"max_stops": 0})                                   # the numbers follow the message: with the filter, the one-stop option is gone
+    request, _ = portal_quotes.fares_request(conn, tenant, person, 1)
+    assert request["faresFor"]["price_total"] == 5000.0 and narrowed
+
+
+def test_the_fares_of_a_flight_are_rebuilt_and_written_with_the_total_of_each_fare(conn, who):
+    tenant, person, _ = who
+    received_flight_search(conn, who)
+    request, _ = portal_quotes.fares_request(conn, tenant, person, 2)
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request)
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "fares": fares_payload()})
+    text = outbox(conn, tenant, person)[-1]
+    assert "Tarifas del vuelo de Aeroméxico (MEX 20:05 → CUN 23:38" in text and "2 adultos" in text
+    assert "1) Light · Económica" in text and "Total $6,687 MXN (la tarifa del precio de la lista)" in text
+    assert "Total $8,137 MXN (+$725 MXN por persona)" in text                                          # 6,687 + 725 x 2 adults: the dialog's own total on the live portal
+    assert "Total $8,823 MXN (+$1,068 MXN por persona)" in text and "Equipaje incluido: mochila, equipaje de mano" in text and "solo lo que cabe bajo el asiento" in text
+    with pytest.raises(portal_quotes.PortalQuoteError):
+        portal_quotes.clean_result({"ok": True, "fares": {"base_total": 0, "currency": "MXN", "items": []}}, "flights")
+
+
+def test_a_fares_job_is_never_the_latest_search_and_a_missing_flight_says_so(conn, who):
+    tenant, person, _ = who
+    received_flight_search(conn, who)
+    request, _ = portal_quotes.fares_request(conn, tenant, person, 1)
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request)
+    portal_quotes.receive_result(conn, job_id, token, {"ok": False, "reason": "fare_option_not_found"})
+    assert "No encontré ese vuelo en el portal" in outbox(conn, tenant, person)[-1]
+    fares_id, fares_token = portal_quotes.create_job(conn, tenant, person, request)
+    portal_quotes.receive_result(conn, fares_id, fares_token, {"ok": True, "hotels": [], "flight": [], "fares": fares_payload()})
+    assert portal_quotes.fares_request(conn, tenant, person, 2)[0]["faresFor"]["price_total"] == 5000.0   # the search, not the fares job, is what the numbers refer to
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})
+    assert previous is None and "Filtros: directo." in text                                           # and what refining filters
+
+
+def test_with_minors_the_fares_say_the_extra_per_person_and_not_a_total(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, {**request_for(mode="flights", origin="Ciudad de Mexico", child_ages=[6]), "faresFor": {"price_total": 5000.0, "currency": "MXN", "legs": [{"airline": "Aeroméxico", "from": "MEX", "to": "CUN", "depart": "20:05", "arrive": "23:38"}]}})
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "fares": fares_payload()})
+    text = outbox(conn, tenant, person)[-1]
+    assert "+$725 MXN por persona sobre el precio del vuelo" in text and "Total $8,137" not in text and "El total con menores se confirma al reservar" in text
+
+
+def test_the_fares_tool_sends_a_link_by_code_and_refuses_what_it_cannot_find(conn, who):
+    tenant, _, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    assert "error" in tools.request_flight_fares(1)                                                  # nothing received yet
+    received_flight_search(conn, who)
+    assert "error" in tools.request_flight_fares(9)                                                  # not one of the options
+    out = tools.request_flight_fares(2)
+    assert out["sent_to_the_person"]
+    said = " ".join(m["body"] for m in tools.verbatim)
+    assert "#v=" in said and "tarifas de ese vuelo" in said
+    payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(said.split("#v=")[1].split()[0])))
+    assert payload["mode"] == "flights" and payload["faresFor"]["price_total"] == 5000.0 and "filters" not in payload
+    assert "error" in tools.request_flight_fares(1)                                                  # one link per message

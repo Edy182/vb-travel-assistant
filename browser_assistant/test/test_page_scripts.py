@@ -270,3 +270,53 @@ def test_the_flight_sidebar_is_ticked_like_a_person_would_and_the_filtered_list_
     assert out["ok"] is True
     assert [(f["legs"][0]["airline"], f["legs"][0]["stops"]) for f in out["flights"]] == [("Aeroméxico", "Directo")]    # the list the portal redrew
     assert out["filtering"]["applied"] == ["NONE", "Aeroméxico"] and out["filtering"]["missing"] == ["TLC"]              # a box that is not there is reported, not guessed
+
+
+FARES_PAGE = """
+<div id="list"></div><div id="modal"></div>
+"""
+
+FARES_SCRIPT = """
+const FARES = [
+  ["Light", "Económica", "0", [1, 0, 0]], ["Basic", "Económica", "725", [1, 1, 0]], ["Am Plus Basic", "Premium Economy", "1,068", [1, 1, 0]],
+  ["Classic", "Económica", "1,184", [1, 1, 1]], ["Flex", "Económica", "3,277", [1, 1, 1]],
+];
+let first = 0;
+const icon = (kind, on) => '<i class="eva-3-icon-' + kind + '-filled -eva-3-icon-lg ' + (on ? "INCLUDED" : "NOT_INCLUDED") + '"></i>';
+function cards() {
+  document.querySelector("#modal").innerHTML = '<div class="cards-wrapper">' + FARES.slice(first, first + 3).map((f, i) =>
+    '<upselling-card><div class="upselling-card' + (first + i === 0 ? " -selected" : "") + '"><b>' + f[0] + '</b> <span>Cabina ' + f[1] + '</span> <span>+ MXN$' + f[2] + '</span> <span>Por persona</span>' +
+    icon("backpack", f[3][0]) + icon("handbag", f[3][1]) + icon("suitcase", f[3][2]) + '</div></upselling-card>').join("") +
+    '</div><div class="eva-3-nav-slider" id="prev"></div><div class="eva-3-nav-slider" id="next"></div>';
+  document.querySelector("#next").addEventListener("click", () => { first = Math.min(first + 1, FARES.length - 3); setTimeout(cards, 30); });
+}
+function cluster(price, dep) {
+  return '<div class="cluster-container COMMON"><div class="sub-cluster"><span data-sfa-id="sense" style="text-transform:uppercase">Ida</span> <b>MEX</b> <b>CUN</b>' +
+    '<div data-sfa-id="airline-container">Aeroméxico</div><div><b>' + dep + '</b> <span data-sfa-id="stops-text">Directo</span> <b>23:38</b></div></div>' +
+    '<span data-sfa-id="total-desglose-desktop">Precio finalMXN$' + price + '</span><div class="wrapper-content-fare-families"><a class="open-fares">Ver opciones</a></div></div>';
+}
+document.querySelector("#list").innerHTML = cluster("6,687", "20:05") + cluster("7,472", "09:00");
+document.querySelectorAll(".open-fares").forEach((a) => a.addEventListener("click", () => setTimeout(cards, 30)));
+"""
+
+FARES_TARGET = {"price_total": 7472.0, "currency": "MXN", "legs": [{"from": "MEX", "to": "CUN", "depart": "09:00", "arrive": "23:38"}]}
+
+
+def test_the_fares_of_one_flight_are_read_from_its_dialog_walking_the_carousel(browser):
+    page = _page(browser, FARES_PAGE)
+    page.evaluate(FARES_SCRIPT)
+    out = page.evaluate("(t) => VoyagePage.readFares(t, 3000)", FARES_TARGET)
+    assert out["ok"] is True and out["fares"]["base_total"] == 7472.0 and out["fares"]["currency"] == "MXN"
+    items = out["fares"]["items"]
+    assert [i["name"] for i in items] == ["Light", "Basic", "Am Plus Basic", "Classic", "Flex"]                       # the carousel was walked to its end
+    assert [i["extra"] for i in items] == [0, 725, 1068, 1184, 3277]
+    assert items[0]["selected"] is True and not any(i["selected"] for i in items[1:])
+    assert items[0]["cabin"] == "Económica" and items[2]["cabin"] == "Premium Economy"
+    assert items[0]["baggage"] == ["Mochila"] and items[1]["baggage"] == ["Mochila", "Equipaje de mano"] and items[3]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]
+
+
+def test_a_flight_the_page_no_longer_lists_is_not_guessed(browser):
+    page = _page(browser, FARES_PAGE)
+    page.evaluate(FARES_SCRIPT)
+    out = page.evaluate("(t) => VoyagePage.readFares(t, 1500)", {**FARES_TARGET, "price_total": 9999.0})
+    assert out == {"ok": False, "reason": "fare_option_not_found"}

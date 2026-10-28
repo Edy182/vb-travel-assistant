@@ -134,3 +134,14 @@ test("only a package link may carry what to tick in the picker", () => {
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, flightQuery })), null);                                   // a hotel-only link cannot
   assert.strictEqual(L.parseJobFragment(token({ ...pkg, query: { stops: ["NONE"] } })), null);                     // and a package's hotel query still refuses flight keys
 });
+
+test("only a flight-only link may ask for the fares of one flight, and only with the option's price and legs", () => {
+  const flights = { ...GOOD, mode: "flights", origin: "Ciudad de México", destination: "Cancún" };
+  const faresFor = { price_total: 6687, currency: "MXN", legs: [{ from: "MEX", to: "CUN", depart: "20:05", arrive: "23:38", airline: "Aeroméxico" }, { from: "CUN", to: "MEX", depart: "10:34", arrive: "11:56" }] };
+  const parsed = L.parseJobFragment(token({ ...flights, faresFor }));
+  assert.deepStrictEqual(parsed.faresFor, { price_total: 6687, currency: "MXN", legs: [{ from: "MEX", to: "CUN", depart: "20:05", arrive: "23:38" }, { from: "CUN", to: "MEX", depart: "10:34", arrive: "11:56" }] });
+  for (const bad of [{ ...faresFor, price_total: 0 }, { ...faresFor, currency: "EUR" }, { ...faresFor, legs: [] }, { ...faresFor, legs: [{ from: "mex", to: "CUN", depart: "20:05", arrive: "23:38" }] }, { ...faresFor, legs: [{ from: "MEX", to: "CUN", depart: "8pm", arrive: "23:38" }] }, "x"]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...flights, faresFor: bad })), null, JSON.stringify(bad));
+  }
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, faresFor })), null);                                      // a hotel link cannot
+});

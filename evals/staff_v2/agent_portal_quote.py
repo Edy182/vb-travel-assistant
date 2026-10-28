@@ -60,6 +60,8 @@ REFINES = [
     ("refine_by_board", "y que sean todo incluido", ["Cinco Todo Incluido", "Cuatro Todo Incluido"], ["Cinco Desayuno"]),
 ]
 # the search was made asking the portal for five stars only; the person now wants more: the stored options cannot answer it, so a NEW link for the same trip must go out
+# a flight-only search whose options already arrived (4,000 one stop / 5,000 / 9,000 Viva: option 2 is the 5,000): the person asks for the fares of one of them
+FARES = [("fares_of_option_two", "¿qué tarifas tiene el vuelo 2?", 5000.0), ("fares_which_has_luggage", "del segundo vuelo, ¿cuál tarifa trae maleta documentada?", 5000.0)]
 WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
 ASKS = [   # name, message, what the answer must ask for (any of the words)
     ("asks_for_the_dates", "busca precios en HotelDO para Cancún", "fecha"),
@@ -97,6 +99,16 @@ def seed_result(scene, filters=None):
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
 
 
+def seed_flights(scene):
+    """A flight-only search of this person whose options already arrived."""
+    from staff_bot_v2 import portal_quotes
+    request = portal_quotes.clean_request({"mode": "flights", "destination": "Cancún", "origin": "Ciudad de México", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": []}, today=TODAY)
+    job_id, token = portal_quotes.create_job(scene.conn, scene.tenant, scene.person, request)
+    leg = lambda a, b, dep, arr, stops, airline: {"airline": airline, "from": a, "to": b, "depart": dep, "arrive": arr, "stops": stops, "days_later": 0, "baggage": ["Mochila"]}
+    option = lambda price, airline, stops: {"price_total": price, "currency": "MXN", "legs": [leg("MEX", "CUN", "20:05", "23:38", stops, airline), leg("CUN", "MEX", "10:34", "11:56", "Directo", airline)]}
+    portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [option(9000.0, "Viva", "Directo"), option(5000.0, "Aeroméxico", "Directo"), option(4000.0, "Volaris", "1 Escala")]})
+
+
 def say(outcome) -> str:
     return " / ".join(m.get("body", "") for m in outcome.messages)
 
@@ -124,6 +136,8 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             seed_result(scene)
         if kind == "refines_wider":
             seed_result(scene, {"min_stars": 5})
+        if kind == "fares":
+            seed_flights(scene)
         before = drafts_and_proposals(scene)
         outcome = agent.run(conn, adapter, scene.person_state(), text=text, today=TODAY, turn_key=f"PQ{kind}{name}{run}", base_url=BASE)
         made, extra = jobs(scene), drafts_and_proposals(scene) - before
@@ -139,6 +153,13 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append("no link in what the person received")
             if want.get("says") and not any(alt in say(outcome).lower() for alt in want["says"].split("|")):   # "a|b": any of the ways of saying it
                 problems.append(f"it did not tell the person about {want['says']!r}")
+        elif kind == "fares":
+            if len(made) != 2:
+                problems.append(f"{len(made)} jobs (wanted the seeded search and ONE fares link)")
+            elif (made[1].get("faresFor") or {}).get("price_total") != want:
+                problems.append(f"faresFor={made[1].get('faresFor')!r} (wanted the option priced {want})")
+            if "#v=" not in say(outcome):
+                problems.append("no link in what the person received")
         elif kind == "refines_wider":
             if len(made) != 2:
                 problems.append(f"{len(made)} jobs (wanted the seeded one and ONE new search)")
@@ -182,7 +203,7 @@ def main():
     atexit.register(lambda: spend_guard.record(meter["spent"]))
     adapter = MeteredAgent(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter)
     cases = ([("creates", n, t, w, True) for n, t, w in CREATES] + [("asks", n, t, {"says": w}, True) for n, t, w in ASKS] + [("not_this", n, t, {}, True) for n, t in NOT_THIS] + [("no_address", n, t, {}, False) for n, t in NO_ADDRESS]
-             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER])
+             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES])
     tally = Counter()
     for kind, name, text, want, with_address in cases:
         if args.only and not any(part in name for part in args.only.split(",")):

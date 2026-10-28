@@ -181,6 +181,82 @@
     return result;
   }
 
+  // One flight option of the flight page (also the package picker): its price and legs, from the selected row of each direction.
+  function readFlightCluster(cluster) {
+    const text = (el) => (el ? (el.textContent || "").trim() : "");
+    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]')));
+    if (!price) return null;
+    const legs = [];
+    cluster.querySelectorAll(".sub-cluster").forEach((sub) => {
+      const body = (sub.innerText || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim(); // the page upper-cases the label: «IDA» would pass for an airport code
+      const airports = (body.match(/\b[A-Z]{3}\b/g) || []).slice(0, 2);
+      const row = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i.exec(body);   // the first row: the selected alternative
+      if (airports.length < 2 || !row) return;
+      const icons = Array.from(sub.querySelectorAll(".baggage-icon")).slice(0, 3).map((i) => i.className || "");
+      const has = (kind) => icons.some((c) => c.split(/\s+/).includes(kind + "-image") && c.includes("INCLUDED") && !c.includes("NOT"));   // by class token: "handbag-image" also contains "bag-image"
+      const baggage = [has("backpack") && "Mochila", has("handbag") && "Equipaje de mano", has("bag") && "Equipaje documentado"].filter(Boolean);
+      legs.push({
+        airline: text(sub.querySelector('[data-sfa-id="airline-container"]')), from: airports[0], to: airports[1], depart: row[1], arrive: row[3],
+        stops: row[2], days_later: row[4] ? parseInt(row[4], 10) : 0, baggage: baggage.length ? baggage : ["Solo mochila"],
+      });
+    });
+    return legs.length ? { price_total: parseFloat(price[2].replace(/,/g, "")), currency: price[1], legs } : null;
+  }
+
+  // The fares of ONE flight option (read from the live portal on 2026-10-28): the option's «Ver opciones» link opens the dialog «Selecciona tu tarifa», a carousel of
+  // `.cards-wrapper upselling-card` that shows three cards at a time and moves one card per click on the last `.eva-3-nav-slider`. Each card: its name, «Cabina X», «+ MXN$ n»
+  // per traveller over the fare the flight was listed with (0 for the selected one) and three luggage icons whose class says INCLUDED or NOT_INCLUDED.
+  // `target` is the option as the server remembers it (price and legs): it is how the page's option is told apart. Nothing is selected or continued: the dialog is only read.
+  async function readFares(target, timeoutMs) {
+    const CLUSTER = ".cluster-container.COMMON";
+    const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
+    const cardsOf = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
+    const waitFor = (test) => new Promise((resolve) => {
+      if (test()) return resolve(true);
+      const done = (ok) => { observer.disconnect(); clearTimeout(timer); resolve(ok); };
+      const observer = new MutationObserver(() => { if (test()) done(true); });
+      const timer = setTimeout(() => done(test()), timeoutMs);
+      observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    });
+    const same = (o) => Math.round(o.price_total) === Math.round(target.price_total) && o.legs.length === target.legs.length
+      && o.legs.every((l, i) => l.from === target.legs[i].from && l.to === target.legs[i].to && l.depart === target.legs[i].depart && l.arrive === target.legs[i].arrive);
+    stage("finding-the-flight");
+    const cluster = Array.from(document.querySelectorAll(CLUSTER)).find((c) => { const o = readFlightCluster(c); return !!o && same(o); });
+    const link = cluster && Array.from(cluster.querySelectorAll("a")).find((a) => /ver opciones/i.test(a.textContent));
+    if (!link) return { ok: false, reason: "fare_option_not_found" };
+    stage("opening-the-fares");
+    link.click();
+    if (!(await waitFor(() => cardsOf().length > 0))) return { ok: false, reason: "fare_option_not_found" };
+    const readCard = (card) => {
+      const t = (card.innerText || "").replace(/\s+/g, " ").trim();
+      const extra = /\+\s*(MXN|USD)\$?\s*([\d,.]+)/i.exec(t);
+      const included = (kind) => Array.from(card.querySelectorAll(`[class*="icon-${kind}"]`)).some((i) => { const c = (i.getAttribute("class") || "").split(/\s+/); return c.includes("INCLUDED") && !c.includes("NOT_INCLUDED"); });
+      return {
+        name: t.split(/\s+Cabina\b/i)[0].trim().slice(0, 40), cabin: ((/Cabina\s+(.+?)\s+\+/i.exec(t) || [])[1] || "").trim().slice(0, 40),
+        extra: extra ? parseFloat(extra[2].replace(/,/g, "")) : 0, currency: extra ? extra[1] : target.currency,
+        baggage: [included("backpack") && "Mochila", included("handbag") && "Equipaje de mano", included("suitcase") && "Equipaje documentado"].filter(Boolean),
+        selected: !!card.querySelector(".upselling-card.-selected"),
+      };
+    };
+    stage("reading-the-fares");
+    const items = [];
+    const take = () => cardsOf().forEach((c) => { const item = readCard(c); if (item.name && !items.some((x) => x.name === item.name)) items.push(item); });
+    take();
+    const navs = document.querySelectorAll(".eva-3-nav-slider");
+    const next = navs[navs.length - 1];
+    for (let i = 0; next && i < 14; i++) {
+      const before = items.length;
+      const names = cardsOf().map((c) => c.innerText.slice(0, 30)).join("|");
+      next.click();
+      await waitFor(() => cardsOf().map((c) => c.innerText.slice(0, 30)).join("|") !== names);
+      take();
+      if (items.length === before) break;
+    }
+    stage("done");
+    if (!items.length) return { ok: false, reason: "fare_option_not_found" };
+    return { ok: true, fares: { base_total: target.price_total, currency: target.currency, items: items.map(({ currency, ...rest }) => rest) } };
+  }
+
   // Ticks the flight page's sidebar the way a person would (click on the checkbox); the page then asks the portal again and re-draws the list. `query` is what a flight link carries
   // (see `cleanFlightQuery`). A box that is not there is reported, not guessed: the server checks the stops, the airline and the airport again on what arrives.
   // After each click it waits for the page's own re-draw (a DOM change; a timer only as a cap) and lets it settle.
@@ -253,26 +329,10 @@
       await Promise.race([new Promise((r) => setTimeout(r, 700)), turns(4000)]);
     }
     stage("reading-flights");
-    const text = (el) => (el ? (el.textContent || "").trim() : "");
     const flights = [];
     document.querySelectorAll(CLUSTER).forEach((cluster) => {
-      const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]')));
-      if (!price) return;
-      const legs = [];
-      cluster.querySelectorAll(".sub-cluster").forEach((sub) => {
-        const body = (sub.innerText || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim(); // the page upper-cases the label: «IDA» would pass for an airport code
-        const airports = (body.match(/\b[A-Z]{3}\b/g) || []).slice(0, 2);
-        const row = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i.exec(body);   // the first row: the selected alternative
-        if (airports.length < 2 || !row) return;
-        const icons = Array.from(sub.querySelectorAll(".baggage-icon")).slice(0, 3).map((i) => i.className || "");
-        const has = (kind) => icons.some((c) => c.split(/\s+/).includes(kind + "-image") && c.includes("INCLUDED") && !c.includes("NOT"));   // by class token: "handbag-image" also contains "bag-image"
-        const baggage = [has("backpack") && "Mochila", has("handbag") && "Equipaje de mano", has("bag") && "Equipaje documentado"].filter(Boolean);
-        legs.push({
-          airline: text(sub.querySelector('[data-sfa-id="airline-container"]')), from: airports[0], to: airports[1], depart: row[1], arrive: row[3],
-          stops: row[2], days_later: row[4] ? parseInt(row[4], 10) : 0, baggage: baggage.length ? baggage : ["Solo mochila"],
-        });
-      });
-      if (legs.length) flights.push({ price_total: parseFloat(price[2].replace(/,/g, "")), currency: price[1], legs });
+      const option = readFlightCluster(cluster);
+      if (option) flights.push(option);
     });
     stage("done");
     if (!flights.length) return { ok: false, reason: "no_results", hint: "hay tarjetas de vuelo pero no pude leerlas", url: location.href };
@@ -292,5 +352,5 @@
     };
   }
 
-  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, probe };
+  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probe };
 })(typeof globalThis !== "undefined" ? globalThis : this);

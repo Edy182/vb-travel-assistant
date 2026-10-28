@@ -118,6 +118,8 @@ TOOLS = [
                                                        "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, for packages and flight-only searches"},
                                                        "filters": _PORTAL_FILTERS},
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
+    {"name": "request_flight_fares", "description": "The person received the options of a FLIGHT-ONLY search and asks for the FARES of one of them (Light, Basic, Flex...: cabin, luggage included, extra price): «¿qué tarifas tiene el vuelo 2?», «¿cuál trae maleta?». option = the number that flight had in the message they received. They receive a link by themselves, tap it and the fares reach them on WhatsApp. NOT for hotels and NOT for the flights of a package.",
+     "input_schema": {"type": "object", "properties": {"option": {"type": "integer", "description": "the number of the flight in the message the person received, from 1"}}, "required": ["option"]}},
     {"name": "refine_portal_quote", "description": "The person already received the options of a search and now narrows them («solo 5 estrellas», «que sea todo incluido», «hasta 40 mil»): the options are filtered again, with no new search, and sent to them by themselves. Pass EVERY filter that should apply now, the earlier ones too when the person still wants them (they replace the previous ones). Only for a search whose options already arrived; for a new destination or dates it is request_portal_quote.",
      "input_schema": {"type": "object", "properties": {"filters": _PORTAL_FILTERS}, "required": ["filters"]}},
     {"name": "similar_clients", "description": "Clients the franchise already has whose name is similar to this one.",
@@ -333,6 +335,27 @@ class AgentTools:
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
+
+    def request_flight_fares(self, option: int) -> dict:
+        """The fares of one flight option the person received (document 55): a new link for the same flight search that opens that option's fare dialog and reads it. The model only names the number; the link and the message are the code's."""
+        from staff_bot_v2 import portal_quotes
+        if self.portal_link_sent:
+            return {"error": "the link of a search was already sent to the person in this message: do not send another."}
+        request, problem = portal_quotes.fares_request(self.conn, self.tenant, self.person, option)
+        if request is None:
+            return {"error": {"no_search": "there is no flight-only search of this person with results from the last 6 hours: they have to ask for a new one (request_portal_quote with mode flights)", "bad_option": "that number is not one of the flights they received: ask which one they mean"}[problem]}
+        host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
+        if host is None:
+            return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address)."}
+        try:
+            job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
+        except portal_quotes.PortalQuoteError as error:
+            return {"error": str(error)}
+        link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
+        self._say_as_is("Toca el enlace para ver las tarifas de ese vuelo en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link)
+        self.changed = True
+        self.portal_link_sent = True
+        return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code, and the fares arrive on WhatsApp after they tap it: write NOTHING more"}
 
     def refine_portal_quote(self, filters: dict | None = None) -> dict:
         """The person's latest received search, seen through other filters (document 55). Nothing is searched: the stored result is filtered again by code and sent as it is."""
