@@ -63,6 +63,11 @@ _DRAFT_FIELDS = {
     "operation_date": {"type": "string", "description": "the day the quote was made or the sale closed, YYYY-MM-DD"},
     "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline"}, "currency": {"type": "string", "description": "MXN, USD or EUR"}}
 
+_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. The airport of departure, the airline and the stops are NOT filters you have: do not invent a key for them.",
+                   "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean"}, "beachfront": {"type": "boolean", "description": "on the beach, frente al mar"},
+                                  "max_total": {"type": "number", "description": "the person's budget for the WHOLE trip (all travellers), in pesos, digits only: you never divide or multiply it"},
+                                  "min_rating": {"type": "number", "description": "minimum guest rating, 0 to 10"}, "free_cancellation": {"type": "boolean"}}}
+
 TOOLS = [
     {"name": "search_operations", "description": "Find quotes and sales of the franchise. Every filter is optional. show=act: to ACT on one (change, cancel, log a payment, convert): you get each match with its id; with no filters, the latest. show=list: the person asks for SEVERAL operations and names none in particular: the list is built by code and sent to the person as it is. show=card: they ask for ONE operation itself, its whole detail (needs exactly one match; with several you are told so and ask which). show=facts: they ask one fact about operations (a price, a date, a balance) and you answer from the rows; an empty result means there is no such data.",
      "input_schema": {"type": "object", "properties": {
@@ -86,8 +91,11 @@ TOOLS = [
     {"name": "request_portal_quote", "description": "Search prices at HotelDO for a trip, in the person's OWN signed-in browser: they receive a link by themselves (built by code), tap it, and the options reach them on WhatsApp a moment later. Use it when they ask to look up, quote or check prices or availability for a destination and dates, hotel only or flight + hotel. NOT for registering a supplier's quote (the registration tools) and NOT for questions about quotes already registered (search_operations). Ask for what is missing: destination, check-in and check-out, adults; for a package also the departure city. The dates are YYYY-MM-DD.",
      "input_schema": {"type": "object", "properties": {"mode": {"type": "string", "enum": ["hotels", "packages"], "description": "hotels = hotel only; packages = flight + hotel"}, "destination": {"type": "string"},
                                                        "check_in": {"type": "string", "description": "YYYY-MM-DD"}, "check_out": {"type": "string", "description": "YYYY-MM-DD"}, "adults": {"type": "integer"},
-                                                       "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, only for packages"}},
+                                                       "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, only for packages"},
+                                                       "filters": _PORTAL_FILTERS},
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
+    {"name": "refine_portal_quote", "description": "The person already received the options of a search and now narrows them («solo 5 estrellas», «que sea todo incluido», «hasta 40 mil»): the options are filtered again, with no new search, and sent to them by themselves. Pass EVERY filter that should apply now, the earlier ones too when the person still wants them (they replace the previous ones). Only for a search whose options already arrived; for a new destination or dates it is request_portal_quote.",
+     "input_schema": {"type": "object", "properties": {"filters": _PORTAL_FILTERS}, "required": ["filters"]}},
     {"name": "similar_clients", "description": "Clients the franchise already has whose name is similar to this one.",
      "input_schema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
     {"name": "start_conversion", "description": "Start turning an open quote into a sale: creates a draft with the quote's data. Then fill what a sale still lacks with save_draft and call propose_registration.",
@@ -225,6 +233,7 @@ class AgentTools:
         self.created_drafts = 0
         self.proposed = False                 # a confirmation (summary + buttons) already waits for the person from this message: a second proposal would replace it in the database
         self.said_by_code = False             # the reminders tool ran: what it returned is the WHOLE answer, the agent's own words are not sent
+        self.portal_link_sent = False         # request_portal_quote already sent its link in this message: a second call would send the person a second, equal link (seen with the real model, 2026-10-28)
 
     # ------------------------------------------------------------- helpers
     def _state(self, draft_id: int, data: OperationData) -> dict:
@@ -271,11 +280,14 @@ class AgentTools:
         from staff_bot_v2 import wording
         self.verbatim.extend(m.model_dump() for m in wording.text_messages(text))
 
-    def request_portal_quote(self, mode: str, destination: str, check_in: str, check_out: str, adults: int, child_ages: list | None = None, origin: str | None = None) -> dict:
+    def request_portal_quote(self, mode: str, destination: str, check_in: str, check_out: str, adults: int, child_ages: list | None = None, origin: str | None = None, filters: dict | None = None) -> dict:
         """A search at the portal, run by the person's own browser (document 55). The agent only reads the request; the link, the token and the later message are the code's."""
         from staff_bot_v2 import portal_quotes
+        if self.portal_link_sent:
+            return {"error": "the link of a search was already sent to the person in this message: do not send another. If they asked for a second, different search, tell them in one short line to ask for it once the first options arrive."}
         try:
-            request = portal_quotes.clean_request({"mode": mode, "destination": destination, "origin": origin, "check_in": check_in, "check_out": check_out, "adults": adults, "child_ages": child_ages or []}, today=self.today)
+            request = portal_quotes.clean_request({"mode": mode, "destination": destination, "origin": origin, "check_in": check_in, "check_out": check_out, "adults": adults, "child_ages": child_ages or [],
+                                                 "filters": {k: v for k, v in (filters or {}).items() if k in portal_quotes.FILTER_KEYS}}, today=self.today)
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}   # what the person must fix: the agent asks for it
         host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
@@ -286,9 +298,31 @@ class AgentTools:
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
         link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
-        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link)
+        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré a lo que llegue: {applied}." if (applied := portal_quotes.describe_filters(request.get("filters") or {})) else ""))
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
+        self.portal_link_sent = True
+        ignored = sorted(k for k in (filters or {}) if k not in portal_quotes.FILTER_KEYS)
+        if ignored:   # a filter the code does not have (the airport, the airline, the stops): said to the person, never pretended
+            return {"sent_to_the_person": True, "not_applied": ignored, "note": "the person receives the link by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline and the stops belong to the portal's flight, which the options list does not show); the rest is applied"}
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code, and the options arrive on WhatsApp after they tap it: write NOTHING more"}
+
+    def refine_portal_quote(self, filters: dict | None = None) -> dict:
+        """The person's latest received search, seen through other filters (document 55). Nothing is searched: the stored result is filtered again by code and sent as it is."""
+        from staff_bot_v2 import portal_quotes
+        raw = filters or {}
+        ignored = sorted(k for k in raw if k not in portal_quotes.FILTER_KEYS)
+        try:
+            clean = portal_quotes.clean_filters({k: v for k, v in raw.items() if k in portal_quotes.FILTER_KEYS})
+        except portal_quotes.PortalQuoteError as error:
+            return {"error": str(error)}
+        text = portal_quotes.refine_latest(self.conn, self.tenant, self.person, clean)
+        if text is None:
+            return {"error": "there is no search of this person with results from the last 6 hours: they have to ask for a new search (request_portal_quote)"}
+        self._say_as_is(text)
+        note = "the person receives the filtered options by themselves, built by code: write NOTHING more"
+        if ignored:
+            note = "the person receives the filtered options by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline and the stops belong to the portal's flight)"
+        return {"sent_to_the_person": True, **({"not_applied": ignored} if ignored else {}), "note": note}
 
     def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, reference_number: int | None = None,
                           booking_number: str | None = None, date_field: str | None = None, date_from: str | None = None, date_to: str | None = None) -> dict:

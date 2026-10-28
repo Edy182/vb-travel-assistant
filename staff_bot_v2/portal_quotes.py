@@ -67,6 +67,99 @@ def _day(value) -> date | None:
         return None
 
 
+# ----------------------------------------------------------------------------- the filters
+
+# What the person can narrow the options by. Applied by code to the cards the browser read (a deterministic filter, never a model's judgement); the airport of departure, the airline and the stops
+# are NOT here: in a package they belong to the flight of each combination, which the list cards do not show (document 55).
+FILTER_KEYS = ("min_stars", "all_inclusive", "beachfront", "max_total", "min_rating", "free_cancellation")
+RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtered: the prices have moved, the person searches again
+# NAMED HEURISTIC (no field says it): the portal's card has only a line of free text about the place («Frente al mar, cerca de restaurantes. Cancún»). «Frente al mar / a la playa», «junto al mar / a la playa» and
+# «a pie de playa» count as beachfront; «cercano a la playa» (a walk away) and «cerca de Playa Delfines» do not. What would replace it: a beachfront flag in the portal's data, if its JSON carries one.
+BEACHFRONT = re.compile(r"\b(frente al mar|frente a la playa|junto al mar|junto a la playa|a pie de playa|primera l[ií]nea de playa|en la playa)\b", re.I)
+
+
+def _plain_number(value, low: float, high: float) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        return None
+    return float(value)
+
+
+def clean_filters(raw) -> dict:
+    """The filters of a search, rebuilt: only the known ones, with sound values, and only those that actually narrow (a false switch is no filter). Raises PortalQuoteError for a value that is not sound."""
+    if raw in (None, "", {}):
+        return {}
+    if not isinstance(raw, dict):
+        raise PortalQuoteError("Los filtros no son válidos.")
+    out: dict = {}
+    if raw.get("min_stars") is not None:
+        stars = raw["min_stars"]
+        if isinstance(stars, bool) or not isinstance(stars, int) or not 1 <= stars <= 5:
+            raise PortalQuoteError("Las estrellas deben ser de 1 a 5.")
+        out["min_stars"] = stars
+    for switch in ("all_inclusive", "beachfront", "free_cancellation"):
+        if raw.get(switch) is True:
+            out[switch] = True
+    if raw.get("max_total") is not None:
+        budget = _plain_number(raw["max_total"], 1, 10_000_000)
+        if budget is None:
+            raise PortalQuoteError("El presupuesto debe ser un número positivo.")
+        out["max_total"] = budget
+    if raw.get("min_rating") is not None:
+        rating = _plain_number(raw["min_rating"], 0, 10)
+        if rating is None:
+            raise PortalQuoteError("La calificación debe ser de 0 a 10.")
+        out["min_rating"] = rating
+    return out
+
+
+def describe_filters(filters: dict) -> str:
+    parts = []
+    if "min_stars" in filters:
+        parts.append("5 estrellas" if filters["min_stars"] == 5 else f"{filters['min_stars']} estrellas o más")
+    if filters.get("all_inclusive"):
+        parts.append("todo incluido")
+    if filters.get("beachfront"):
+        parts.append("frente al mar")
+    if "max_total" in filters:
+        parts.append(f"hasta ${round(filters['max_total']):,} en total")
+    if "min_rating" in filters:
+        parts.append(f"calificación de {filters['min_rating']:g} o más")
+    if filters.get("free_cancellation"):
+        parts.append("cancelación gratis")
+    return ", ".join(parts)
+
+
+def apply_filters(hotels: list[dict], filters: dict, *, adults: int, minors: int) -> tuple[list[dict], list[str]]:
+    """The cards that meet EVERY filter, and notes for what could not be applied. The budget is for the whole party: a hotel-only price already is; a package price is per person, so it is multiplied by the adults,
+    and with minors (priced differently by the portal) it cannot be told, so that one filter is skipped and the note says so."""
+    notes: list[str] = []
+    budget = filters.get("max_total")
+    if budget is not None and minors and any(h["price_basis"] == "per_person" for h in hotels):
+        notes.append("Con menores no puedo filtrar por presupuesto en paquetes (el portal les cobra distinto).")
+        budget = None
+
+    def meets(h: dict) -> bool:
+        if "min_stars" in filters and h["stars"] < filters["min_stars"]:
+            return False
+        if filters.get("all_inclusive") and h["board"] != "Todo Incluido":   # «Todo Incluido (opcional)» is an upgrade, not what is quoted
+            return False
+        if filters.get("beachfront") and not BEACHFRONT.search(h.get("zone") or ""):
+            return False
+        if budget is not None:
+            party_total = h["price_client"] * (adults if h["price_basis"] == "per_person" else 1)
+            if party_total > budget:
+                return False
+        if "min_rating" in filters and (h.get("rating") is None or h["rating"] < filters["min_rating"]):
+            return False
+        if filters.get("free_cancellation") and h["free_cancellation"] is not True:
+            return False
+        return True
+
+    return [h for h in hotels if meets(h)], notes
+
+
+# ----------------------------------------------------------------------------- the request
+
 def clean_request(raw: dict, *, today: date) -> dict:
     """The search as the browser needs it, rebuilt field by field (the same rules as `parseJobFragment` of the extension). Raises PortalQuoteError with what the person must fix."""
     if not isinstance(raw, dict):
@@ -93,7 +186,11 @@ def clean_request(raw: dict, *, today: date) -> dict:
     ages = raw.get("child_ages") or []
     if not isinstance(ages, list) or len(ages) > 6 or not all(isinstance(a, int) and not isinstance(a, bool) and 0 <= a <= 17 for a in ages):
         raise PortalQuoteError("Las edades de los menores deben ser números de 0 a 17 (hasta 6 menores).")
-    return {"mode": mode, "destination": destination, "origin": origin if mode == "packages" else "", "checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "adults": adults, "childAges": ages}
+    request = {"mode": mode, "destination": destination, "origin": origin if mode == "packages" else "", "checkIn": check_in.isoformat(), "checkOut": check_out.isoformat(), "adults": adults, "childAges": ages}
+    filters = clean_filters(raw.get("filters"))
+    if filters:
+        request["filters"] = filters   # kept with the job and applied when the result arrives; never sent to the browser
+    return request
 
 
 # ----------------------------------------------------------------------------- the link and the job
@@ -132,7 +229,7 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
 
 def build_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
     """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server)."""
-    payload = {**request, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    payload = {**{k: v for k, v in request.items() if k != "filters"}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"https://{host}/#v={encoded}"
 
@@ -158,7 +255,13 @@ def _hotel(raw) -> dict:
     stars = raw.get("stars", 0)
     if isinstance(stars, bool) or not isinstance(stars, int) or not 0 <= stars <= 5:
         raise PortalQuoteError("resultado inválido")
-    return {"hotel_name": name, "stars": stars, "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
+    try:   # the card's rating is text («8.6»); a figure out of 0-10 or one that is not a number is dropped, not guessed
+        rating = float(str(raw.get("rating")).replace(",", ".")) if raw.get("rating") not in (None, "") else None
+    except ValueError:
+        rating = None
+    if rating is not None and not 0 <= rating <= 10:
+        rating = None
+    return {"hotel_name": name, "stars": stars, "rating": rating, "zone": _text(raw.get("zone"), 0, 120), "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
             "price_base": _number(raw.get("price_base", 0), 0, 10_000_000), "commission_amount": _number(raw.get("commission_amount", 0), 0, 10_000_000),
             "price_currency": currency, "price_basis": basis, "taxes_included": raw.get("taxes_included") is True, "free_cancellation": raw.get("free_cancellation") is True,
             "sponsored": raw.get("sponsored") is True}
@@ -212,7 +315,13 @@ def render_result(request: dict, result: dict) -> str:
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
     what = "paquete de vuelo y hotel" if request["mode"] == "packages" else "hotel"
     lines = [f"Hola, estas son las opciones de {what} para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):", ""]
-    shown = sorted(result["hotels"], key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
+    filters = request.get("filters") or {}
+    candidates, notes = apply_filters(result["hotels"], filters, adults=adults, minors=children) if filters else (result["hotels"], [])
+    if filters:
+        lines[1:1] = [f"Filtros: {describe_filters(filters)}. De {len(result['hotels'])} opciones, {len(candidates)} cumplen."] + notes
+        if not candidates:
+            return "\n".join(lines[:-1] + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."])
+    shown = sorted(candidates, key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
     for i, hotel in enumerate(shown, start=1):
         stars = " " + "★" * hotel["stars"] if hotel["stars"] else ""
         board = f" · {hotel['board']}" if hotel["board"] else ""
@@ -275,3 +384,20 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": message.body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
     return {"status": "received" if result["ok"] else "failed"}
+
+
+def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: datetime | None = None) -> str | None:
+    """The person's latest RECEIVED search, filtered again with `filters` (they replace the earlier ones) and rendered. None when there is none fresh enough (RESULT_FRESH): the prices have moved and the person
+    searches again. Nothing is searched and nothing is written: it is the stored result seen through other filters."""
+    now = now or datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s ORDER BY received_at DESC, id DESC LIMIT 1",
+                    (tenant_id, person_id, now - RESULT_FRESH))
+        row = cur.fetchone()
+    if row is None:
+        return None
+    request, result = row
+    request = {key: value for key, value in request.items() if key != "filters"}
+    if filters:
+        request["filters"] = filters
+    return render_result(request, result)
