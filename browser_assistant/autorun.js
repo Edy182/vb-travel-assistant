@@ -69,6 +69,16 @@
       await fail("HotelDO no mostró resultados (sesión vencida, verificación o sin disponibilidad)." + (out.hint ? ` Esto decía la página: «${out.hint}»` : ""), out.reason === "wrong_page" ? "wrong_page" : "no_results");
       return;
     }
+    if (request.mode === "packages" && !job.pickerTried) {
+      const sortedHotels = out.hotels.slice().sort((a, b) => a.price_client - b.price_client);
+      const pickerUrl = L.flightPickerUrl(location.href, uuid());
+      if (pickerUrl && out.hotels.length) {
+        await save({ stage: "picker", stageAt: Date.now(), pickerTried: true, partial: { hotels: sortedHotels, flight: out.flight || [], flight_debug: out.flight_debug, baseHotel: out.hotels[0].hotel_name } });   // the first card is the one the portal has selected
+        O.status("Leyendo las opciones de vuelo del paquete…");
+        location.assign(pickerUrl);
+        return;
+      }
+    }
     await ext.storage.local.remove("job");
     if (request.mode === "flights") {
       const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
@@ -104,6 +114,31 @@
     location.assign(searchUrl);
   }
 
+  // A package: after the hotels, the flight picker (opened from the package's own address, nothing chosen there) is read for the alternative flights, with the package's TOTAL price
+  // each. The hotels wait in storage meanwhile; if the picker cannot be read the hotels go alone, and the person is told.
+  const onPicker = () => /^\/trip\/flight\//.test(location.pathname);
+  const uuid = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)));
+
+  async function finishPackage(flights, note) {
+    const partial = job.partial;
+    await ext.storage.local.remove("job");
+    const payload = { ok: true, hotels: partial.hotels, flight: partial.flight };
+    if (flights && flights.length) { payload.flight_options = flights; payload.base_hotel = partial.baseHotel; }
+    const sent = await report(payload);
+    O.results({
+      request: { ...request, destinationShown: job.destinationShown || request.destination },
+      url: location.pathname, hotels: partial.hotels, flight: partial.flight, flight_debug: partial.flight_debug,
+    }, [sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : sent ? "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí." : "", note || ""].filter(Boolean).join(" "));
+  }
+
+  async function readPicker() {
+    O.status("Leyendo las opciones de vuelo…");
+    const out = await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect: "^/trip/flight/", filters: request.flightQuery });
+    if (!out.ok) return finishPackage(null, "No pude leer las opciones de vuelo del paquete: los hoteles van sin ellas.");
+    const missing = out.filtering && out.filtering.missing.length ? ` El portal no ofrece: ${out.filtering.missing.join(", ")}.` : "";
+    return finishPackage(out.flights, missing.trim());
+  }
+
   const waitForResultsPath = (ms) => new Promise((resolve) => {
     const end = Date.now() + ms;
     const tick = () => (onResults() ? resolve(true) : Date.now() > end ? resolve(false) : setTimeout(tick, 400));
@@ -113,6 +148,16 @@
   if (location.pathname.startsWith("/login")) {
     O.status("Inicia sesión en HotelDO. Voyage sigue con tu búsqueda en cuanto entres.");
     return;
+  }
+  if (job.stage === "picker" && job.partial) {
+    if (onPicker()) return readPicker();
+    if (Date.now() - (job.stageAt || 0) < STAGE_LIMIT_MS) {
+      O.status("Esperando las opciones de vuelo…");
+      const end = Date.now() + STAGE_LIMIT_MS - (Date.now() - job.stageAt);
+      const arrived = await new Promise((resolve) => { const tick = () => (onPicker() ? resolve(true) : Date.now() > end ? resolve(false) : setTimeout(tick, 400)); tick(); });
+      if (arrived) return readPicker();
+    }
+    return finishPackage(null, "No pude abrir las opciones de vuelo del paquete: los hoteles van sin ellas.");
   }
   if (job.stage === "searching" && onResults()) return readResults();
   if (job.stage === "searching" && Date.now() - (job.stageAt || 0) < STAGE_LIMIT_MS) {
