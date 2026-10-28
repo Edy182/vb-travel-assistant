@@ -125,6 +125,32 @@
     return out;
   }
 
+  // The flight page's sidebar is ticked, not addressed (its filters travel in the page's own signed requests). A flight link carries what to tick, by the checkboxes' own values:
+  // `stops` NONE (direct) / ONE, `baggage` carry_on / checked, `outboundAirports` IATA codes, `airlines` names (matched against the sidebar's labels). Anything else refuses the link.
+  const FLIGHT_QUERY_VALUES = { stops: ["NONE", "ONE"], baggage: ["carry_on", "checked"] };
+  const AIRLINE_NAME = /^[\p{L}\p{N} .&'-]{2,30}$/u;
+
+  function cleanFlightQuery(raw) {
+    if (raw === undefined) return {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const out = {};
+    for (const key of Object.keys(raw)) {
+      const values = raw[key];
+      if (!Array.isArray(values) || !values.length || values.length > 4 || new Set(values).size !== values.length) return null;
+      if (FLIGHT_QUERY_VALUES[key]) {
+        if (!values.every((v) => FLIGHT_QUERY_VALUES[key].includes(v))) return null;
+      } else if (key === "airlines") {
+        if (!values.every((v) => typeof v === "string" && AIRLINE_NAME.test(v))) return null;
+      } else if (key === "outboundAirports") {
+        if (!values.every((v) => typeof v === "string" && /^[A-Z]{3}$/.test(v))) return null;
+      } else {
+        return null;
+      }
+      out[key] = values.slice();
+    }
+    return out;
+  }
+
   function queryString(query) {
     const parts = [];
     Object.keys(query || {}).forEach((key) => (query[key] || []).forEach((value) => parts.push(`${key}=${encodeURIComponent(value)}`)));
@@ -200,7 +226,7 @@
     if (!Number.isInteger(adults) || adults < 1 || adults > 8) return null;
     if (childAges.length > 6 || !childAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 17)) return null;
     const request = { mode, destination, origin, checkIn: raw.checkIn, checkOut: raw.checkOut, adults, childAges };
-    const query = cleanQuery(raw.query);
+    const query = mode === "flights" ? cleanFlightQuery(raw.query) : cleanQuery(raw.query);
     if (query === null) return null;
     if (Object.keys(query).length) request.query = query;
     if (raw.job !== undefined || raw.token !== undefined || raw.callback !== undefined) {
@@ -211,7 +237,7 @@
     return request;
   }
 
-  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

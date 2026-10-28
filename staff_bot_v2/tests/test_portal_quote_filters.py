@@ -355,9 +355,59 @@ def test_a_flight_result_is_rebuilt_and_written_cheapest_first_with_the_price_of
     assert "Ida: MEX 20:05 → CUN 23:38, directo" in text and "Total $6,687 MXN (2 adultos)" in text and "Equipaje: mochila" in text
 
 
-def test_a_flight_result_cannot_be_narrowed_yet_and_it_says_so(conn, who):
+FLIGHT_ASK = {"max_stops": 0, "airlines": ["Aeroméxico"], "airports": ["mex"], "baggage": "checked"}
+
+
+def test_the_flight_filters_are_rebuilt_and_become_the_checkboxes_the_extension_ticks():
+    clean = portal_quotes.clean_filters(FLIGHT_ASK)
+    assert clean == {"max_stops": 0, "airlines": ["Aeroméxico"], "airports": ["MEX"], "baggage": "checked"}
+    assert portal_quotes.portal_query(clean, "flights") == {"stops": ["NONE"], "airlines": ["Aeroméxico"], "outboundAirports": ["MEX"], "baggage": ["checked"]}
+    assert portal_quotes.portal_query({"max_stops": 1}, "flights") == {"stops": ["NONE", "ONE"]}
+    for bad in ({"max_stops": 2}, {"max_stops": True}, {"airports": ["AICM"]}, {"airlines": ["<b>x</b>"]}, {"airlines": ["a1", "b1", "c1", "d1", "e1"]}, {"baggage": "big"}):
+        with pytest.raises(portal_quotes.PortalQuoteError):
+            portal_quotes.clean_filters(bad)
+    flight = request_for(mode="flights", origin="Ciudad de Mexico", filters={**FLIGHT_ASK, "min_stars": 5})
+    assert flight["filters"] == clean and flight["portal_query"]["stops"] == ["NONE"]              # the hotel filter is dropped from a flight search
+    hotel = request_for(filters={**FLIGHT_ASK, "min_stars": 5})
+    assert hotel["filters"] == {"min_stars": 5} and "stops" not in hotel["portal_query"]            # and the flight ones from a hotel search
+
+
+def test_the_code_checks_again_the_stops_the_airline_and_the_airport_of_what_arrived():
+    direct, one_stop, viva = flight_option(5000.0), flight_option(4000.0, stops="1 Escala"), flight_option(3000.0, "Viva Aerobus")
+    options = [direct, one_stop, viva]
+    assert portal_quotes.apply_flight_filters(options, {"max_stops": 0}) == [direct, viva]
+    assert portal_quotes.apply_flight_filters(options, {"max_stops": 1}) == options
+    assert portal_quotes.apply_flight_filters(options, {"airlines": ["viva"]}) == [viva]                  # by name, without caring for case or accents
+    assert portal_quotes.apply_flight_filters(options, {"airlines": ["Aeroméxico"], "max_stops": 0}) == [direct]
+    assert portal_quotes.apply_flight_filters(options, {"airports": ["MEX"]}) == options and portal_quotes.apply_flight_filters(options, {"airports": ["NLU"]}) == []
+    assert portal_quotes.apply_flight_filters(options, {"baggage": "checked"}) == options                 # the luggage is the portal's to filter, not checked here
+
+
+def test_the_message_of_a_filtered_flight_search_says_the_filters_and_the_counts(conn, who):
     tenant, person, _ = who
-    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico"))
-    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option()]})
-    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
-    assert previous is None and "Aeroméxico" in text and portal_quotes.NO_FILTERS_FOR_FLIGHTS in text
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico", filters={"max_stops": 0}))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(5000.0), flight_option(4000.0, "Viva", "1 Escala")]})
+    text = outbox(conn, tenant, person)[0]
+    assert "Filtros: directo. De 2 opciones, 1 cumplen." in text and "Aeroméxico" in text and "Viva" not in text
+
+
+def test_refining_a_flight_result_narrows_in_code_and_asks_the_portal_for_what_it_cannot_check(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico", filters={"max_stops": 1}))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(5000.0), flight_option(4000.0, "Viva", "1 Escala")]})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})                  # narrower than the search: code
+    assert previous is None and "Filtros: directo." in text and "Viva" not in text
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 1, "airlines": ["Viva"]})
+    assert previous is None and "Viva" in text and "Aeroméxico" not in text
+    assert portal_quotes.refine_latest(conn, tenant, person, {})[0] is None                              # wider (the search asked the portal for at most one stop): a new search
+    assert portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 1, "baggage": "checked"})[1]["mode"] == "flights"   # code cannot check luggage: the portal must
+    text, _ = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 1, "min_stars": 5})
+    assert portal_quotes.FILTERS_NOT_FOR_FLIGHTS in text                                                 # a hotel filter over a flight: said, not applied
+
+
+def test_flight_filters_over_a_hotel_result_are_said_not_applied(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": []})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"max_stops": 0})
+    assert previous is None and "Cinco" in text and portal_quotes.FLIGHT_FILTERS_NOT_HERE in text

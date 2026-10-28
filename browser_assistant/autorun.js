@@ -59,7 +59,7 @@
 
   async function readResults() {
     O.status("Leyendo los resultados…");
-    const out = request.mode === "flights" ? await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect }) : await P.waitAndExtract(RESULTS_TIMEOUT_MS, { expect, wantFlight: request.mode === "packages" });
+    const out = request.mode === "flights" ? await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect, filters: request.query }) : await P.waitAndExtract(RESULTS_TIMEOUT_MS, { expect, wantFlight: request.mode === "packages" });
     if (!out.ok) {
       if (out.reason === "challenge") {
         await report({ ok: false, reason: "challenge" });

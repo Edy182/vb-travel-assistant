@@ -181,6 +181,42 @@
     return result;
   }
 
+  // Ticks the flight page's sidebar the way a person would (click on the checkbox); the page then asks the portal again and re-draws the list. `query` is what a flight link carries
+  // (see `cleanFlightQuery`). A box that is not there is reported, not guessed: the server checks the stops, the airline and the airport again on what arrives.
+  // After each click it waits for the page's own re-draw (a DOM change; a timer only as a cap) and lets it settle.
+  async function applyFlightFilters(query) {
+    const norm = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+    const boxes = (name) => Array.from(document.querySelectorAll(`input[name="inline-filters-${name}"]`)).filter((i) => i.value !== "NA" && i.value !== "true");
+    const labelOf = (i) => norm(((i.closest("label") || i.parentElement || {}).textContent) || "");
+    const wants = [];
+    (query.stops || []).forEach((v) => wants.push(["stops", (i) => i.value === v, v]));
+    (query.baggage || []).forEach((v) => wants.push(["baggage", (i) => i.value === v, v]));
+    (query.outboundAirports || []).forEach((v) => wants.push(["outboundAirports", (i) => i.value === v, v]));
+    (query.airlines || []).forEach((v) => wants.push(["airlines", (i) => { const l = labelOf(i); const w = norm(v); return !!l && !!w && (l === w || l.includes(w) || w.includes(l)); }, v]));
+    const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
+    const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
+    const redrawn = () => new Promise((resolve) => {
+      const done = () => { observer.disconnect(); clearTimeout(cap); resolve(); };
+      const observer = new MutationObserver(done);
+      const cap = setTimeout(done, 6000);
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    const applied = [];
+    const missing = [];
+    for (const [name, test, label] of wants) {
+      const box = boxes(name).find(test);
+      if (!box) { missing.push(label); continue; }
+      if (!box.checked) {
+        const changed = redrawn();
+        box.click();
+        await changed;
+        await Promise.race([new Promise((r) => setTimeout(r, 700)), turns(4000)]);
+      }
+      applied.push(label);
+    }
+    return { applied, missing };
+  }
+
   // The flight-only results page (read from the live portal on 2026-10-28): one ".cluster-container.COMMON" per option, one ".sub-cluster" per direction
   // ("IDA" / "REGRESO", the airports, then one row per alternative time of that airline: the first row is the one the portal has selected), the final price
   // for the whole party in [data-sfa-id="total-desglose-desktop"] ("Precio finalMXN$6,687") and three luggage icons per row.
@@ -210,6 +246,12 @@
     }
     stage("settling");
     await Promise.race([new Promise((r) => setTimeout(r, 700)), turns(4000)]);
+    let filtering = { applied: [], missing: [] };
+    if (opts.filters && Object.keys(opts.filters).length) {
+      stage("filtering-flights");
+      filtering = await applyFlightFilters(opts.filters);
+      await Promise.race([new Promise((r) => setTimeout(r, 700)), turns(4000)]);
+    }
     stage("reading-flights");
     const text = (el) => (el ? (el.textContent || "").trim() : "");
     const flights = [];
@@ -234,7 +276,7 @@
     });
     stage("done");
     if (!flights.length) return { ok: false, reason: "no_results", hint: "hay tarjetas de vuelo pero no pude leerlas", url: location.href };
-    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10) };
+    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10), filtering };
   }
 
   // What the page looks like right now: used to explain a read that did not finish.
@@ -250,5 +292,5 @@
     };
   }
 
-  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, probe };
+  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, probe };
 })(typeof globalThis !== "undefined" ? globalThis : this);

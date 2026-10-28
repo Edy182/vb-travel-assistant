@@ -232,3 +232,41 @@ def test_a_flight_only_page_is_read_option_by_option_with_the_selected_row_of_ea
 def test_a_flight_page_without_cards_says_so(browser):
     out = _page(browser, "<p>No encontramos vuelos</p>").evaluate("VoyagePage.waitAndExtractFlights(700)")
     assert out["ok"] is False and out["reason"] == "no_results"
+
+
+FILTERABLE_FLIGHT_PAGE = """
+<div id="side">
+  <label><input type="checkbox" name="inline-filters-stops" value="NA" checked> Todas las escalas</label>
+  <label><input type="checkbox" name="inline-filters-stops" value="NONE"> Directo</label>
+  <label><input type="checkbox" name="inline-filters-airlines" value="NA" checked> Todas las aerolíneas</label>
+  <label><input type="checkbox" name="inline-filters-airlines" value="VB"> Viva</label>
+  <label><input type="checkbox" name="inline-filters-airlines" value="AM"> Aeroméxico</label>
+  <label><input type="checkbox" name="inline-filters-outboundAirports" value="NLU"> AIFA Felipe Ángeles</label>
+</div>
+<div id="list"></div>
+"""
+
+FILTERABLE_FLIGHT_SCRIPT = """
+const CARDS = [
+  {airline: "Aeroméxico", stops: "Directo", price: "6,687"}, {airline: "Viva", stops: "Directo", price: "7,472"}, {airline: "Aeroméxico", stops: "1 Escala", price: "8,897"},
+];
+function draw() {
+  const on = (v) => document.querySelector('[value="' + v + '"]').checked;
+  const wanted = (c) => !(on("VB") || on("AM")) || (on("VB") && c.airline === "Viva") || (on("AM") && c.airline === "Aeroméxico");
+  document.getElementById("list").innerHTML = CARDS.filter((c) => (!on("NONE") || c.stops === "Directo") && wanted(c)).map((c) =>
+    '<div class="cluster-container COMMON"><div class="sub-cluster"><span data-sfa-id="sense" style="text-transform:uppercase">Ida</span> <b>MEX</b> <b>CUN</b>' +
+    '<div data-sfa-id="airline-container">' + c.airline + '</div><div><b>20:05</b> <span data-sfa-id="stops-text">' + c.stops + '</span> <b>23:38</b></div>' +
+    '<i class="backpack-image baggage-icon -INCLUDED"></i></div><span data-sfa-id="total-desglose-desktop">Precio finalMXN$' + c.price + '</span></div>').join("");
+}
+document.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => setTimeout(draw, 50)));
+draw();
+"""
+
+
+def test_the_flight_sidebar_is_ticked_like_a_person_would_and_the_filtered_list_is_what_is_read(browser):
+    page = _page(browser, FILTERABLE_FLIGHT_PAGE)
+    page.evaluate(FILTERABLE_FLIGHT_SCRIPT)
+    out = page.evaluate("VoyagePage.waitAndExtractFlights(3000, {filters: {stops: ['NONE'], airlines: ['Aeroméxico'], outboundAirports: ['TLC']}})")
+    assert out["ok"] is True
+    assert [(f["legs"][0]["airline"], f["legs"][0]["stops"]) for f in out["flights"]] == [("Aeroméxico", "Directo")]    # the list the portal redrew
+    assert out["filtering"]["applied"] == ["NONE", "Aeroméxico"] and out["filtering"]["missing"] == ["TLC"]              # a box that is not there is reported, not guessed

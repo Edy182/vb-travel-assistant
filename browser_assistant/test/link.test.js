@@ -100,3 +100,13 @@ test("a flight-only search needs the departure city and opens the portal's fligh
   assert.strictEqual(L.searchUrl("https://x.e-agencias.com", flights, { iata: "" }, { iata: "MEX" }), null);   // the portal gave no airport code
   assert.strictEqual(L.resultsPathPattern("flights"), "^/shop/flights/results/");
 });
+
+test("a flight link carries what to tick in the flight page's sidebar, by the boxes' own values, and nothing else", () => {
+  const flights = { ...GOOD, mode: "flights", origin: "Ciudad de México", destination: "Cancún" };
+  const query = { stops: ["NONE"], airlines: ["Aeroméxico", "Viva"], outboundAirports: ["MEX", "NLU"], baggage: ["checked"] };
+  assert.deepStrictEqual(L.parseJobFragment(token({ ...flights, query })).query, query);
+  for (const bad of [{ stops: ["TWO"] }, { baggage: ["big"] }, { outboundAirports: ["AICM"] }, { outboundAirports: ["mex"] }, { airlines: ["<b>x</b>"] }, { airlines: [] }, { airlines: ["Viva", "Viva"] }, { cabinClass: ["ECONOMY"] }, { stars: ["5"] }, { stops: "NONE" }]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...flights, query: bad })), null, JSON.stringify(bad));
+  }
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, query: { stops: ["NONE"] } })), null);   // a hotel link cannot ask for flight boxes
+});
