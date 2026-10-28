@@ -63,8 +63,8 @@ _DRAFT_FIELDS = {
     "operation_date": {"type": "string", "description": "the day the quote was made or the sale closed, YYYY-MM-DD"},
     "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline"}, "currency": {"type": "string", "description": "MXN, USD or EUR"}}
 
-_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. The airport of departure, the airline and the stops are NOT filters you have: do not invent a key for them.",
-                   "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean"}, "beachfront": {"type": "boolean", "description": "on the beach, frente al mar"},
+_PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. The airport of departure, the airline, the stops and being on the beach are NOT filters you have: do not invent a key for them.",
+                   "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean"},
                                   "max_total": {"type": "number", "description": "the person's budget for the WHOLE trip (all travellers), in pesos, digits only: you never divide or multiply it"},
                                   "min_rating": {"type": "number", "description": "minimum guest rating, 0 to 10"}, "free_cancellation": {"type": "boolean"}}}
 
@@ -303,7 +303,7 @@ class AgentTools:
         self.portal_link_sent = True
         ignored = sorted(k for k in (filters or {}) if k not in portal_quotes.FILTER_KEYS)
         if ignored:   # a filter the code does not have (the airport, the airline, the stops): said to the person, never pretended
-            return {"sent_to_the_person": True, "not_applied": ignored, "note": "the person receives the link by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline and the stops belong to the portal's flight, which the options list does not show); the rest is applied"}
+            return {"sent_to_the_person": True, "not_applied": ignored, "note": "the person receives the link by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline, the stops and being on the beach are not filters yet); the rest is applied"}
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code, and the options arrive on WhatsApp after they tap it: write NOTHING more"}
 
     def refine_portal_quote(self, filters: dict | None = None) -> dict:
@@ -321,7 +321,7 @@ class AgentTools:
         self._say_as_is(text)
         note = "the person receives the filtered options by themselves, built by code: write NOTHING more"
         if ignored:
-            note = "the person receives the filtered options by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline and the stops belong to the portal's flight)"
+            note = "the person receives the filtered options by themselves, built by code. In ONE short line tell them you cannot filter by what is in not_applied (the airport, the airline, the stops and being on the beach are not filters yet)"
         return {"sent_to_the_person": True, **({"not_applied": ignored} if ignored else {}), "note": note}
 
     def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, reference_number: int | None = None,

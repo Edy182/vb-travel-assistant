@@ -45,7 +45,7 @@ CREATES = [
 ]
 CREATES += [
     ("filters_stars_and_board", "cotízame hotel en Cancún del 12 al 17 de noviembre para 2 adultos, de 5 estrellas y todo incluido", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"min_stars": 5, "all_inclusive": True}}),
-    ("filters_beach_and_budget", "busca hotel en Cancún del 12 al 17 de noviembre, 2 adultos, frente al mar y que no pase de 40 mil pesos en total", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"beachfront": True, "max_total": 40000.0}}),
+    ("beach_is_not_a_filter_yet", "busca hotel en Cancún del 12 al 17 de noviembre, 2 adultos, frente al mar y que no pase de 40 mil pesos en total", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"max_total": 40000.0}, "says": "frente al mar|playa"}),
     ("airport_is_not_a_filter", "cotízame un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, que salga del AICM", {"mode": "packages", "destination_has": "canc", "adults": 2, "no_filters": True, "says": "aeropuerto"}),
 ]
 # the options of a search already arrived (three hotels): the person narrows them
@@ -128,7 +128,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append("a draft or a proposal was made")
             if "#v=" not in say(outcome):
                 problems.append("no link in what the person received")
-            if want.get("says") and want["says"] not in say(outcome).lower():
+            if want.get("says") and not any(alt in say(outcome).lower() for alt in want["says"].split("|")):   # "a|b": any of the ways of saying it
                 problems.append(f"it did not tell the person about {want['says']!r}")
         elif kind == "refines":
             kept, dropped = want

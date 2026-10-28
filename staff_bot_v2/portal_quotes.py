@@ -69,13 +69,11 @@ def _day(value) -> date | None:
 
 # ----------------------------------------------------------------------------- the filters
 
-# What the person can narrow the options by. Applied by code to the cards the browser read (a deterministic filter, never a model's judgement); the airport of departure, the airline and the stops
-# are NOT here: in a package they belong to the flight of each combination, which the list cards do not show (document 55).
-FILTER_KEYS = ("min_stars", "all_inclusive", "beachfront", "max_total", "min_rating", "free_cancellation")
+# What the person can narrow the options by. Applied by code to the cards the browser read (a deterministic filter, never a model's judgement). NOT here, on purpose: the airport of departure, the airline and the stops
+# (in a package they belong to the flight of each combination, which the list cards do not show) and BEING ON THE BEACH: the portal says it with a code in its data («PDBEACH», «Propiedad directamente en la playa»), not on the card;
+# the card's own text misses most beachfront hotels (checked 2026-10-28: «Secrets Playa Blanca», «Le Blanc», «St. Regis» and «Moon Palace» have the code and a card that says only «Costa Mujeres», «Plaza» or «Cerca de la playa»). It comes back when the browser reads that data (document 55).
+FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation")
 RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtered: the prices have moved, the person searches again
-# NAMED HEURISTIC (no field says it): the portal's card has only a line of free text about the place («Frente al mar, cerca de restaurantes. Cancún»). «Frente al mar / a la playa», «junto al mar / a la playa» and
-# «a pie de playa» count as beachfront; «cercano a la playa» (a walk away) and «cerca de Playa Delfines» do not. What would replace it: a beachfront flag in the portal's data, if its JSON carries one.
-BEACHFRONT = re.compile(r"\b(frente al mar|frente a la playa|junto al mar|junto a la playa|a pie de playa|primera l[ií]nea de playa|en la playa)\b", re.I)
 
 
 def _plain_number(value, low: float, high: float) -> float | None:
@@ -96,7 +94,7 @@ def clean_filters(raw) -> dict:
         if isinstance(stars, bool) or not isinstance(stars, int) or not 1 <= stars <= 5:
             raise PortalQuoteError("Las estrellas deben ser de 1 a 5.")
         out["min_stars"] = stars
-    for switch in ("all_inclusive", "beachfront", "free_cancellation"):
+    for switch in ("all_inclusive", "free_cancellation"):
         if raw.get(switch) is True:
             out[switch] = True
     if raw.get("max_total") is not None:
@@ -118,8 +116,6 @@ def describe_filters(filters: dict) -> str:
         parts.append("5 estrellas" if filters["min_stars"] == 5 else f"{filters['min_stars']} estrellas o más")
     if filters.get("all_inclusive"):
         parts.append("todo incluido")
-    if filters.get("beachfront"):
-        parts.append("frente al mar")
     if "max_total" in filters:
         parts.append(f"hasta ${round(filters['max_total']):,} en total")
     if "min_rating" in filters:
@@ -142,8 +138,6 @@ def apply_filters(hotels: list[dict], filters: dict, *, adults: int, minors: int
         if "min_stars" in filters and h["stars"] < filters["min_stars"]:
             return False
         if filters.get("all_inclusive") and h["board"] != "Todo Incluido":   # «Todo Incluido (opcional)» is an upgrade, not what is quoted
-            return False
-        if filters.get("beachfront") and not BEACHFRONT.search(h.get("zone") or ""):
             return False
         if budget is not None:
             party_total = h["price_client"] * (adults if h["price_basis"] == "per_person" else 1)
@@ -261,7 +255,7 @@ def _hotel(raw) -> dict:
         rating = None
     if rating is not None and not 0 <= rating <= 10:
         rating = None
-    return {"hotel_name": name, "stars": stars, "rating": rating, "zone": _text(raw.get("zone"), 0, 120), "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
+    return {"hotel_name": name, "stars": stars, "rating": rating, "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
             "price_base": _number(raw.get("price_base", 0), 0, 10_000_000), "commission_amount": _number(raw.get("commission_amount", 0), 0, 10_000_000),
             "price_currency": currency, "price_basis": basis, "taxes_included": raw.get("taxes_included") is True, "free_cancellation": raw.get("free_cancellation") is True,
             "sponsored": raw.get("sponsored") is True}
