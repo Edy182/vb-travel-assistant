@@ -1,0 +1,106 @@
+// The in-page panel for the one-tap link: progress while the search runs, then the results with the client message.
+// It lives in a shadow root so the portal's styles do not touch it and it does not touch the portal's. Nothing leaves the device.
+(function (root) {
+  const L = root.VoyageLib;
+  const DEFAULT_SELECTED = 5;
+  let host = null;
+  let shadow = null;
+
+  const CSS = `
+    :host { all: initial; }
+    .box { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483647; max-height: 78vh; overflow: auto; box-sizing: border-box;
+      padding: 12px 14px 16px; background: #fff; color: #1f2330; font: 14px/1.4 system-ui, sans-serif;
+      border-top: 3px solid #e11d48; box-shadow: 0 -6px 24px rgba(0,0,0,.25); }
+    @media (prefers-color-scheme: dark) { .box { background: #14161d; color: #eceef5; } }
+    .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .x { border: 0; background: transparent; color: inherit; font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; }
+    .status { margin: 6px 0; }
+    .status.error { color: #e11d48; }
+    label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; opacity: .85; margin: 6px 0; }
+    select, input[type=number] { font: inherit; padding: 8px; border: 1px solid #c9ccd6; border-radius: 6px; background: transparent; color: inherit; }
+    .opts { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+    .opt { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; padding: 6px 0; border-bottom: 1px solid rgba(128,128,128,.25); }
+    .opt small { display: block; opacity: .7; }
+    .price { white-space: nowrap; font-weight: 600; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+    button.act { font: inherit; padding: 12px 14px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; cursor: pointer; }
+    button.act.secondary { background: transparent; color: inherit; border: 1px solid #c9ccd6; }
+    pre { white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border-radius: 6px; background: rgba(128,128,128,.12); max-height: 200px; overflow: auto; font: 13px/1.4 system-ui, sans-serif; }
+  `;
+
+  function ensure() {
+    if (host && host.isConnected) return;
+    host = document.createElement("div");
+    host.id = "voyage-overlay";
+    shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `<style>${CSS}</style><div class="box"><div class="bar"><strong>Voyage</strong><button class="x" type="button" aria-label="Cerrar">×</button></div><p class="status" role="status"></p><div class="body"></div></div>`;
+    shadow.querySelector(".x").addEventListener("click", () => host.remove());
+    document.documentElement.appendChild(host);
+  }
+
+  function status(text, isError) {
+    ensure();
+    const el = shadow.querySelector(".status");
+    el.textContent = text;
+    el.className = "status" + (isError ? " error" : "");
+    shadow.querySelector(".body").textContent = "";
+  }
+
+  function el(tag, props, children) {
+    const node = Object.assign(document.createElement(tag), props || {});
+    (children || []).forEach((c) => node.append(c));
+    return node;
+  }
+
+  function results(run, note) {
+    ensure();
+    const body = shadow.querySelector(".body");
+    body.textContent = "";
+    const selected = new Set(run.hotels.slice(0, DEFAULT_SELECTED).map((h) => h.hotel_name));
+    const state = { includeFlight: true };
+    const say = (text, isError) => { const s = shadow.querySelector(".status"); s.textContent = text; s.className = "status" + (isError ? " error" : ""); };
+    const unit = (h) => (h.price_basis === "per_person" ? " p/p" : "");
+    const chosen = () => run.hotels.filter((h) => selected.has(h.hotel_name));
+    const message = () => L.quoteMessage({
+      destination: run.request.destinationShown, checkIn: run.request.checkIn, checkOut: run.request.checkOut, adults: run.request.adults,
+      children: run.request.childAges.length, options: chosen(), mode: run.request.mode,
+      flight: state.includeFlight ? run.flight : [],
+    });
+
+    say(`${run.hotels.length} opciones leídas.` + (run.request.mode === "packages" ? " En paquetes el precio es por persona." : "") + (run.flight_debug ? " No pude leer el vuelo: no lo incluyas en el mensaje." : "") + (note ? " " + note : ""));
+
+    const list = el("div", { className: "opts" });
+    const flightBox = el("input", { type: "checkbox", checked: true });
+    const flightRow = el("label", { hidden: run.flight.length === 0 }, [el("span", {}, [flightBox, " Incluir el vuelo en el mensaje (referencia del portal: confirma que aplica al hotel elegido)"])]);
+    const preview = el("pre");
+
+    const refresh = () => {
+      list.textContent = "";
+      run.hotels.forEach((h) => {
+        const box = el("input", { type: "checkbox", checked: selected.has(h.hotel_name) });
+        box.addEventListener("change", () => { box.checked ? selected.add(h.hotel_name) : selected.delete(h.hotel_name); refresh(); });
+        list.append(el("div", { className: "opt" }, [
+          box,
+          el("div", {}, [h.hotel_name + (h.stars ? " " + "★".repeat(h.stars) : ""), el("small", { textContent: h.board || "" })]),
+          el("span", { className: "price", textContent: L.formatMoney(Math.round(h.price_client), h.price_currency) + unit(h) }),
+        ]));
+      });
+      preview.textContent = chosen().length ? message() : "Marca al menos una opción.";
+    };
+
+    flightBox.addEventListener("change", () => { state.includeFlight = flightBox.checked; refresh(); });
+
+    const copy = async (text, done) => {
+      try { await navigator.clipboard.writeText(text); say(done); } catch (e) { say("No pude copiar; selecciona el texto de abajo y cópialo a mano.", true); }
+    };
+    const copyMessage = el("button", { className: "act", type: "button", textContent: "Copiar mensaje para el cliente" });
+    copyMessage.addEventListener("click", () => chosen().length && copy(message(), "Mensaje copiado. Pégalo en WhatsApp."));
+    const copyDiagnostic = el("button", { className: "act secondary", type: "button", textContent: "Copiar diagnóstico" });
+    copyDiagnostic.addEventListener("click", () => copy(JSON.stringify({ request: run.request, url: run.url, count: run.hotels.length, hotels: run.hotels, flight: run.flight, flight_debug: run.flight_debug }, null, 2), "Diagnóstico copiado."));
+
+    body.append(list, flightRow, el("div", { className: "row" }, [copyMessage, copyDiagnostic]), preview);
+    refresh();
+  }
+
+  root.VoyageOverlay = { status, results };
+})(typeof globalThis !== "undefined" ? globalThis : this);

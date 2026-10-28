@@ -270,7 +270,8 @@ CAPABILITIES = ("• Registrar cotizaciones y ventas\n"
                 "• Consultar tus ventas y tus números\n"
                 "• Guardar y mandarte documentos\n"
                 "• Poner recordatorios\n"
-                "• Llevar tu directorio de proveedores")
+                "• Llevar tu directorio de proveedores\n"
+                "• Buscar precios en HotelDO: te mando un enlace y te llegan las opciones")
 # HOW to give it the material is the core of the product (Edgar, 2026-10-18: registering from what the agent already has, without typing fields); it is said wherever the bot says what it does, from this ONE list.
 WAYS_IN = ("• captura de pantalla\n"
            "• PDF o documento\n"

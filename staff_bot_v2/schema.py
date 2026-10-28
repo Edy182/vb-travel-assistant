@@ -117,6 +117,24 @@ def _create_directory(cur) -> None:
         )
     """)
     cur.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_portal_links_name ON portal_links (tenant_id, lower(name))")
+    # The searches a person asks the bot to run in their own signed-in portal (portal_quotes.py, document 55). Not a reader table: the model never sees it.
+    # `token_hash` is the SHA-256 of a single-use secret that only lets the person's browser post the result of THIS job.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS portal_quote_jobs (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id  INTEGER NOT NULL REFERENCES vendedores(id),
+            portal       TEXT NOT NULL,
+            request      JSONB NOT NULL,
+            token_hash   TEXT NOT NULL,
+            status       TEXT NOT NULL DEFAULT 'link_sent' CHECK (status IN ('link_sent', 'received', 'failed', 'expired')),
+            result       JSONB,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            expires_at   TIMESTAMPTZ NOT NULL,
+            received_at  TIMESTAMPTZ
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_quote_jobs_person ON portal_quote_jobs (tenant_id, vendedor_id, status)")
 
 
 def _create_core(cur) -> None:
@@ -860,6 +878,7 @@ TENANT_REFERENCES = (  # (child table, column, parent table)
     ("traza", "vendedor_id", "vendedores"),
     ("vendedor_numeros", "vendedor_id", "vendedores"),
     ("reply_numbers", "vendedor_id", "vendedores"),
+    ("portal_quote_jobs", "vendedor_id", "vendedores"),
 )
 
 

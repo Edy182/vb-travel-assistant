@@ -1,0 +1,55 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const L = require("../lib.js");
+
+const GOOD = { mode: "hotels", destination: "Cancún", origin: "Ciudad de Mexico", checkIn: "2026-11-12", checkOut: "2026-11-17", adults: 2, childAges: [5] };
+const token = (o) => L.encodeJobFragment(o).slice(3);
+
+test("a search link round-trips, accents included", () => {
+  assert.ok(L.encodeJobFragment(GOOD).startsWith("#v="));
+  assert.deepStrictEqual(L.parseJobFragment(token(GOOD)), GOOD);
+});
+
+test("a link is rebuilt field by field: anything unexpected is refused or dropped", () => {
+  assert.strictEqual(L.parseJobFragment("no es base64 !!"), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, mode: "other" })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, checkOut: "2026-11-12" })), null); // not after the check-in
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, checkOut: "2027-06-01" })), null); // more than 60 nights
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, adults: 0 })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, adults: "2" })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, childAges: [1, 2, 3, 4, 5, 6, 7] })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, childAges: [30] })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, destination: "x" })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, mode: "packages", origin: "" })), null); // a package needs its origin
+  const sneaky = L.parseJobFragment(token({ ...GOOD, destination: "Can<script>cun", extra: "x", url: "https://evil.example/" }));
+  assert.strictEqual(sneaky.destination, "Canscriptcun"); // markup characters are stripped
+  assert.deepStrictEqual(Object.keys(sneaky).sort(), ["adults", "checkIn", "checkOut", "childAges", "destination", "mode", "origin"]); // nothing else is carried over
+});
+
+test("searchUrl builds either mode's results URL and the expected landing path matches it", () => {
+  const portal = "https://ag1-hoteldo.e-agencias.com";
+  const city = { code: "CIT_1569" };
+  assert.strictEqual(L.searchUrl(portal, GOOD, city, null), `${portal}/accommodations/results/CIT_1569/2026-11-12/2026-11-17/2-5?from=SB2&facet=city&reSearch=true`);
+  assert.match(L.searchUrl(portal, { ...GOOD, mode: "packages" }, city, { code: "CIT_4474" }), /\/trip\/start\/FH\/CIT_4474\/CIT_1569\//);
+  assert.ok(new RegExp(L.resultsPathPattern("hotels")).test("/accommodations/results/CIT_1569/x"));
+  assert.ok(new RegExp(L.resultsPathPattern("packages")).test("/trip/accommodations/results/PR123"));
+});
+
+const SERVER = "https://staff-bot-web-production.up.railway.app";
+const WITH_POST = { ...GOOD, job: 7, token: "a".repeat(43), callback: `${SERVER}/api/portal-quotes/7/results` };
+
+test("a link from Voyage carries where to post the result, the job and the single-use token", () => {
+  assert.deepStrictEqual(L.parseJobFragment(token(WITH_POST)), { ...GOOD, post: { job: 7, token: "a".repeat(43), url: `${SERVER}/api/portal-quotes/7/results` } });
+});
+
+test("a link that names another server, another job's route or an incomplete post is refused whole", () => {
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, callback: "https://evil.example/api/portal-quotes/7/results" })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, callback: `${SERVER}.evil.example/api/portal-quotes/7/results` })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, callback: `${SERVER}/api/portal-quotes/8/results` })), null);           // another job's route
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, callback: `${SERVER}/api/portal-quotes/7/results?x=1` })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, callback: `http://staff-bot-web-production.up.railway.app/api/portal-quotes/7/results` })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, token: "short" })), null);
+  assert.strictEqual(L.parseJobFragment(token({ ...WITH_POST, job: "7" })), null);
+  const { callback, ...noCallback } = WITH_POST;
+  assert.strictEqual(L.parseJobFragment(token(noCallback)), null);
+});
