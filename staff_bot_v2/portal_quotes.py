@@ -84,11 +84,18 @@ PORTAL_RATING = (6, 7, 8, 9)                  # «6 o más» ... «9 o más»
 PORTAL_SORT = "total_price_ascending"         # cheapest first (seen working on the hotel-only route; the package route is checked by the extension's test against the real page)
 
 
-def portal_query(filters: dict | None) -> dict:
-    """The parameters of the portal's address for these filters, as lists of values. What the portal cannot filter (the budget, free cancellation, an exact rating such as 8.5) stays with `apply_filters`,
-    which always runs on what arrives, so the message is right even if a parameter is ignored. «Cheapest first» is always asked."""
+def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
+    """The parameters of the portal's address for these filters, as lists of values. What the portal cannot filter (an exact rating such as 8.5, anything in a package that was not checked) stays with
+    `apply_filters`, which always runs on what arrives, so the message is right even if a parameter is ignored. «Cheapest first» is always asked.
+    The budget and free cancellation were read from the address bar and tried on the HOTEL-ONLY route (2026-10-28: `&total_price_range=0-40000` kept every result under 40,000, the portal moving the minimum to its
+    cheapest; `&roompack_tags=free_cancellation`). On the package pages the price is per person and nobody has checked either parameter, so there they stay with `apply_filters`."""
     filters = filters or {}
     query: dict = {}
+    if mode == "hotels":
+        if filters.get("max_total") is not None:
+            query["total_price_range"] = [f"0-{int(filters['max_total'])}"]
+        if filters.get("free_cancellation"):
+            query["roompack_tags"] = ["free_cancellation"]
     stars = filters.get("min_stars")
     if stars is not None and stars >= 2:
         query["stars"] = [s for s in PORTAL_STARS if int(s) >= stars]
@@ -109,7 +116,13 @@ def query_covers(stored: dict, needed: dict) -> bool:
     for key, values in stored.items():
         if key == "sorting":
             continue
-        if key not in needed or not set(needed[key]) <= set(values):
+        if key == "total_price_range":   # «0-40000»: a budget at or under the stored one is narrower; a higher one, or none, is wider
+            if key not in needed:
+                return False
+            (new_low, new_high), (old_low, old_high) = (map(int, needed[key][0].split("-")), map(int, values[0].split("-")))
+            if new_low < old_low or new_high > old_high:
+                return False
+        elif key not in needed or not set(needed[key]) <= set(values):
             return False
     return True
 
@@ -222,7 +235,7 @@ def clean_request(raw: dict, *, today: date) -> dict:
     filters = clean_filters(raw.get("filters"))
     if filters:
         request["filters"] = filters   # kept with the job and applied by code when the result arrives
-    request["portal_query"] = portal_query(filters)   # the part the PORTAL applies: it goes in the link, so the browser opens the search already filtered and sorted
+    request["portal_query"] = portal_query(filters, mode)   # the part the PORTAL applies: it goes in the link, so the browser opens the search already filtered and sorted
     return request
 
 
@@ -432,7 +445,7 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
     if row is None:
         return None, None
     request, result = row
-    if not query_covers(request.get("portal_query") or {}, portal_query(filters)):
+    if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels"))):
         return None, request
     request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
     if filters:

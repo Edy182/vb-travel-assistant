@@ -170,7 +170,8 @@ def test_the_filters_become_the_portals_own_parameters_and_the_rest_stays_in_cod
     assert portal_quotes.portal_query({"min_stars": 2})["stars"] == ["2", "3", "4", "5"]
     assert portal_quotes.portal_query({"min_rating": 8.5})["rate_score"] == ["8"]                               # the portal's bound is «8 o más»; the exact 8.5 is applied by code
     assert "rate_score" not in portal_quotes.portal_query({"min_rating": 5})                                    # below the portal's lowest option
-    assert portal_quotes.portal_query({"min_stars": 1, "max_total": 30000, "free_cancellation": True}) == {"sorting": ["total_price_ascending"]}   # the budget and the cancellation have no parameter
+    assert portal_quotes.portal_query({"min_stars": 1, "max_total": 30000, "free_cancellation": True}) == {"total_price_range": ["0-30000"], "roompack_tags": ["free_cancellation"], "sorting": ["total_price_ascending"]}   # hotel-only: the budget and the cancellation go to the portal
+    assert portal_quotes.portal_query({"max_total": 30000, "free_cancellation": True}, "packages") == {"sorting": ["total_price_ascending"]}                                        # packages: not checked there, they stay in code
     assert portal_quotes.portal_query(None) == {"sorting": ["total_price_ascending"]}
 
 
@@ -180,7 +181,7 @@ def test_the_link_carries_the_portals_query_and_not_the_filters(conn, who):
     job_id, token = portal_quotes.create_job(conn, tenant, person, request)
     encoded = portal_quotes.build_link(HOST, job_id, token, request, BASE).split("#v=")[1]
     payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
-    assert payload["query"] == {"stars": ["5"], "meal_plans": ["A"], "sorting": ["total_price_ascending"]} and "filters" not in payload and "portal_query" not in payload
+    assert payload["query"] == {"total_price_range": ["0-40000"], "stars": ["5"], "meal_plans": ["A"], "sorting": ["total_price_ascending"]} and "filters" not in payload and "portal_query" not in payload
 
 
 def test_a_narrower_refinement_uses_the_stored_result_and_a_wider_one_needs_a_new_search(conn, who):
@@ -285,3 +286,18 @@ def test_what_the_model_lists_as_not_filterable_and_any_stray_key_are_both_said(
     assert unfilterable({"min_stars": 5, "airline": "Volaris", "not_filterable": ["escalas"]}) == ["escalas", "airline"]
     assert unfilterable({"min_stars": 5}) == [] and unfilterable(None) == [] and unfilterable({"not_filterable": "no es lista"}) == []
     assert len(unfilterable({"not_filterable": ["a", "b", "c", "d", "e", "f", "g"]})) == 5      # bounded
+
+
+def test_a_budget_at_or_under_the_stored_one_is_narrower_and_a_higher_or_missing_one_is_wider():
+    stored = {"total_price_range": ["0-40000"], "sorting": ["total_price_ascending"]}
+    assert portal_quotes.query_covers(stored, {"total_price_range": ["0-40000"]}) and portal_quotes.query_covers(stored, {"total_price_range": ["0-30000"]})
+    assert not portal_quotes.query_covers(stored, {"total_price_range": ["0-50000"]}) and not portal_quotes.query_covers(stored, {})
+    assert portal_quotes.query_covers({"roompack_tags": ["free_cancellation"]}, {"roompack_tags": ["free_cancellation"]}) and not portal_quotes.query_covers({"roompack_tags": ["free_cancellation"]}, {})
+
+
+def test_a_hotel_request_carries_the_budget_and_the_cancellation_to_the_portal_but_a_package_does_not():
+    filters = {"max_total": 40000, "free_cancellation": True}
+    hotel = request_for(filters=filters)
+    assert hotel["portal_query"]["total_price_range"] == ["0-40000"] and hotel["portal_query"]["roompack_tags"] == ["free_cancellation"]
+    package = request_for(mode="packages", origin="Ciudad de Mexico", filters=filters)
+    assert "total_price_range" not in package["portal_query"] and "roompack_tags" not in package["portal_query"]

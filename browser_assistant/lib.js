@@ -90,8 +90,14 @@
   }
 
   // The portal filters and sorts on its side and its address carries the choice (`&stars=5&stars=4&meal_plans=A&rate_score=9&sorting=total_price_ascending`: several values repeat the parameter).
-  // Only these four parameters and only these values are ever put in the address: a link is untrusted input, and the portal's own filters are all it may ask for.
-  const QUERY_VALUES = { stars: ["2", "3", "4", "5"], meal_plans: ["A", "B", "H", "M"], rate_score: ["6", "7", "8", "9"], sorting: ["total_price_ascending"] };
+  // Only these six parameters and only these values are ever put in the address: a link is untrusted input, and the portal's own filters are all it may ask for.
+  // `total_price_range` is «<min>-<max>» in pesos (`0-40000`, one value); `roompack_tags=free_cancellation` is free cancellation (both read from the address bar on 2026-10-28).
+  const QUERY_VALUES = { stars: ["2", "3", "4", "5"], meal_plans: ["A", "B", "H", "M"], rate_score: ["6", "7", "8", "9"], sorting: ["total_price_ascending"], roompack_tags: ["free_cancellation"] };
+
+  function validRange(value) {
+    const m = /^(\d{1,8})-(\d{1,8})$/.exec(value);
+    return !!m && Number(m[1]) <= Number(m[2]);
+  }
 
   // `{}` for none; `null` for anything that is not exactly that shape.
   function cleanQuery(raw) {
@@ -99,8 +105,13 @@
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const out = {};
     for (const key of Object.keys(raw)) {
-      const allowed = QUERY_VALUES[key];
       const values = raw[key];
+      if (key === "total_price_range") {
+        if (!Array.isArray(values) || values.length !== 1 || typeof values[0] !== "string" || !validRange(values[0])) return null;
+        out[key] = values.slice();
+        continue;
+      }
+      const allowed = QUERY_VALUES[key];
       if (!allowed || !Array.isArray(values) || !values.length || values.length > allowed.length || !values.every((v) => allowed.includes(v)) || new Set(values).size !== values.length) return null;
       out[key] = values.slice();
     }
