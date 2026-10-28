@@ -311,7 +311,7 @@ def greeting_and_unbuilt_and_out_of_scope(scene):
     c = scene.say("escríbeme un poema sobre el mar")
     if "Voyage" not in text_of(a):
         return "OTHER", f"greeting: {text_of(a)[:100]}"
-    if "todavía no lo sé hacer" not in text_of(b):
+    if "todavía no lo sé hacer" in text_of(b) or "ventas" not in text_of(b).lower():   # queries are built since 2026-10-03: the question is answered with the sales of the month (the franchise has none in this scenario)
         return "OTHER", f"query: {text_of(b)[:100]}"
     if "Con eso no te puedo ayudar" not in text_of(c):
         return "OTHER", f"out of scope: {text_of(c)[:100]}"
@@ -763,7 +763,7 @@ def messy_terse_reply_with_abbreviations(scene):
     sent = scene.say("Cotización para Julian Rivas a Cancun salen el 20 de diciembre")
     if "Me falta" not in text_of(sent):
         return "OTHER", text_of(sent)[:140]
-    sent = scene.say("5 ene, 40 mil, mayoreo sol")
+    sent = answer_what_a_quote_still_asks(scene, scene.say("5 ene, 40 mil, mayoreo sol"))
     if not has_buttons(sent):
         return "ASKED", text_of(sent)[:200]
     scene.say("1")
@@ -782,10 +782,26 @@ def messy_a_terse_price_per_person_is_not_taken_as_the_total(scene):
     return "ok", ""
 
 
+def answer_what_a_quote_still_asks(scene, sent, supplier="Mayoreo Sol"):
+    """The day of a quote is ALWAYS asked, at least the month (commit b07a73b, a decision of Edgar's after these scenarios were written): a terse registration now also gets «¿Qué día se hizo la cotización?». The scenario answers what is still asked, in the order the bot asks it,
+    instead of assuming that the supplier is the only thing left (2026-10-17: four of them failed «ASKED» for exactly that)."""
+    for _ in range(3):
+        if has_buttons(sent):
+            break
+        shown = text_of(sent)
+        if "Qué día se hizo la cotización" in shown:
+            sent = scene.say("hoy")
+        elif "proveedor" in shown.lower():
+            sent = scene.say(supplier)
+        else:
+            break
+    return sent
+
+
 def messy_an_aside_in_the_middle_does_not_lose_the_draft(scene):
     scene.say("Cotización para Julian Rivas a Cancun salen el 20 de diciembre")
     scene.say("hola")
-    sent = scene.say("1 de enero, 55 mil en total, mayoreo sol")
+    sent = answer_what_a_quote_still_asks(scene, scene.say("1 de enero, 55 mil en total, mayoreo sol"))
     if not has_buttons(sent):
         return "ASKED", f"the draft was lost after a greeting: {text_of(sent)[:160]}"
     scene.say("1")
@@ -816,8 +832,7 @@ def messy_a_draft_left_two_days_ago_is_resumed_by_name_and_finished(scene):
     sent = scene.say("sigue lo de Ana")
     if "Ana Duarte Ruiz" not in text_of(sent) or "Me falta" not in text_of(sent):
         return "OTHER", f"not resumed: {text_of(sent)[:160]}"
-    sent = scene.say("20 dic, 27 dic, 30 mil")
-    sent = scene.say("Mayoreo Sol") if not has_buttons(sent) else sent
+    sent = answer_what_a_quote_still_asks(scene, scene.say("20 dic, 27 dic, 30 mil"))
     if not has_buttons(sent):
         return "ASKED", f"the terse answers were not enough: {text_of(sent)[:200]}"
     scene.say("1")
@@ -837,7 +852,7 @@ def messy_a_resume_phrase_with_data_fills_the_old_draft_not_a_new_one(scene):
         return "WRONG", f"a new draft was made: {drafts_now}"
     if "Ya tengo la cotización de Ana Duarte Ruiz a Oaxaca" not in text_of(sent):
         return "OTHER", text_of(sent)[:160]
-    sent = scene.say("Mayoreo Sol") if not has_buttons(sent) else sent
+    sent = answer_what_a_quote_still_asks(scene, sent)
     if not has_buttons(sent):
         return "ASKED", text_of(sent)[:200]
     scene.say("1")
