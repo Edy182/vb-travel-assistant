@@ -1,0 +1,153 @@
+# -*- coding: utf-8 -*-
+"""How a flight is written for a person on WhatsApp (document 55, Edgar 2026-10-29).
+
+The rules, from what Edgar asked and what was read about flight results (one block per flight, times always visible, stops in plain words, the price where the eye lands):
+- times in the 12-hour clock with am/pm (the everyday way in Mexico), a leg as a phrase («de 8:05 pm a 11:38 pm»), never arrows or dots as separators;
+- the day of each leg (`sáb 12`) instead of the label «Ida»/«Vuelta» alone;
+- the airport only when it is news: a flight that leaves from a different airport than most of the options, or that comes back to another one than it left from;
+- the luggage in one line («Solo mochila», «Con equipaje de mano», «Con maleta documentada»).
+
+Pure functions over the legs the extension read (`portal_quotes._leg`); nothing here touches the database or a model.
+"""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from datetime import date
+
+WEEKDAYS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+
+# The airports the franchises fly from and to most. Anything else is written with its code. «Ojo: sale de AIFA» is the whole point of this table: the portal lists NLU and MEX both as «Ciudad de México».
+AIRPORTS = {
+    "MEX": "Ciudad de México", "NLU": "AIFA, Ciudad de México", "TLC": "Toluca", "CUN": "Cancún", "GDL": "Guadalajara", "MTY": "Monterrey", "TIJ": "Tijuana", "SJD": "Los Cabos", "PVR": "Puerto Vallarta",
+    "MID": "Mérida", "BJX": "El Bajío", "OAX": "Oaxaca", "VER": "Veracruz", "CUU": "Chihuahua", "HMO": "Hermosillo", "QRO": "Querétaro", "PBC": "Puebla", "ACA": "Acapulco", "ZIH": "Ixtapa-Zihuatanejo",
+    "CZM": "Cozumel", "VSA": "Villahermosa", "TGZ": "Tuxtla Gutiérrez", "CUL": "Culiacán", "MZT": "Mazatlán", "LAP": "La Paz", "SLP": "San Luis Potosí", "AGU": "Aguascalientes", "MLM": "Morelia",
+    "TAM": "Tampico", "PXM": "Puerto Escondido", "HUX": "Huatulco", "CJS": "Ciudad Juárez", "TRC": "Torreón", "DGO": "Durango", "ZCL": "Zacatecas", "CME": "Ciudad del Carmen", "CPE": "Campeche",
+}
+
+
+def clock(hhmm: str) -> str:
+    """«20:05» -> «8:05 pm», «00:32» -> «12:32 am»."""
+    hour, minute = int(hhmm[:2]), hhmm[3:5]
+    return f"{hour % 12 or 12}:{minute} {'am' if hour < 12 else 'pm'}"
+
+
+def day_label(iso: str) -> str:
+    """«2026-12-12» -> «sáb 12»."""
+    day = date.fromisoformat(iso)
+    return f"{WEEKDAYS[day.weekday()]} {day.day}"
+
+
+def airport_name(code: str) -> str:
+    return AIRPORTS.get(code, code)
+
+
+def stops_of(text: str | None) -> int | None:
+    """The number of stops the portal wrote («Directo» = 0, «1 Escala» = 1); None when it did not say."""
+    if re.search(r"directo", text or "", re.I):
+        return 0
+    found = re.search(r"\d+", text or "")
+    return int(found.group()) if found else None
+
+
+def _stops_words(count: int) -> str:
+    return f"{count} escala{'' if count == 1 else 's'}"
+
+
+def stops_summary(legs: list[dict]) -> str:
+    """«vuelo directo», «1 escala», or each leg apart when they differ; empty when the portal did not say."""
+    counts = [stops_of(leg.get("stops")) for leg in legs]
+    if not counts or any(c is None for c in counts):
+        return ""
+    if all(c == 0 for c in counts):
+        return "vuelo directo"
+    if len(set(counts)) == 1:
+        return _stops_words(counts[0])
+    return ", ".join(f"{name} {'directa' if c == 0 else 'con ' + _stops_words(c)}" for name, c in zip(("ida", "vuelta"), counts))
+
+
+def airlines_of(legs: list[dict]) -> str:
+    return " / ".join(dict.fromkeys(leg["airline"] for leg in legs if leg.get("airline"))) or "Vuelo"
+
+
+def header(legs: list[dict]) -> str:
+    """«Aeroméxico, vuelo directo»."""
+    stops = stops_summary(legs)
+    return f"{airlines_of(legs)}, {stops}" if stops else airlines_of(legs)
+
+
+def baggage_line(baggage: list[str] | None) -> str:
+    """What the first leg includes, in one line. The extension lists what the icons say is INCLUDED («Mochila», «Equipaje de mano», «Equipaje documentado»); older reads kept the portal's sentences, whose «No incluye…»
+    entries are skipped. An empty list means the page did not say, so no line."""
+    entries = [str(item).lower() for item in (baggage or []) if item]
+    if not entries:
+        return ""
+    documented = carry_on = backpack = False
+    for entry in entries:
+        if entry.startswith(("no incluye", "sin ")):
+            continue
+        if "document" in entry:
+            documented = True
+        elif "mano" in entry:
+            carry_on = True
+        elif "mochila" in entry or "bolsa" in entry:
+            backpack = True
+    if documented:
+        return "🧳 Con maleta documentada"
+    if carry_on:
+        return "🧳 Con equipaje de mano"
+    if backpack:
+        return "🎒 Solo mochila"
+    return "🎒 Sin equipaje incluido"
+
+
+def leg_line(leg: dict, label: str, day: str | None = None) -> str:
+    later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg.get("days_later") else ""
+    return f"{label}{' ' + day if day else ''}: de {clock(leg['depart'])} a {clock(leg['arrive'])}{later}"
+
+
+def airport_notes(legs: list[dict], main_origin: str | None = None) -> list[str]:
+    """A line only when the airports are news: the flight comes back to another airport than it left from (or leaves another than it arrived at), or it leaves from an airport that is not the one most options use."""
+    if len(legs) >= 2:
+        going, coming = legs[0], legs[1]
+        if going["from"] != coming["to"]:
+            return [f"Ojo: sale de {airport_name(going['from'])} y regresa a {airport_name(coming['to'])}"]
+        if going["to"] != coming["from"]:
+            return [f"Ojo: llega a {airport_name(going['to'])} y regresa desde {airport_name(coming['from'])}"]
+    if main_origin and legs and legs[0]["from"] != main_origin:
+        return [f"Sale de {airport_name(legs[0]['from'])}"]
+    return []
+
+
+def main_origin(result: dict) -> str | None:
+    """The airport most of the options leave from (the reference flight and the alternatives of a package, or the options of a flight search)."""
+    origins = [option["legs"][0]["from"] for option in (result.get("flight_options") or []) + (result.get("flights") or []) if option.get("legs")]
+    if result.get("flight"):
+        origins.append(result["flight"][0]["from"])
+    return Counter(origins).most_common(1)[0][0] if origins else None
+
+
+def flight_lines(legs: list[dict], check_in: str | None = None, check_out: str | None = None, *, origin: str | None = None, baggage: bool = True) -> list[str]:
+    """The legs as phrases with their day, an airport note when there is one, and the luggage line."""
+    lines = []
+    for i, leg in enumerate(legs):
+        if len(legs) == 1:
+            label, day = "Vuelo", check_in
+        elif i == 0:
+            label, day = "Ida", check_in
+        elif i == 1:
+            label, day = "Vuelta", check_out
+        else:
+            label, day = f"Tramo {i + 1}", None
+        lines.append(leg_line(leg, label, day_label(day) if day else None))
+    lines += airport_notes(legs, origin)
+    if baggage and legs:
+        extra = baggage_line(legs[0].get("baggage"))
+        if extra:
+            lines.append(extra)
+    return lines
+
+
+def same_flight(legs_a: list[dict], legs_b: list[dict]) -> bool:
+    key = lambda legs: [(leg["from"], leg["depart"], leg["to"], leg["arrive"]) for leg in legs]   # noqa: E731
+    return bool(legs_a) and key(legs_a) == key(legs_b)

@@ -227,13 +227,13 @@ PACKAGE = {"ok": True, "hotels": [hotel("Riu", 17389, price_basis="per_person")]
     {"airline": "Aeroméxico", "from": "CUN", "to": "NLU", "depart": "10:34", "arrive": "11:56", "stops": "", "days_later": 0, "baggage": ["Incluye una mochila o bolsa", "No incluye equipaje de mano"]}]}
 
 
-def test_a_package_is_priced_per_person_with_a_total_only_when_no_minor_travels_and_shows_the_flight():
+def test_the_full_list_of_a_package_prices_the_party_and_shows_the_flight_as_phrases():
     text = portal_quotes.render_result(request_for(mode="packages", origin="Ciudad de Mexico"), portal_quotes.clean_result(PACKAGE))
     assert "paquete de vuelo y hotel" in text and "💰 $17,389 MXN por persona (impuestos incluidos)" in text and "(2 personas: $34,778 MXN)" in text
-    assert "🛫 Ida: Aeroméxico MEX 21:00 → CUN 00:32 (+1 día) · directo" in text and "🛬 Regreso: Aeroméxico CUN 10:34 → NLU 11:56" in text
-    assert "🧳 Equipaje: incluye una mochila o bolsa, No incluye equipaje de mano" in text and text.rstrip().endswith("Precios sujetos a disponibilidad al momento de reservar.")
+    assert "✈️ *Vuelo que propone el portal*\nAeroméxico\nIda jue 12: de 9:00 pm a 12:32 am (+1 día)\nVuelta mar 17: de 10:34 am a 11:56 am" in text
+    assert "Ojo: sale de Ciudad de México y regresa a AIFA, Ciudad de México" in text and "🎒 Solo mochila" in text and text.rstrip().endswith("Precio vigente hoy; se confirma al reservar.")
     with_minor = portal_quotes.render_result(request_for(mode="packages", origin="Ciudad de Mexico", child_ages=[5]), portal_quotes.clean_result(PACKAGE))
-    assert "personas:" not in with_minor and "el precio con menores se confirma al reservar" in with_minor
+    assert "por persona en promedio" in with_minor and "(3 personas: $52,167 MXN)" in with_minor      # the portal's price per person is the party's average: times everybody it is the total
 
 
 def test_only_the_five_cheapest_are_shown_and_a_hotel_search_has_no_flight_block():
@@ -283,13 +283,13 @@ def test_the_persons_message_shows_the_commission_and_the_forward_copy_never_doe
     assert "*1. Uno*\n⭐⭐⭐⭐⭐ · Todo Incluido\n💰 Total $20,000 MXN (impuestos incluidos)\n🧾 Tu comisión $3,200 MXN (16 %)" in agent
     assert "*2. Dos*\n⭐⭐⭐⭐ · Cancelación gratis\n💰 Total $30,000 MXN" in agent and agent.count("Tu comisión") == 1                 # no commission line when the portal gave none
     assert "★" not in agent + client
-    assert "*1. Uno*" in client and "*2. Dos*" in client and "comisión" not in client.lower() and "Filtros" not in client and client.rstrip().endswith("Precios sujetos a disponibilidad al momento de reservar.")
+    assert "*1. Uno*" in client and "*2. Dos*" in client and "comisión" not in client.lower() and "Filtros" not in client and client.rstrip().endswith("Precio vigente hoy; se confirma al reservar.")
 
 
 def test_a_package_commission_is_per_person_like_its_price_and_a_search_with_no_match_has_nothing_to_forward():
     package = portal_quotes.clean_result({"ok": True, "hotels": [hotel("Riu", 17389.0, price_basis="per_person", commission_amount=4080.0)], "flight": []})
-    agent, client = portal_quotes.render_messages(request_for(mode="packages", origin="Ciudad de Mexico"), package)
-    assert "🧾 Tu comisión $4,080 MXN (23 %) por persona" in agent and "comisión" not in client.lower()
+    (agent,) = portal_quotes.render_messages(request_for(mode="packages", origin="Ciudad de Mexico"), package)      # a package search is ONE message: the text for the client comes when they pick one
+    assert "💰 $34,778 en total" in agent and "🧾 Te deja $8,160" in agent                                          # 4,080 per person x 2 adults
     none = portal_quotes.render_messages(request_for(filters={"min_stars": 5}), portal_quotes.clean_result({"ok": True, "hotels": [hotel("Cuatro")], "flight": []}))
     assert len(none) == 1 and "Filtros: 5 estrellas." in none[0] and "Ninguna cumple esos filtros" in none[0]
 
