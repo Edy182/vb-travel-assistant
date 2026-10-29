@@ -62,3 +62,13 @@ Use a dedicated sub-account for the first tests: if the portal flags automation,
 - Hotel-only and packages take one results page; "Ver más" buttons are not clicked.
 - Whether HotelDO's protection tolerates this is exactly what the test measures. If it blocks, the next step is to ask HotelDO to authorise the agent or give an API, not to work around the block.
 - Next steps if the test works: a job queue so the bot can request a search and the open browser picks it up (needs a server change, to be approved separately), and one extension per portal.
+
+## Signing and updating the Firefox build without doing it by hand (2026-10-28)
+
+`python browser_assistant/sign_firefox.py` builds the Firefox zip, uploads it to addons.mozilla.org as an **unlisted** version (self-distributed, never in the store), waits for Mozilla's signature, downloads the signed `.xpi` into `browser_assistant/signed/` and rewrites `signed/updates.json`. Commit those two files and deploy `staff-bot-web`: it serves them at `/extension/updates.json` and `/extension/voyage-assistant-<version>.xpi`, and every Firefox that has the extension installed asks that address (the manifest's `gecko.update_url`) about once a day and updates itself.
+
+- **Credentials:** an API key and secret from https://addons.mozilla.org/en-US/developers/addon/api/key/ , in the environment or in the project's `.env` as `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. Never printed, never committed.
+- **Every version is signed once:** raise `version` in both manifests before signing again (the script says so when Mozilla answers 409).
+- **The first signed build that has `update_url` (0.9.2) must be installed by hand once**; from then on the updates arrive by themselves. An installed copy keeps the `update_url` it was installed with.
+- **Not verified:** whether Firefox for Android updates an extension installed from a file by the hidden menu (the Extension Workshop page does not say); the signing script itself has been tested only on its pure parts (token, upload body, update manifest) and never against Mozilla, because it needs the API key.
+- Chrome has no equivalent here: it is reloaded by hand (the store's unlisted publication would update it by itself: $5 once and a review of a few days).

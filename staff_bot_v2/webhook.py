@@ -48,7 +48,7 @@ from urllib.parse import quote
 
 from flask import Flask, Response, abort, g, jsonify, request, session
 
-from staff_bot_v2 import alerts, chat_upload, download_links, inbound, outbound
+from staff_bot_v2 import alerts, chat_upload, download_links, extension_updates, inbound, outbound
 from staff_bot_v2 import person_numbers, portal_quotes
 from staff_bot_v2 import meta_whatsapp as meta_whatsapp_module
 from staff_bot_v2.respond import lookup_destination
@@ -343,6 +343,15 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
             return jsonify(portal_quotes.receive_result(db(), job_id, token, request.get_json(silent=True)))
         except portal_quotes.PortalQuoteError as error:
             return jsonify({"error": str(error)}), error.status
+
+    @app.get("/extension/<name>")
+    def extension_file(name: str):
+        """What an installed Firefox asks for to update the Voyage extension by itself: the update manifest and the signed versions (public by design; only those names exist)."""
+        found = extension_updates.read(name)
+        if found is None:
+            return Response("not found", status=404)
+        content, mime = found
+        return Response(content, mimetype=mime, headers={"Cache-Control": "no-cache" if name == "updates.json" else "public, max-age=3600"})
 
     @app.get("/subir/<token>")
     def upload_form(token: str):
