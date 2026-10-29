@@ -272,6 +272,24 @@ def test_the_flight_sidebar_is_ticked_like_a_person_would_and_the_filtered_list_
     assert out["filtering"]["applied"] == ["NONE", "Aeroméxico"] and out["filtering"]["missing"] == ["TLC"]              # a box that is not there is reported, not guessed
 
 
+# The real portal shows a loader as soon as a box is ticked and redraws the list about ten seconds later (measured 2026-10-29); here, a second. The old code went on at the first change (the loader itself) and read the old list.
+SLOW_FLIGHT_SCRIPT = FILTERABLE_FLIGHT_SCRIPT.replace(
+    'document.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => setTimeout(draw, 50)));',
+    '''document.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => {
+  const loader = document.createElement("div"); loader.className = "loader-modal-content"; loader.textContent = "Cargando"; document.body.appendChild(loader);
+  setTimeout(() => { draw(); loader.remove(); }, 1200);
+}));''')
+
+
+def test_the_filtered_list_is_read_after_the_portals_loader_goes_not_at_the_first_change(browser):
+    assert SLOW_FLIGHT_SCRIPT != FILTERABLE_FLIGHT_SCRIPT
+    page = _page(browser, FILTERABLE_FLIGHT_PAGE)
+    page.evaluate(SLOW_FLIGHT_SCRIPT)
+    out = page.evaluate("VoyagePage.waitAndExtractFlights(3000, {filters: {stops: ['NONE'], airlines: ['Aeroméxico']}})")
+    assert out["ok"] is True and out["filtering"]["applied"] == ["NONE", "Aeroméxico"]
+    assert [(f["legs"][0]["airline"], f["legs"][0]["stops"]) for f in out["flights"]] == [("Aeroméxico", "Directo")]    # the list the portal redrew, not the stale one with the three flights
+
+
 FARES_PAGE = """
 <div id="list"></div><div id="modal"></div>
 """
