@@ -12,6 +12,7 @@ from staff_bot_v2.storage import LocalDiskStorage
 def signed(tmp_path, monkeypatch):
     (tmp_path / "updates.json").write_text(json.dumps({"addons": {}}), encoding="utf-8")
     (tmp_path / "voyage-assistant-0.9.2.xpi").write_bytes(b"PK-signed-bytes")
+    (tmp_path / "voyage-assistant-0.9.2-chrome.zip").write_bytes(b"PK-chrome-bytes")
     (tmp_path / "secret.txt").write_text("not for the web", encoding="utf-8")
     monkeypatch.setattr(extension_updates, "SIGNED_DIR", tmp_path)
     return tmp_path
@@ -20,6 +21,8 @@ def signed(tmp_path, monkeypatch):
 def test_only_the_manifest_and_the_signed_versions_are_read(signed):
     assert extension_updates.read("updates.json") == (b'{"addons": {}}', "application/json")
     assert extension_updates.read("voyage-assistant-0.9.2.xpi") == (b"PK-signed-bytes", "application/x-xpinstall")
+    assert extension_updates.read("voyage-assistant-0.9.2-chrome.zip") == (b"PK-chrome-bytes", "application/zip")
+    assert extension_updates.read("voyage-assistant-0.9.2-chrome.zip/../secret.txt") is None and extension_updates.read("voyage-assistant-0.9.9-chrome.zip") is None and extension_updates.read("voyage-assistant-0.9.2-chrome.zip.txt") is None
     for name in ("secret.txt", "../secret.txt", r"..\secret.txt", "voyage-assistant-0.9.2.xpi/../secret.txt", "voyage-assistant-9.9.9.xpi", "voyage-assistant-0.9.xpi", "UPDATES.JSON", "", "updates.json.bak"):
         assert extension_updates.read(name) is None, name
 
