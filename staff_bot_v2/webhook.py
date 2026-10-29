@@ -48,7 +48,7 @@ from urllib.parse import quote
 
 from flask import Flask, Response, abort, g, jsonify, request, session
 
-from staff_bot_v2 import alerts, chat_upload, download_links, extension_updates, inbound, outbound
+from staff_bot_v2 import alerts, chat_upload, download_links, extension_updates, inbound, open_link, outbound
 from staff_bot_v2 import person_numbers, portal_quotes
 from staff_bot_v2 import meta_whatsapp as meta_whatsapp_module
 from staff_bot_v2.respond import lookup_destination
@@ -343,6 +343,14 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
             return jsonify(portal_quotes.receive_result(db(), job_id, token, request.get_json(silent=True)))
         except portal_quotes.PortalQuoteError as error:
             return jsonify({"error": str(error)}), error.status
+
+    @app.get("/abrir/<host>")
+    def open_in_firefox(host: str):
+        """The page the one-tap search link points to: it takes the link to Firefox on Android (document 55). Static; the job travels in the fragment, which this server never receives."""
+        html = open_link.page(host)
+        if html is None:
+            return Response("not found", status=404)
+        return Response(html, mimetype="text/html", headers=open_link.HEADERS)
 
     @app.get("/extension/<name>")
     def extension_file(name: str):

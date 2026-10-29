@@ -395,6 +395,12 @@ def build_link(host: str, job_id: int, token: str, request: dict, base_url: str)
     return f"https://{host}/#v={encoded}"
 
 
+def build_open_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
+    """The link the bot sends: the same search as `build_link`, behind the page that opens it in Firefox (`open_link`). The payload keeps travelling in the fragment, so no server sees it."""
+    plain = build_link(host, job_id, token, request, base_url)
+    return f"{base_url.rstrip('/')}/abrir/{host}#v={plain.split('#v=', 1)[1]}"
+
+
 # ----------------------------------------------------------------------------- the result
 
 def _number(value, low: float, high: float) -> float:

@@ -333,8 +333,8 @@ class AgentTools:
             job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
-        link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
-        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
+        link = portal_quotes.build_open_link(host, job_id, token, request, self.base_url)
+        self._say_as_is("Toca el enlace para buscar en HotelDO. Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
                       + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
                       + (f"\n\n{filter_note}" if filter_note else "")
                       + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))
@@ -391,8 +391,8 @@ class AgentTools:
             job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
-        link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
-        self._say_as_is("Toca el enlace para ver las tarifas de ese vuelo en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link)
+        link = portal_quotes.build_open_link(host, job_id, token, request, self.base_url)
+        self._say_as_is("Toca el enlace para ver las tarifas de ese vuelo en HotelDO. Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link)
         self.changed = True
         self.portal_link_sent = True
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code, and the fares arrive on WhatsApp after they tap it: write NOTHING more"}
