@@ -509,17 +509,21 @@ def _money(amount: float, currency: str) -> str:
     return f"${round(amount):,} {currency}"
 
 
+def _leg_line(leg: dict, label: str, *, airline: bool = False) -> str:
+    later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
+    stops = f" · {leg['stops'].lower()}" if leg["stops"] else ""
+    icon = "🛬" if label == "Regreso" else "🛫"
+    return f"{icon} {label}: {(leg['airline'] + ' ') if airline and leg['airline'] else ''}{leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}"
+
+
 def _option_lines(option: dict, total_line: str) -> list[str]:
-    lines = []
-    for j, leg in enumerate(option["legs"]):
-        label = "Ida" if j == 0 else "Regreso"
-        later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
-        stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
-        lines.append(f"   {label}: {leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
+    """The legs of one flight option, its luggage and the price line, in the same block style as a hotel's (emoji per fact, no indentation)."""
+    lines = [_leg_line(leg, "Ida" if j == 0 else "Regreso") for j, leg in enumerate(option["legs"])]
     baggage = option["legs"][0]["baggage"]
     if baggage:
-        lines.append("   Equipaje: " + ", ".join(baggage).lower())
-    lines.append(total_line)
+        lines.append("🧳 Equipaje: " + ", ".join(baggage).lower())
+    if total_line:
+        lines.append(total_line)
     return lines
 
 
@@ -530,18 +534,18 @@ def _render_fares(request: dict, result: dict) -> str:
     sig = request["faresFor"]
     airline = " / ".join(dict.fromkeys(leg.get("airline") for leg in sig["legs"] if leg.get("airline"))) or "Vuelo"
     first = sig["legs"][0]
-    lines = [f"Tarifas del vuelo de {airline} ({first['from']} {first['depart']} → {first['to']} {first['arrive']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])}, {who}):", ""]
+    lines = [f"*Tarifas del vuelo de {airline}*", f"{first['from']} {first['depart']} → {first['to']} {first['arrive']} · {_date_range(request['checkIn'], request['checkOut'])} · {who}"]
     for i, item in enumerate(fares["items"], start=1):
         cabin = f" · {item['cabin']}" if item["cabin"] else ""
-        lines.append(f"{i}) {item['name']}{cabin}")
+        lines += ["", f"*{i}. {item['name']}{cabin}*"]
         if minors:
-            lines.append("   Ya incluida en el precio del vuelo" if not item["extra"] else f"   +{_money(item['extra'], fares['currency'])} por persona sobre el precio del vuelo")
+            lines.append("💰 Ya incluida en el precio del vuelo" if not item["extra"] else f"💰 +{_money(item['extra'], fares['currency'])} por persona sobre el precio del vuelo")
         else:
             total = fares["base_total"] + item["extra"] * adults
-            lines.append(f"   Total {_money(total, fares['currency'])}" + (f" (+{_money(item['extra'], fares['currency'])} por persona)" if item["extra"] else " (la tarifa del precio de la lista)"))
-        lines.append("   Equipaje incluido: " + (", ".join(item["baggage"]).lower() if item["baggage"] else "solo lo que cabe bajo el asiento (mochila)"))
+            lines.append(f"💰 Total {_money(total, fares['currency'])}" + (f" (+{_money(item['extra'], fares['currency'])} por persona)" if item["extra"] else " (la tarifa del precio de la lista)"))
+        lines.append("🧳 Equipaje incluido: " + (", ".join(item["baggage"]).lower() if item["baggage"] else "solo lo que cabe bajo el asiento (mochila)"))
     if minors:
-        lines.append("\n(El total con menores se confirma al reservar.)")
+        lines += ["", "(El total con menores se confirma al reservar.)"]
     lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
     return "\n".join(lines)
 
@@ -560,8 +564,7 @@ def _render_flights(request: dict, result: dict) -> str:
             return "\n".join(lines[:-1] + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a buscar."])
     for i, option in enumerate(sorted(options, key=lambda f: f["price_total"])[:OPTIONS_SHOWN], start=1):
         airlines = " / ".join(dict.fromkeys(leg["airline"] for leg in option["legs"] if leg["airline"])) or "Vuelo"
-        lines.append(f"{i}) {airlines}")
-        lines += _option_lines(option, f"   Total {_money(option['price_total'], option['currency'])} ({who})")
+        lines += ["", f"*{i}. {airlines}*"] + _option_lines(option, f"💰 Total {_money(option['price_total'], option['currency'])} ({who})")
     lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
     return "\n".join(lines)
 
@@ -646,28 +649,24 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
             lines.append(f"🧾 Tu comisión {money(hotel['commission_amount'])} ({round(hotel['commission_amount'] / hotel['price_client'] * 100)} %)" + (" por persona" if per_person else ""))
     legs = result["flight"]
     if legs:
-        lines += ["", "Vuelo (referencia del portal):"]
+        lines += ["", "✈️ *Vuelo (referencia del portal)*"]
         for i, leg in enumerate(legs):
-            label = "Vuelo" if len(legs) == 1 else ("Ida" if i == 0 else "Regreso" if i == 1 else f"Tramo {i + 1}")
-            later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
-            stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
-            lines.append(f"{label}: {(leg['airline'] + ' ') if leg['airline'] else ''}{leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
+            lines.append(_leg_line(leg, "Vuelo" if len(legs) == 1 else ("Ida" if i == 0 else "Regreso" if i == 1 else f"Tramo {i + 1}"), airline=True))
         baggage = [", ".join(leg["baggage"]) for leg in legs]
         if all(baggage) and len(set(baggage)) == 1:
-            lines.append("Equipaje: " + baggage[0][0].lower() + baggage[0][1:])
+            lines.append("🧳 Equipaje: " + baggage[0][0].lower() + baggage[0][1:])
         lines.append("(Es el vuelo de la combinación que eligió el portal: confírmalo para el hotel que escoja el cliente.)")
     options = result.get("flight_options") or []
     if options:
         flight_filters = {k: v for k, v in all_filters.items() if k in FLIGHT_FILTER_KEYS}
         offered = apply_flight_filters(options, flight_filters) if flight_filters else options
         base = f" con {result['base_hotel']}" if result.get("base_hotel") else ""
-        lines += ["", f"Otras opciones de vuelo (precio total del paquete{base}, {who}):" + (f" Filtros: {describe_flight_filters(flight_filters)}." if flight_filters else "")]
+        lines += ["", f"✈️ *Otras opciones de vuelo* (precio total del paquete{base}, {who})"] + ([f"Filtros: {describe_flight_filters(flight_filters)}."] if flight_filters else [])
         if not offered:
             lines.append("Ninguna opción de vuelo cumple esos filtros.")
         for i, option in enumerate(sorted(offered, key=lambda f: f["price_total"])[:MAX_PACKAGE_FLIGHTS_SHOWN], start=1):
-            lines.append(f"{i}) {' / '.join(dict.fromkeys(leg['airline'] for leg in option['legs'] if leg['airline'])) or 'Vuelo'}")
-            lines += _option_lines(option, f"   Paquete {_money(option['price_total'], option['currency'])}")
-        lines.append("(El precio cambia el paquete completo: el hotel que elija el cliente puede variar.)")
+            lines += ["", f"*Vuelo {i} · {' / '.join(dict.fromkeys(leg['airline'] for leg in option['legs'] if leg['airline'])) or 'Vuelo'}*"] + _option_lines(option, f"💰 Paquete {_money(option['price_total'], option['currency'])}")
+        lines += ["", "(El precio cambia el paquete completo: el hotel que elija el cliente puede variar.)"]
     lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
     return "\n".join(lines)
 
@@ -755,7 +754,7 @@ def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int 
     who = f"{adults} adulto{'' if adults == 1 else 's'}"
     details = " · ".join(x for x in ("⭐" * chosen_hotel["stars"] if chosen_hotel["stars"] else "", chosen_hotel["board"], "Cancelación gratis" if chosen_hotel["free_cancellation"] else "") if x)
     airlines = " / ".join(dict.fromkeys(leg["airline"] for leg in legs if leg.get("airline"))) or "Vuelo"
-    flight_lines = ([f"✈️ {airlines}"] + [line.strip() for line in _option_lines({"legs": legs}, "")[:-1]]) if legs else []
+    flight_lines = ([f"✈️ *{airlines}*"] + _option_lines({"legs": legs}, "")) if legs else []
     money = lambda amount: _money(amount, currency)   # noqa: E731
     shared = [f"*{chosen_hotel['hotel_name']}*"] + ([details] if details else []) + flight_lines
     price_line = f"💰 Total aproximado {money(total)} para {who} ({money(round(total / adults))} por persona, impuestos incluidos)"

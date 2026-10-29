@@ -352,7 +352,7 @@ def test_a_flight_result_is_rebuilt_and_written_cheapest_first_with_the_price_of
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(9000.0, "Viva"), flight_option()]})
     text = outbox(conn, tenant, person)[0]
     assert "opciones de vuelo de Ciudad de Mexico a Cancún" in text and text.index("Aeroméxico") < text.index("Viva")
-    assert "Ida: MEX 20:05 → CUN 23:38, directo" in text and "Total $6,687 MXN (2 adultos)" in text and "Equipaje: mochila" in text
+    assert "🛫 Ida: MEX 20:05 → CUN 23:38 · directo" in text and "Total $6,687 MXN (2 adultos)" in text and "Equipaje: mochila" in text
 
 
 FLIGHT_ASK = {"max_stops": 0, "airlines": ["Aeroméxico"], "airports": ["mex"], "baggage": "checked"}
@@ -445,7 +445,7 @@ def test_the_message_of_a_package_lists_the_other_flights_with_the_total_of_the_
                                                        "flight_options": [flight_option(36693.0), flight_option(37000.0, stops="1 Escala"), flight_option(38167.0, "Viva")], "base_hotel": "Riu Ventura"})
     text = outbox(conn, tenant, person)[0]
     assert "Cinco" in text and "Filtros: ." not in text                                                          # the flight filter is not a hotel filter
-    assert "Otras opciones de vuelo (precio total del paquete con Riu Ventura, 2 adultos): Filtros: directo." in text
+    assert "✈️ *Otras opciones de vuelo* (precio total del paquete con Riu Ventura, 2 adultos)\nFiltros: directo." in text
     assert "Paquete $36,693 MXN" in text and "Paquete $38,167 MXN" in text and "$37,000" not in text            # the one-stop option is out
     assert text.index("Aeroméxico") < text.index("Viva")
 
@@ -515,8 +515,8 @@ def test_the_fares_of_a_flight_are_rebuilt_and_written_with_the_total_of_each_fa
     job_id, token = portal_quotes.create_job(conn, tenant, person, request)
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "fares": fares_payload()})
     text = outbox(conn, tenant, person)[-1]
-    assert "Tarifas del vuelo de Aeroméxico (MEX 20:05 → CUN 23:38" in text and "2 adultos" in text
-    assert "1) Light · Económica" in text and "Total $6,687 MXN (la tarifa del precio de la lista)" in text
+    assert "*Tarifas del vuelo de Aeroméxico*\nMEX 20:05 → CUN 23:38" in text and "2 adultos" in text
+    assert "*1. Light · Económica*" in text and "Total $6,687 MXN (la tarifa del precio de la lista)" in text
     assert "Total $8,137 MXN (+$725 MXN por persona)" in text                                          # 6,687 + 725 x 2 adults: the dialog's own total on the live portal
     assert "Total $8,823 MXN (+$1,068 MXN por persona)" in text and "Equipaje incluido: mochila, equipaje de mano" in text and "solo lo que cabe bajo el asiento" in text
     with pytest.raises(portal_quotes.PortalQuoteError):
