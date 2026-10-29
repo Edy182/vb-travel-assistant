@@ -153,13 +153,16 @@ def test_a_result_is_stored_once_and_written_to_the_persons_whatsapp(conn, who):
     job_id, token = portal_quotes.create_job(conn, tenant, person, request)
     assert portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel("Caro", 30000), hotel("Barato", 5000)], "flight": []}) == {"status": "received"}
     rows = outbox(conn, tenant, person)
-    assert len(rows) == 1 and rows[0][0] == number and rows[0][1] == "text" and rows[0][3] == f"portal_quote:{job_id}:0"
+    assert len(rows) == 2 and rows[0][0] == number and rows[0][1] == "text" and [r[3] for r in rows] == [f"portal_quote:{job_id}:0", f"portal_quote:{job_id}:1"]
     text = rows[0][2]["body"]
-    assert text.index("Barato") < text.index("Caro") and "Total desde $5,000 MXN (impuestos incluidos)" in text and "12 de noviembre de 2026" in text
+    assert text.index("Barato") < text.index("Caro") and "Total $5,000 MXN (impuestos incluidos)" in text and "12 al 17 de noviembre de 2026" in text and "*1. Barato*" in text
+    assert "Tu comisión $1,905 MXN (38 %)" in text and "Abajo va la copia para tu cliente, sin tu comisión." in text      # the person's own message
+    client = rows[1][2]["body"]
+    assert client.startswith("Hola, estas son las opciones de hotel para Cancún") and "*1. Barato*" in client and "comisión" not in client.lower()   # the copy to forward never shows it
     assert job_status(conn, job_id) == ("received", True)
     with pytest.raises(PortalQuoteError) as again:                    # the same token cannot post twice
         portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
-    assert again.value.status == 409 and len(outbox(conn, tenant, person)) == 1
+    assert again.value.status == 409 and len(outbox(conn, tenant, person)) == 2
 
 
 def test_a_wrong_token_or_a_missing_job_is_the_same_404_and_changes_nothing(conn, who):
@@ -226,7 +229,7 @@ PACKAGE = {"ok": True, "hotels": [hotel("Riu", 17389, price_basis="per_person")]
 
 def test_a_package_is_priced_per_person_with_a_total_only_when_no_minor_travels_and_shows_the_flight():
     text = portal_quotes.render_result(request_for(mode="packages", origin="Ciudad de Mexico"), portal_quotes.clean_result(PACKAGE))
-    assert "paquete de vuelo y hotel" in text and "Desde $17,389 MXN por persona (impuestos incluidos)" in text and "(2 personas: $34,778 MXN)" in text
+    assert "paquete de vuelo y hotel" in text and "💰 $17,389 MXN por persona (impuestos incluidos)" in text and "(2 personas: $34,778 MXN)" in text
     assert "Ida: Aeroméxico MEX 21:00 → CUN 00:32 (+1 día), directo" in text and "Regreso: Aeroméxico CUN 10:34 → NLU 11:56" in text
     assert "Equipaje: incluye una mochila o bolsa, No incluye equipaje de mano" in text and text.rstrip().endswith("Precios sujetos a disponibilidad al momento de reservar.")
     with_minor = portal_quotes.render_result(request_for(mode="packages", origin="Ciudad de Mexico", child_ages=[5]), portal_quotes.clean_result(PACKAGE))
@@ -236,7 +239,7 @@ def test_a_package_is_priced_per_person_with_a_total_only_when_no_minor_travels_
 def test_only_the_five_cheapest_are_shown_and_a_hotel_search_has_no_flight_block():
     result = portal_quotes.clean_result({"ok": True, "hotels": [hotel(f"H{i}", 1000 + i) for i in range(8)], "flight": []})
     text = portal_quotes.render_result(request_for(), result)
-    assert "5) H4" in text and "H5" not in text and "Vuelo" not in text
+    assert "*5. H4*" in text and "H5" not in text and "Vuelo" not in text
 
 
 # --- the web route ---
@@ -258,7 +261,7 @@ def test_the_route_takes_the_bearer_token_and_answers_without_cors_headers(conn,
     reply = site.post(job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
     assert reply.status_code == 200 and reply.get_json() == {"status": "received"} and "Access-Control-Allow-Origin" not in reply.headers
     assert site.post(job_id, token, {"ok": True, "hotels": [hotel()]}).status_code == 409
-    assert len(outbox(conn, tenant, person)) == 1
+    assert len(outbox(conn, tenant, person)) == 2
 
 
 def test_the_route_refuses_a_body_that_is_not_json_or_too_large(conn, who):
@@ -269,3 +272,38 @@ def test_the_route_refuses_a_body_that_is_not_json_or_too_large(conn, who):
     huge = {"ok": True, "hotels": [hotel()], "pad": "x" * (portal_quotes.MAX_RESULT_BYTES + 10)}
     assert site.post(job_id, token, huge).status_code == 413
     assert job_status(conn, job_id) == ("link_sent", False)
+
+
+# --- the messages: one for the person (with the commission), one to forward to the client (without it) ---
+
+def test_the_persons_message_shows_the_commission_and_the_forward_copy_never_does():
+    result = portal_quotes.clean_result({"ok": True, "hotels": [hotel("Uno", 20000.0, commission_amount=3200.0, stars=5, free_cancellation=False), hotel("Dos", 30000.0, commission_amount=0.0, board="")], "flight": []})
+    agent, client = portal_quotes.render_messages(request_for(), result)
+    assert agent.startswith("*Opciones de hotel en Cancún*\n12 al 17 de noviembre de 2026 · 5 noches · 2 adultos")
+    assert "*1. Uno*\n⭐⭐⭐⭐⭐ · Todo Incluido\n💰 Total $20,000 MXN (impuestos incluidos)\n🧾 Tu comisión $3,200 MXN (16 %)" in agent
+    assert "*2. Dos*\n⭐⭐⭐⭐ · Cancelación gratis\n💰 Total $30,000 MXN" in agent and agent.count("Tu comisión") == 1                 # no commission line when the portal gave none
+    assert "★" not in agent + client
+    assert "*1. Uno*" in client and "*2. Dos*" in client and "comisión" not in client.lower() and "Filtros" not in client and client.rstrip().endswith("Precios sujetos a disponibilidad al momento de reservar.")
+
+
+def test_a_package_commission_is_per_person_like_its_price_and_a_search_with_no_match_has_nothing_to_forward():
+    package = portal_quotes.clean_result({"ok": True, "hotels": [hotel("Riu", 17389.0, price_basis="per_person", commission_amount=4080.0)], "flight": []})
+    agent, client = portal_quotes.render_messages(request_for(mode="packages", origin="Ciudad de Mexico"), package)
+    assert "🧾 Tu comisión $4,080 MXN (23 %) por persona" in agent and "comisión" not in client.lower()
+    none = portal_quotes.render_messages(request_for(filters={"min_stars": 5}), portal_quotes.clean_result({"ok": True, "hotels": [hotel("Cuatro")], "flight": []}))
+    assert len(none) == 1 and "Filtros: 5 estrellas." in none[0] and "Ninguna cumple esos filtros" in none[0]
+
+
+def test_dates_are_written_as_one_range_when_the_month_is_the_same():
+    assert portal_quotes._date_range("2026-12-12", "2026-12-17") == "12 al 17 de diciembre de 2026"
+    assert portal_quotes._date_range("2026-11-28", "2026-12-03") == "28 de noviembre al 3 de diciembre de 2026"
+    assert portal_quotes._date_range("2026-12-28", "2027-01-03") == "28 de diciembre de 2026 al 3 de enero de 2027"
+
+
+def test_refining_gives_the_two_messages_and_the_note_goes_in_the_persons_own(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, portal_quotes.clean_request(ASK, today=TODAY))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel("Cinco", 9000.0, stars=5), hotel("Tres", 5000.0, stars=3)], "flight": []})
+    text, _ = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
+    mine, client = text.split(portal_quotes.MESSAGE_BREAK)
+    assert "Tu comisión" in mine and "Cinco" in mine and "Tres" not in mine and "comisión" not in client.lower() and client.startswith("Hola")

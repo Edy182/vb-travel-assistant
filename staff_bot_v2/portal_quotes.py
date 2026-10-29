@@ -559,39 +559,84 @@ def _render_flights(request: dict, result: dict) -> str:
     return "\n".join(lines)
 
 
+MESSAGE_BREAK = "\n\n\u241e\n\n"   # separates the messages of one answer when they travel as a single text (refining)
+
+
+def _date_range(check_in: str, check_out: str) -> str:
+    first, last = date.fromisoformat(check_in), date.fromisoformat(check_out)
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{first.day} al {last.day} de {MONTHS[last.month - 1]} de {last.year}"
+    if first.year == last.year:
+        return f"{first.day} de {MONTHS[first.month - 1]} al {last.day} de {MONTHS[last.month - 1]} de {last.year}"
+    return f"{_long_date(check_in)} al {_long_date(check_out)}"
+
+
+def render_messages(request: dict, result: dict) -> list[str]:
+    """The answer as the messages the person gets: for a hotel or package search, one for THEM (with the commission of each option) and one to forward to the client (the same options without it,
+    so a forward by mistake never shows the commission); for the rest, one."""
+    agent = render_result(request, result)
+    if not result["ok"] or request["mode"] == "flights":
+        return [agent]
+    client = _render_hotel_search(request, result, for_agent=False)
+    if not client:   # nothing met the filters: there is nothing to forward
+        return [agent]
+    return [agent + "\n\n👇 Abajo va la copia para tu cliente, sin tu comisión.", client]
+
+
+def _with_note(request: dict, result: dict, note: str) -> str:
+    """The messages as one text, the note (what could not be done) at the end of the first one, which is the person's own."""
+    messages = render_messages(request, result)
+    messages[0] += note
+    return MESSAGE_BREAK.join(messages)
+
+
 def render_result(request: dict, result: dict) -> str:
     """The options as the person reads them on WhatsApp. Built by code from the stored result: the portal's own "Final cliente" figure, cheapest first, the flight of a package as the portal showed it."""
     if not result["ok"]:
         return FAILURES[result["reason"]]
     if request["mode"] == "flights":
         return _render_fares(request, result) if request.get("faresFor") else _render_flights(request, result)
+    return _render_hotel_search(request, result, for_agent=True)
+
+
+def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str:
+    """The options of a hotel or package search. `for_agent`: the person's own message (the filters, the notes, and the commission of each option); otherwise the copy to forward to the client (a greeting and the
+    options, nothing about the agency's earnings). Empty text when the client copy would have nothing to show."""
     adults, children = request["adults"], len(request["childAges"])
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
     what = "paquete de vuelo y hotel" if request["mode"] == "packages" else "hotel"
-    lines = [f"Hola, estas son las opciones de {what} para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):", ""]
+    if for_agent:
+        header = [f"*Opciones de {what} en {request['destination']}*", f"{_date_range(request['checkIn'], request['checkOut'])} · {nights} noches · {who}"]
+    else:
+        header = [f"Hola, estas son las opciones de {what} para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):"]
+    lines = list(header)
     all_filters = request.get("filters") or {}
     filters = {k: v for k, v in all_filters.items() if k not in FLIGHT_FILTER_KEYS}   # the flight filters narrow the alternative flights, not the hotels
     candidates, notes = apply_filters(result["hotels"], filters, adults=adults, minors=children) if filters else (result["hotels"], [])
     if filters:
         counted = f" De {len(result['hotels'])} opciones, {len(candidates)} cumplen." if len(candidates) != len(result["hotels"]) else ""   # when the portal already applied them, every option met them
-        lines[1:1] = [f"Filtros: {describe_filters(filters)}.{counted}"] + notes
+        if for_agent:
+            lines += [f"Filtros: {describe_filters(filters)}.{counted}"] + notes
         if not candidates:
-            return "\n".join(lines[:-1] + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."])
+            return "\n".join(lines + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."]) if for_agent else ""
     shown = sorted(candidates, key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
     for i, hotel in enumerate(shown, start=1):
-        stars = " " + "★" * hotel["stars"] if hotel["stars"] else ""
-        board = f" · {hotel['board']}" if hotel["board"] else ""
+        money = lambda amount: _money(amount, hotel["price_currency"])   # noqa: E731
+        details = " · ".join(x for x in ("⭐" * hotel["stars"] if hotel["stars"] else "", hotel["board"], "Cancelación gratis" if hotel["free_cancellation"] else "") if x)
         taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
-        lines.append(f"{i}) {hotel['hotel_name']}{stars}{board}")
-        if hotel["price_basis"] == "per_person":
-            lines.append(f"   Desde {_money(hotel['price_client'], hotel['price_currency'])} por persona{taxes}")
+        per_person = hotel["price_basis"] == "per_person"
+        lines += ["", f"*{i}. {hotel['hotel_name']}*"] + ([details] if details else [])
+        if per_person:
+            lines.append(f"💰 {money(hotel['price_client'])} por persona{taxes}")
             if not children and adults > 1:
-                lines.append(f"   ({adults} personas: {_money(round(hotel['price_client']) * adults, hotel['price_currency'])})")
+                lines.append(f"({adults} personas: {money(round(hotel['price_client']) * adults)})")
             if children:
-                lines.append("   (el precio con menores se confirma al reservar)")
+                lines.append("(el precio con menores se confirma al reservar)")
         else:
-            lines.append(f"   Total desde {_money(hotel['price_client'], hotel['price_currency'])}{taxes}")
+            lines.append(f"💰 Total {money(hotel['price_client'])}{taxes}")
+        if for_agent and hotel["commission_amount"]:   # «Tu Comisión» of the portal's card: the whole stay in a hotel, per person in a package
+            lines.append(f"🧾 Tu comisión {money(hotel['commission_amount'])} ({round(hotel['commission_amount'] / hotel['price_client'] * 100)} %)" + (" por persona" if per_person else ""))
     legs = result["flight"]
     if legs:
         lines += ["", "Vuelo (referencia del portal):"]
@@ -649,8 +694,9 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             found = cur.fetchone()
             number = found[0] if found else None
     if number:
-        for i, message in enumerate(wording.text_messages(render_result(request, result))):
-            outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": message.body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
+        parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
+        for i, body in enumerate(parts):
+            outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
     return {"status": "received" if result["ok"] else "failed"}
 
@@ -705,7 +751,7 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
         request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
         if filters:
             request["filters"] = filters
-        return render_result(request, result) + foreign_note, None
+        return _with_note(request, result, foreign_note), None
     package_installments = bool(filters.get("pay_in_installments")) and request.get("mode") == "packages"
     if package_installments:   # never tried on the package pages: said, not applied
         filters = {k: v for k, v in filters.items() if k != "pay_in_installments"}
@@ -715,4 +761,4 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
     if filters:
         request["filters"] = filters
     installments_note = "\n\n" + NO_INSTALLMENTS_IN_PACKAGES if package_installments else ""
-    return render_result(request, result) + installments_note + foreign_note, None
+    return _with_note(request, result, installments_note + foreign_note), None
