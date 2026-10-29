@@ -381,7 +381,7 @@ def test_the_code_checks_again_the_stops_the_airline_and_the_airport_of_what_arr
     assert portal_quotes.apply_flight_filters(options, {"airlines": ["viva"]}) == [viva]                  # by name, without caring for case or accents
     assert portal_quotes.apply_flight_filters(options, {"airlines": ["Aeroméxico"], "max_stops": 0}) == [direct]
     assert portal_quotes.apply_flight_filters(options, {"airports": ["MEX"]}) == options and portal_quotes.apply_flight_filters(options, {"airports": ["NLU"]}) == []
-    assert portal_quotes.apply_flight_filters(options, {"baggage": "checked"}) == options                 # the luggage is the portal's to filter, not checked here
+    assert portal_quotes.apply_flight_filters(options, {"baggage": "checked"}) == []                      # these legs say they have only the backpack: they fail a luggage filter (a leg that does not say passes: next test)
 
 
 def test_the_message_of_a_filtered_flight_search_says_the_filters_and_the_counts(conn, who):
@@ -781,3 +781,32 @@ def test_the_airports_they_name_win_over_the_citys_both_ways():
     asked = package_request(filters={"airports": ["NLU", "TLC"]})
     assert portal_packages.flight_plan(asked, with_toluca)["shift"] == 0.0 and "regresa a Toluca" in portal_quotes.render_result(asked, with_toluca)       # they named Toluca: it is theirs to accept
     assert portal_packages.flight_plan(package_request(), with_toluca)["warning"].startswith("⚠️ Ningún vuelo del portal sale de Ciudad de Mexico")             # without naming it, Toluca is out
+
+
+# --- the flight the prices include must meet the luggage (and every other filter) too ---
+
+def test_a_luggage_filter_holds_the_flight_the_prices_include_to_it_and_the_prices_move_to_a_flight_that_has_it():
+    """Live portal, 2026-10-29: ticking «Equipaje de mano» in a package's picker leaves the portal's own flight pinned on top with the backpack only; every other option has the hand luggage, with its real total."""
+    backpack = [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]
+    with_hand = lambda legs: [{**leg, "baggage": ["Mochila", "Equipaje de mano"]} for leg in legs]   # noqa: E731
+    cheap = with_hand([reference_leg("MEX", "CUN", "18:55", "22:31"), reference_leg("CUN", "MEX", "06:01", "07:35")])
+    dear = with_hand([reference_leg("NLU", "CUN", "13:30", "16:56", "Viva"), reference_leg("CUN", "NLU", "10:34", "11:56", "Viva")])
+    hotels = [{**card("Uno", stars=4, price=5000.0, basis="per_person"), "commission_amount": 300.0}]
+    result = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": backpack, "flight_options": [option_of(10000.0, *backpack), option_of(11080.0, *cheap), option_of(11300.0, *dear)], "base_hotel": "Uno"})
+    request = package_request(filters={"baggage": "carry_on"})
+    plan = portal_packages.flight_plan(request, result)
+    assert plan["shift"] == 1080.0 and plan["legs"][0]["depart"] == "18:55" and [round(d) for _, d in plan["others"]] == [220]
+    text = portal_quotes.render_result(request, result)
+    assert "💰 $11,080 en total, 2 personas" in text and "✈️ *Vuelo incluido en esos precios*\nAeroméxico, vuelo directo\nIda jue 12: de 6:55 pm a 10:31 pm" in text and "🧳 Mochila y equipaje de mano" in text
+    picks = portal_packages.curate(request, result)
+    assert [p["total"] for p in picks] == [11080.0] and all("Equipaje de mano" in p["legs"][0]["baggage"] for p in picks)             # no package uses the backpack-only flight
+    assert portal_packages.flight_plan(package_request(), result)["shift"] == 0.0                                                      # without the filter the portal's flight stays
+
+
+def test_the_luggage_a_leg_says_it_lacks_fails_the_filter_and_a_leg_that_does_not_say_passes():
+    said_no = {"price_total": 1.0, "currency": "MXN", "legs": [reference_leg()]}
+    unknown = {"price_total": 2.0, "currency": "MXN", "legs": [{**reference_leg(), "baggage": []}]}
+    has = {"price_total": 3.0, "currency": "MXN", "legs": [{**reference_leg(), "baggage": ["Mochila", "Equipaje de mano"]}]}
+    assert portal_quotes.apply_flight_filters([said_no, unknown, has], {"baggage": "carry_on"}) == [unknown, has]
+    assert portal_quotes.apply_flight_filters([said_no, unknown, has], {"baggage": "checked"}) == [unknown]
+    assert portal_format.baggage_kinds([]) is None and portal_format.baggage_kinds(["Incluye una mochila o bolsa", "No incluye equipaje de mano"]) == {"backpack"}

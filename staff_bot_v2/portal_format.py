@@ -107,23 +107,31 @@ def header(legs: list[dict]) -> str:
     return f"{airlines_of(legs)}, {stops}" if stops else airlines_of(legs)
 
 
-def baggage_line(baggage: list[str] | None) -> str:
-    """What the first leg includes, in one line. The extension lists what the icons say is INCLUDED («Mochila», «Equipaje de mano», «Equipaje documentado»); older reads kept the portal's sentences, whose «No incluye…»
-    entries are skipped. An empty list means the page did not say, so no line."""
+def baggage_kinds(baggage: list[str] | None) -> set[str] | None:
+    """What a leg includes: «backpack», «carry_on», «checked» (three separate icons on the portal: any combination exists). None when the page did not say (an empty list); an empty set when it said nothing is included."""
     entries = [str(item).lower() for item in (baggage or []) if item]
     if not entries:
-        return ""
-    documented = carry_on = backpack = False
+        return None
+    kinds: set[str] = set()
     for entry in entries:
         if entry.startswith(("no incluye", "sin ")):
             continue
         if "document" in entry:
-            documented = True
+            kinds.add("checked")
         elif "mano" in entry:
-            carry_on = True
+            kinds.add("carry_on")
         elif "mochila" in entry or "bolsa" in entry:
-            backpack = True
-    included = [name for name, on in (("mochila", backpack), ("equipaje de mano", carry_on), ("maleta documentada", documented)) if on]   # three separate icons on the portal: any combination is possible
+            kinds.add("backpack")
+    return kinds
+
+
+def baggage_line(baggage: list[str] | None) -> str:
+    """What the first leg includes, in one line. The extension lists what the icons say is INCLUDED («Mochila», «Equipaje de mano», «Equipaje documentado»); older reads kept the portal's sentences, whose «No incluye…»
+    entries are skipped. An empty list means the page did not say, so no line."""
+    kinds = baggage_kinds(baggage)
+    if kinds is None:
+        return ""
+    included = [name for key, name in (("backpack", "mochila"), ("carry_on", "equipaje de mano"), ("checked", "maleta documentada")) if key in kinds]
     if not included:
         return "🎒 Sin equipaje incluido"
     if included == ["mochila"]:
