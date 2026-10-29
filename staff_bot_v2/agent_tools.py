@@ -328,7 +328,7 @@ class AgentTools:
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
         link = portal_quotes.build_link(host, job_id, token, request, self.base_url)
-        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_filters(request.get("filters") or {})) else "")
+        self._say_as_is("Toca el enlace para buscar en HotelDO. Ábrelo en el navegador donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
                       + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
                       + (f"\n\n{filter_note}" if filter_note else "")
                       + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))

@@ -7,6 +7,7 @@ import glob
 import json
 import os
 import pathlib
+import re
 import tempfile
 
 import pytest
@@ -90,9 +91,11 @@ def world():
             elif path_.startswith("/trip/start/"):   # the portal ends a package search on its results page, under the results address
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?searchParams=abc&tripItem=H1&searchId=s1&stepNum=0&abcv=zz&currency=MXN&flow=FH&pageviewId=old')</script>", 1))
             elif path_.startswith("/trip/accommodations/results/"):
-                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS)
+                header_less = re.sub(r'<div class="route">.*?</div>\n', "", PACKAGE_RESULTS)   # a results page whose flight header is not there (seen on 2026-10-28)
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=header_less if state.get("no_header") else PACKAGE_RESULTS)
             elif path_.startswith("/trip/flight/"):
-                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PICKER)
+                picker = "<html><body>nada</body></html>" if state.get("picker_empty") else PICKER.replace("cluster-container COMMON", "cluster-container SELECTED", 1) if state.get("no_header") else PICKER
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=picker)
             elif path_.startswith("/shop/flights/results/"):   # a flight search: the options and, per option, the fare dialog
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{FARES_PAGE}<script>{FARES_SCRIPT}</script></body></html>")
             elif path_.startswith("/accommodations/results/"):
@@ -266,4 +269,28 @@ def test_a_fares_link_opens_the_flight_reads_its_fare_dialog_and_posts_the_fares
     assert any(v.startswith("/shop/flights/results/roundtrip/CUN/CUN/2026-11-12/2026-11-17/2/0/0") for v in state["visited"])
     from staff_bot_v2 import portal_quotes   # the contract between the two sides
     assert len(portal_quotes.clean_result(body, "flights")["fares"]["items"]) == 5
+
+
+def test_a_package_whose_results_page_has_no_flight_header_takes_the_selected_flight_from_the_picker(world):
+    ctx, state = world
+    state["no_header"] = True
+    page = ctx.new_page()
+    page.goto(link({**PACKAGE, "job": 10, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/10/results"}))
+    wait_posted(page, state, 40000)
+    body = state["posted"][0]["body"]
+    assert [h["hotel_name"] for h in body["hotels"]] == ["Riu Prueba"] and len(body["flight_options"]) == 2
+    assert [(leg["from"], leg["to"]) for leg in body["flight"]] == [("MEX", "CUN"), ("CUN", "NLU")] and body["flight"][0]["airline"] == "Aeroméxico"   # the picker's selected combination
+    from staff_bot_v2 import portal_quotes
+    assert len(portal_quotes.clean_result(body)["flight"]) == 2
+
+
+def test_a_picker_that_gives_no_options_leaves_the_hotels_alone_and_says_why(world):
+    ctx, state = world
+    state["picker_empty"] = True
+    page = ctx.new_page()
+    page.goto(link({**PACKAGE, "job": 11, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/11/results"}))
+    wait_overlay(page, "No pude leer las opciones de vuelo del paquete (no_results)", 60000)
+    wait_posted(page, state, 20000)
+    body = state["posted"][0]["body"]
+    assert [h["hotel_name"] for h in body["hotels"]] == ["Riu Prueba"] and "flight_options" not in body
 

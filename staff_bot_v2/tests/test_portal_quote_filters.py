@@ -559,3 +559,13 @@ def test_the_fares_tool_sends_a_link_by_code_and_refuses_what_it_cannot_find(con
     payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(said.split("#v=")[1].split()[0])))
     assert payload["mode"] == "flights" and payload["faresFor"]["price_total"] == 5000.0 and "filters" not in payload
     assert "error" in tools.request_flight_fares(1)                                                  # one link per message
+
+
+def test_the_link_message_also_says_the_flight_filters_it_will_apply(conn, who):
+    tenant, _, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    out = tools.request_portal_quote("packages", "Cancún", "2026-11-12", "2026-11-17", 2, origin="Ciudad de México", filters={"min_stars": 4, "max_stops": 0, "airlines": ["Aeroméxico"]})
+    assert out["sent_to_the_person"]
+    said = " ".join(m["body"] for m in tools.verbatim)
+    assert "Filtros que aplicaré: 4 estrellas o más, vuelo: directo, aerolínea: Aeroméxico." in said
