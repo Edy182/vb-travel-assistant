@@ -133,10 +133,18 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
     return query
 
 
-def query_covers(stored: dict, needed: dict) -> bool:
+HOTEL_PAGE = 20   # the cards the portal renders on load (the extension reads them without scrolling: 20 or 21 were seen on 2026-10-28 and 29): a result this big may be only the first page of more
+FLIGHT_PAGE = MAX_FLIGHTS
+
+
+def query_covers(stored: dict, needed: dict, *, complete: bool = True) -> bool:
     """Can the result stored from a search made with `stored` answer filters that need `needed`? Only if every constraint the portal applied then is still wanted now, at least as narrowly: a wider filter would
-    need options the portal never sent. The payment type is not a narrowing: it changes the PRICES, so the stored result answers only a request that asks for exactly the same one."""
+    need options the portal never sent. The payment type is not a narrowing: it changes the PRICES, so the stored result answers only a request that asks for exactly the same one.
+    `complete`: the stored result holds EVERY option the portal has for that search. When it is only the first page (the cheapest ones), a narrower filter applied in code would miss what the portal would put on that
+    page (the 5-star hotels are not among the 20 cheapest of all), so only the very same constraints are answered from it; anything else is a new search."""
     if ("payment_type" in stored) != ("payment_type" in needed):
+        return False
+    if not complete and {k: v for k, v in stored.items() if k != "sorting"} != {k: v for k, v in needed.items() if k != "sorting"}:
         return False
     for key, values in stored.items():
         if key == "sorting":
@@ -738,11 +746,11 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
         needed_flight = portal_query({k: v for k, v in filters.items() if k in FLIGHT_FILTER_KEYS}, "flights")
         if needed_flight and not result.get("flight_options"):
             return None, request
-        if not query_covers(stored_flight, needed_flight) or needed_flight.get("baggage") != stored_flight.get("baggage"):
+        if not query_covers(stored_flight, needed_flight, complete=len(result.get("flight_options") or []) < FLIGHT_PAGE) or needed_flight.get("baggage") != stored_flight.get("baggage"):
             return None, request
     if mode == "flights":
         stored, needed = request.get("portal_query") or {}, portal_query(filters, "flights")
-        if not query_covers(stored, needed) or needed.get("baggage") != stored.get("baggage"):   # code cannot check the luggage: a luggage filter the search did not have needs the portal
+        if not query_covers(stored, needed, complete=len(result.get("flights") or []) < FLIGHT_PAGE) or needed.get("baggage") != stored.get("baggage"):   # code cannot check the luggage: a luggage filter the search did not have needs the portal
             return None, request
         request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
         if filters:
@@ -751,7 +759,7 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
     package_installments = bool(filters.get("pay_in_installments")) and request.get("mode") == "packages"
     if package_installments:   # never tried on the package pages: said, not applied
         filters = {k: v for k, v in filters.items() if k != "pay_in_installments"}
-    if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels"))):
+    if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels")), complete=len(result.get("hotels") or []) < HOTEL_PAGE):
         return None, request
     request = {key: value for key, value in request.items() if key not in ("filters", "portal_query", "flight_query")}
     if filters:
