@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""The page that takes the one-tap search link to Firefox (document 55, Edgar 2026-10-29).
+"""The page that takes the one-tap search link to the browser that has the extension (document 55, Edgar 2026-10-29): Firefox on Android, Orion on iPhone.
 
 The link the bot sends used to be the agency's HotelDO address with the job in its fragment: tapped in WhatsApp it opened in the phone's DEFAULT browser (Chrome), not in Firefox where the extension and the
 session are. Now the link points to this page, `/abrir/<agency's HotelDO host>#v=<the same payload>`:
@@ -28,7 +28,7 @@ HEADERS = {   # the page is static and needs only its own inline script and styl
 
 _PAGE = """<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex">
-<title>Abrir en Firefox</title>
+<title>Abrir tu búsqueda</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;padding:24px 16px;background:#f6f4ef;color:#1d1d1b}
 main{max-width:420px;margin:0 auto}
@@ -40,12 +40,12 @@ p{line-height:1.45;margin:0 0 16px}
 [hidden]{display:none!important}
 </style></head>
 <body><main>
-<h1>Abrir tu búsqueda en Firefox</h1>
+<h1>Abrir tu búsqueda</h1>
 <p id="msg">Un momento…</p>
 <a id="go" class="button" hidden>Abrir en Firefox</a>
 <button id="copy" class="button quiet" type="button" hidden>Copiar enlace</button>
 <a id="plain" class="button quiet" hidden>Abrir en este navegador</a>
-<p class="small">Necesitas Firefox con la extensión de Voyage y tu sesión de HotelDO iniciada. Si no tienes Firefox, instálalo desde Play Store.</p>
+<p class="small">Necesitas el navegador con la extensión de Voyage (Firefox en Android, Orion en iPhone) y tu sesión de HotelDO iniciada.</p>
 </main>
 <script>
 (function () {
@@ -55,18 +55,24 @@ p{line-height:1.45;margin:0 0 16px}
   if (!found) { el("msg").textContent = "Este enlace está incompleto. Pídele a Voyage que te mande otro."; return; }
   var plain = "https://" + host + "/#v=" + found[1];
   var ua = navigator.userAgent || "";
-  if (!/Android/i.test(ua) || /Firefox\\//i.test(ua)) { location.replace(plain); return; }   // a computer, or already Firefox: nothing to choose
-  var intent = "intent://" + host + "/#v=" + found[1] + "#Intent;scheme=https;package=__PACKAGE__;end";
-  el("go").href = intent;
+  var android = /Android/i.test(ua);
+  var ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);   // an iPad asks for the desktop site and says Macintosh
+  if ((!android && !ios) || (android && /Firefox\\//i.test(ua))) { location.replace(plain); return; }   // a computer, or Firefox on Android: nothing to choose
+  // Android: Firefox, through an intent link. iPhone and iPad: Orion (the only iOS browser found that takes WebExtensions), through its own address scheme. A browser cannot tell from here whether it already IS Orion, so on
+  // iOS the page always shows its buttons: inside Orion «Abrir en este navegador» is the way on.
+  var target = android ? "intent://" + host + "/#v=" + found[1] + "#Intent;scheme=https;package=__PACKAGE__;end" : "orion://open-url?url=" + encodeURIComponent(plain);
+  var app = android ? "Firefox" : "Orion";
+  el("go").href = target;
+  el("go").textContent = "Abrir en " + app;
   el("plain").href = plain;
-  el("msg").textContent = "Toca el botón para abrirla en Firefox, donde tienes la extensión y tu sesión de HotelDO.";
+  el("msg").textContent = "Toca el botón para abrirla en " + app + ", donde tienes la extensión y tu sesión de HotelDO.";
   ["go", "copy", "plain"].forEach(function (id) { el(id).hidden = false; });
   el("copy").addEventListener("click", function () {
-    var done = function () { el("copy").textContent = "Enlace copiado: pégalo en Firefox"; };
+    var done = function () { el("copy").textContent = "Enlace copiado: pégalo en " + app; };
     if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(plain).then(done, function () { window.prompt("Copia este enlace", plain); }); }
     else { window.prompt("Copia este enlace", plain); }
   });
-  setTimeout(function () { location.href = intent; }, 400);   // Chrome only follows it after a tap; where the browser allows it, this saves the tap
+  setTimeout(function () { location.href = target; }, 400);   // Chrome on Android only follows an intent after a tap; where the browser allows it, this saves the tap
 })();
 </script></body></html>
 """

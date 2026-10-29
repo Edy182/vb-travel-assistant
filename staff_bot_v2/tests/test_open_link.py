@@ -36,7 +36,7 @@ def test_the_route_serves_the_page_for_an_agencys_host_and_refuses_any_other():
     client = site()
     reply = client.get(f"/abrir/{HOST}")
     body = reply.get_data(as_text=True)
-    assert reply.status_code == 200 and reply.mimetype == "text/html" and f'var host = "{HOST}";' in body and "intent://" in body and "org.mozilla.firefox" in body
+    assert reply.status_code == 200 and reply.mimetype == "text/html" and f'var host = "{HOST}";' in body and "intent://" in body and "org.mozilla.firefox" in body and "orion://open-url?url=" in body
     assert "no-store" in reply.headers["Cache-Control"] and reply.headers["Referrer-Policy"] == "no-referrer" and "frame-ancestors 'none'" in reply.headers["Content-Security-Policy"]
     for bad in ("evil.com", f"{HOST}.evil.com", "a.e-agencias.com.evil.com", "-x.e-agencias.com", "x.e-agencias.com%22;alert(1)//", "UPPER.e-agencias.com"):
         assert client.get(f"/abrir/{bad}").status_code == 404, bad
