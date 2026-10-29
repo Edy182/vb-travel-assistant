@@ -43,6 +43,15 @@ def allowed_airports(origin: str | None) -> set[str] | None:
     return codes or None
 
 
+def asked_airports(request: dict) -> tuple[set[str] | None, str]:
+    """The airports a flight must leave from and return to, and how to name them to the person. The airports they NAMED (the filter) win over the city's own: «solo MEX» is MEX at both ends, «MEX y AIFA» both,
+    «también Toluca» adds it; without them, the airports of the city they asked to leave from (None when it is not in the table)."""
+    named = (request.get("filters") or {}).get("airports")
+    if named:
+        return set(named), " o ".join(named)
+    return allowed_airports(request.get("origin")), request.get("origin") or ""
+
+
 def within(legs: list[dict], allowed: set[str]) -> bool:
     """A flight that leaves from the asked city and, when it is a round trip, comes back to it."""
     return bool(legs) and legs[0]["from"] in allowed and (len(legs) < 2 or legs[-1]["to"] in allowed)

@@ -763,3 +763,21 @@ def test_a_flight_only_search_for_mexico_city_hides_the_flights_of_toluca_and_sa
     assert "*1. Aeroméxico, vuelo directo*" in text and "Volaris" not in text and "Toluca" not in text
     only = portal_quotes.render_result(request, portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [option_of(5000.0, *toluca)]}, "flights"))
     assert "Ninguno de los vuelos del portal sale de Ciudad de Mexico y regresa a Ciudad de Mexico" in only
+
+
+def test_the_airports_they_name_win_over_the_citys_both_ways():
+    """«Solo MEX» is MEX at both ends (AIFA out, even coming back); «también Toluca» adds it. The portal's own flight, which the prices include, is held to the same rule."""
+    aifa_both = [reference_leg("NLU", "CUN", "13:30", "16:56"), reference_leg("CUN", "NLU", "10:34", "11:56")]
+    mex_back_aifa = [reference_leg("MEX", "CUN", "13:30", "16:56"), reference_leg("CUN", "NLU", "10:34", "11:56")]
+    mex_both = [reference_leg("MEX", "CUN", "18:55", "22:31"), reference_leg("CUN", "MEX", "06:01", "07:35")]
+    hotels = [{**card("Uno", stars=4, price=5000.0, basis="per_person"), "commission_amount": 300.0}]
+    only_mex = package_request(filters={"airports": ["MEX"]})
+    result = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": aifa_both, "flight_options": [option_of(10000.0, *aifa_both), option_of(10100.0, *mex_back_aifa), option_of(10300.0, *mex_both)], "base_hotel": "Uno"})
+    plan = portal_packages.flight_plan(only_mex, result)
+    assert plan["shift"] == 300.0 and plan["legs"] == portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": mex_both})["flight"] and plan["others"] == []   # only the MEX-MEX flight passes
+    assert "💰 $10,300 en total, 2 personas" in portal_quotes.render_result(only_mex, result)
+    toluca = [reference_leg("NLU", "CUN", "20:50", "23:59"), reference_leg("CUN", "TLC", "18:36", "20:00")]
+    with_toluca = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": toluca, "flight_options": [option_of(10000.0, *toluca)], "base_hotel": "Uno"})
+    asked = package_request(filters={"airports": ["NLU", "TLC"]})
+    assert portal_packages.flight_plan(asked, with_toluca)["shift"] == 0.0 and "regresa a Toluca" in portal_quotes.render_result(asked, with_toluca)       # they named Toluca: it is theirs to accept
+    assert portal_packages.flight_plan(package_request(), with_toluca)["warning"].startswith("⚠️ Ningún vuelo del portal sale de Ciudad de Mexico")             # without naming it, Toluca is out

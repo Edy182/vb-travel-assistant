@@ -62,8 +62,8 @@ def _latest(conn, tenant_id: int, person_id: int, modes: tuple, now: datetime | 
 
 
 def _acceptable(request: dict):
-    """A predicate over the legs of a flight: it leaves from the city the person asked for and comes back to it (None when that city is not in the airports table: nothing is restricted)."""
-    allowed = fmt.allowed_airports(request.get("origin"))
+    """A predicate over the legs of a flight: it leaves from the airports the person asked for (or, if they named none, from the city they asked for) and comes back to them (None when that city is not in the airports table: nothing is restricted)."""
+    allowed, _ = fmt.asked_airports(request)
     return None if allowed is None else (lambda legs: fmt.within(legs, allowed))
 
 
@@ -84,7 +84,8 @@ def flight_plan(request: dict, result: dict) -> dict:
             base = min(usable, key=lambda o: o["price_total"])
             plan.update(legs=base["legs"], shift=base["price_total"] - ref_total, base_total=base["price_total"])
         else:
-            plan["warning"] = f"⚠️ Ningún vuelo del portal sale de {request['origin']} y regresa a {request['origin']}: revisa los vuelos en el portal."
+            label = fmt.asked_airports(request)[1]
+            plan["warning"] = f"⚠️ Ningún vuelo del portal sale de {label} y regresa a {label}: revisa los vuelos en el portal."
     plan["measurable"] = plan["base_total"] is not None
     others = [o for o in usable if not fmt.same_flight(o["legs"], plan["legs"])] if plan["measurable"] else []
     plan["others"] = sorted(((o, o["price_total"] - plan["base_total"]) for o in others), key=lambda pair: pair[0]["price_total"])[:pq.MAX_PACKAGE_FLIGHTS_SHOWN]

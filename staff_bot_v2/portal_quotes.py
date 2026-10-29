@@ -545,11 +545,11 @@ def _render_flights(request: dict, result: dict) -> str:
     lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])} ({who}):"]
     filters = request.get("filters") or {}
     options = apply_flight_filters(result["flights"], filters) if filters else result["flights"]
-    allowed = fmt.allowed_airports(request.get("origin"))
-    if allowed is not None:   # leaves from the asked city and comes back to it (MEX and AIFA are both Ciudad de México; Toluca is not)
+    allowed, label = fmt.asked_airports(request)
+    if allowed is not None:   # leaves from the asked airports (or city) and comes back to them (MEX and AIFA are both Ciudad de México; Toluca is not)
         in_city = [o for o in options if fmt.within(o["legs"], allowed)]
         if options and not in_city:
-            return "\n".join(lines + ["", f"Ninguno de los vuelos del portal sale de {request['origin']} y regresa a {request['origin']}: revísalos en el portal."])
+            return "\n".join(lines + ["", f"Ninguno de los vuelos del portal sale de {label} y regresa a {label}: revísalos en el portal."])
         options = in_city
     if filters:
         counted = f" De {len(result['flights'])} opciones, {len(options)} cumplen." if len(options) != len(result["flights"]) else ""
