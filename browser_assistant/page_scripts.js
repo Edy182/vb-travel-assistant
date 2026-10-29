@@ -293,11 +293,18 @@
     (query.airlines || []).forEach((v) => wants.push(["airlines", (i) => { const l = labelOf(i); const w = norm(v); return !!l && !!w && (l === w || l.includes(w) || w.includes(l)); }, v]));
     const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
     const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
+    // The portal answers a click with a loader that stays until the list is redrawn (measured on the live portal on 2026-10-29: the loader shows within 250 ms and the list is redrawn about 10 s later; the only DOM
+    // changes in between are the box itself and the loader). Resuming at the FIRST change read the old, unfiltered list: «solo equipaje de mano» came back with backpack-only options. So: wait for the loader to
+    // show and then to go; a click that makes no request shows none and the wait ends soon. The cap is only a safety.
+    const loaderUp = () => !!document.querySelector(".loader-modal-content, .eva-3-loader, .spinner-circle");
     const redrawn = () => new Promise((resolve) => {
-      const done = () => { observer.disconnect(); clearTimeout(cap); resolve(); };
-      const observer = new MutationObserver(done);
-      const cap = setTimeout(done, 6000);
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      let sawLoader = loaderUp();
+      const finish = () => { observer.disconnect(); clearTimeout(cap); clearTimeout(noLoader); resolve(); };
+      const check = () => { if (loaderUp()) { sawLoader = true; clearTimeout(noLoader); } else if (sawLoader) finish(); };
+      const observer = new MutationObserver(check);
+      const cap = setTimeout(finish, 40000);
+      const noLoader = setTimeout(() => { if (!sawLoader) finish(); }, 1500);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     });
     const applied = [];
     const missing = [];

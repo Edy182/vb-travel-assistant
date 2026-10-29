@@ -542,7 +542,7 @@ def test_the_fares_of_a_flight_are_rebuilt_and_written_with_the_total_of_each_fa
     assert "*Tarifas del vuelo de Aeroméxico*\n12 al 17 de noviembre de 2026 (2 adultos)\nIda jue 12: de 8:05 pm a 11:38 pm" in text
     assert "*1. Light, Económica*" in text and "💰 $6,687 MXN en total (la tarifa del precio de la lista)" in text
     assert "💰 $8,137 MXN en total (+$725 MXN por persona)" in text                                     # 6,687 + 725 x 2 adults: the dialog's own total on the live portal
-    assert "💰 $8,823 MXN en total (+$1,068 MXN por persona)" in text and "🧳 Con equipaje de mano" in text and text.count("🎒 Solo mochila") == 2   # the fare that lists nothing includes only what fits under the seat
+    assert "💰 $8,823 MXN en total (+$1,068 MXN por persona)" in text and "🧳 Mochila y equipaje de mano" in text and text.count("🎒 Solo mochila") == 2   # the fare that lists nothing includes only what fits under the seat
     with pytest.raises(portal_quotes.PortalQuoteError):
         portal_quotes.clean_result({"ok": True, "fares": {"base_total": 0, "currency": "MXN", "items": []}}, "flights")
 
@@ -728,7 +728,7 @@ def test_flights_are_written_as_phrases_with_am_pm_and_only_say_an_airport_when_
     assert portal_format.airport_notes(two_way, "NLU") == ["Sale de Ciudad de México"]                                  # not the airport most options use
     assert portal_format.airport_notes([reference_leg("NLU", "CUN"), reference_leg("CUN", "TLC")]) == ["Ojo: sale de AIFA, Ciudad de México y regresa a Toluca"]
     assert portal_format.stops_summary([{"stops": "Directo"}, {"stops": "1 Escala"}]) == "ida directa, vuelta con 1 escala" and portal_format.stops_summary([{"stops": "2 Escalas"}] * 2) == "2 escalas"
-    assert portal_format.baggage_line(["Mochila", "Equipaje de mano"]) == "🧳 Con equipaje de mano" and portal_format.baggage_line(["No incluye equipaje de mano"]) == "🎒 Sin equipaje incluido" and portal_format.baggage_line([]) == ""
+    assert portal_format.baggage_line(["Mochila", "Equipaje de mano"]) == "🧳 Mochila y equipaje de mano" and portal_format.baggage_line(["Mochila", "Equipaje de mano", "Equipaje documentado"]) == "🧳 Mochila, equipaje de mano y maleta documentada" and portal_format.baggage_line(["No incluye equipaje de mano"]) == "🎒 Sin equipaje incluido" and portal_format.baggage_line([]) == ""
 
 
 # --- the airports of the city the person asked for (the old scraper's policy: MEX and AIFA yes, Toluca no) ---

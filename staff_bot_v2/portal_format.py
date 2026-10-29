@@ -123,13 +123,13 @@ def baggage_line(baggage: list[str] | None) -> str:
             carry_on = True
         elif "mochila" in entry or "bolsa" in entry:
             backpack = True
-    if documented:
-        return "🧳 Con maleta documentada"
-    if carry_on:
-        return "🧳 Con equipaje de mano"
-    if backpack:
+    included = [name for name, on in (("mochila", backpack), ("equipaje de mano", carry_on), ("maleta documentada", documented)) if on]   # three separate icons on the portal: any combination is possible
+    if not included:
+        return "🎒 Sin equipaje incluido"
+    if included == ["mochila"]:
         return "🎒 Solo mochila"
-    return "🎒 Sin equipaje incluido"
+    text = included[0] if len(included) == 1 else ", ".join(included[:-1]) + " y " + included[-1]
+    return "🧳 " + text[0].upper() + text[1:]
 
 
 def leg_line(leg: dict, label: str, day: str | None = None) -> str:
