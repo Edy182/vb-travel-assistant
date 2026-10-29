@@ -4,8 +4,8 @@
     python browser_assistant/sign_firefox.py
 
 What it does: builds `dist/voyage-assistant-firefox.zip` (build.py), uploads it as the version in `manifest.firefox.json`, waits until Mozilla has signed it, downloads the signed .xpi to
-`browser_assistant/signed/voyage-assistant-<version>.xpi` and rewrites `signed/updates.json`, the update manifest that every installed copy asks (the manifest's `update_url`, served by
-`staff_bot_v2/extension_updates.py`). Commit the two files and deploy `staff-bot-web`: Firefox then updates the installed extension by itself (it checks about once a day).
+`staff_bot_v2/extension_signed/voyage-assistant-<version>.xpi` and rewrites `extension_signed/updates.json`, the update manifest that every installed copy asks (the manifest's `update_url`, served by
+`staff_bot_v2/extension_updates.py`). Commit the two files (they are in `staff_bot_v2/extension_signed/`) and deploy `staff-bot-web`: Firefox then updates the installed extension by itself (it checks about once a day).
 
 Credentials: an API key and secret created on https://addons.mozilla.org/en-US/developers/addon/api/key/ , in the environment or in the project's `.env` as `AMO_JWT_ISSUER` (the key,
 «user:...») and `AMO_JWT_SECRET`. They are never printed. Mozilla signs each version number once: raise `version` in both manifests before signing again.
@@ -30,7 +30,7 @@ import urllib.request
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parent
-SIGNED = ROOT / "signed"
+SIGNED = ROOT.parent / "staff_bot_v2" / "extension_signed"   # under staff_bot_v2/: a path Railway watches, so a new signature always triggers a deploy of the web service
 API = "https://addons.mozilla.org/api/v5"
 UPDATE_BASE = "https://staff-bot-web-production.up.railway.app/extension"
 POLL_SECONDS = 6
@@ -190,7 +190,7 @@ def main() -> None:
     sign(issuer, secret)
     updates = build_updates(SIGNED, manifest["browser_specific_settings"]["gecko"]["id"])
     (SIGNED / "updates.json").write_text(json.dumps(updates, indent=2) + "\n", encoding="utf-8")
-    print("Actualizado signed/updates.json. Falta: subir los dos archivos de signed/ a master y desplegar staff-bot-web; Firefox se actualiza solo en unas horas.")
+    print("Actualizado extension_signed/updates.json. Falta: subir los dos archivos de staff_bot_v2/extension_signed/ a master y desplegar staff-bot-web; Firefox se actualiza solo en unas horas.")
 
 
 if __name__ == "__main__":
