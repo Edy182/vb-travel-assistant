@@ -230,8 +230,8 @@ PACKAGE = {"ok": True, "hotels": [hotel("Riu", 17389, price_basis="per_person")]
 def test_a_package_is_priced_per_person_with_a_total_only_when_no_minor_travels_and_shows_the_flight():
     text = portal_quotes.render_result(request_for(mode="packages", origin="Ciudad de Mexico"), portal_quotes.clean_result(PACKAGE))
     assert "paquete de vuelo y hotel" in text and "💰 $17,389 MXN por persona (impuestos incluidos)" in text and "(2 personas: $34,778 MXN)" in text
-    assert "Ida: Aeroméxico MEX 21:00 → CUN 00:32 (+1 día), directo" in text and "Regreso: Aeroméxico CUN 10:34 → NLU 11:56" in text
-    assert "Equipaje: incluye una mochila o bolsa, No incluye equipaje de mano" in text and text.rstrip().endswith("Precios sujetos a disponibilidad al momento de reservar.")
+    assert "🛫 Ida: Aeroméxico MEX 21:00 → CUN 00:32 (+1 día) · directo" in text and "🛬 Regreso: Aeroméxico CUN 10:34 → NLU 11:56" in text
+    assert "🧳 Equipaje: incluye una mochila o bolsa, No incluye equipaje de mano" in text and text.rstrip().endswith("Precios sujetos a disponibilidad al momento de reservar.")
     with_minor = portal_quotes.render_result(request_for(mode="packages", origin="Ciudad de Mexico", child_ages=[5]), portal_quotes.clean_result(PACKAGE))
     assert "personas:" not in with_minor and "el precio con menores se confirma al reservar" in with_minor
 
