@@ -147,3 +147,13 @@ Conclusion: the proposal above matches what both parties recommend; there's no o
    With the TEST number's id the whole pipe can be tried before the real number moves (send it a message from the allowed phone and read `railway logs`).
 6. **The worker last:** set `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID` (the real number's) and `META_APPROVED_TEMPLATES` on `staff-bot-worker`, deploy it, and verify with `railway ssh` that the log says «whatsapp: Meta Cloud API». Then a message from your phone, a button tap, a PDF and a voice note.
 **Rollback:** remove the two Meta variables of the worker (it sends through Twilio again) and put the number back in Twilio. The webhook can stay on: it only answers what Meta sends it.
+
+## Twilio's 1,600-character limit (2026-10-28)
+
+Twilio refuses a WhatsApp text body of more than **1,600 characters** (error 21617, «the concatenated message body exceeds the 1600 character limit»). The bot is written for Meta's 4,096 (`wording.MAX_TEXT_CHARS`, the contract's `TextMessage`), so any text between 1,601 and 4,096 characters was refused by Twilio and never arrived, with nothing but a 400 in the worker's log. It showed up with a package search whose message (hotels with commission, the reference flight and the alternative flights) was about 1,900 characters.
+
+The fix is in the adapter, the single node that knows the channel: `outbound.TwilioSendProvider._send_text` cuts a text longer than `TWILIO_TEXT_CHARS` (1,500, a margin under 1,600) at paragraph breaks and sends the pieces one after the other; the result is the last message's SID, whose status is the row's. The rest of the bot is untouched (a turn still holds at most three messages; a long text is still built whole). When the channel moves to Meta's Cloud API this constant is not used.
+
+Known limit: if Twilio fails in the middle of a text sent in pieces, the outbox retries the whole row and the first pieces arrive twice (rare; accepted).
+
+Tested: a text of about 3,700 characters goes out in pieces of at most 1,500, in order, losing nothing, with the last SID returned; a short text is still one message. Not run: a real send through Twilio.

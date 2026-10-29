@@ -100,3 +100,19 @@ def test_without_an_address_nothing_is_added_to_the_send():
     provider, client = _provider()
     _send(provider, TextMessage(body="hola"))
     assert "status_callback" not in client.sent[0]
+
+
+def test_a_text_longer_than_twilios_limit_goes_out_in_pieces_in_order_and_the_last_message_is_the_rows():
+    provider, client = _provider()
+    paragraphs = [f"Párrafo {i}: " + "texto " * 60 for i in range(9)]            # about 3,700 characters, in paragraphs
+    sid = _send(provider, TextMessage(body="\n\n".join(paragraphs)))
+    bodies = [call["body"] for call in client.sent]
+    assert len(bodies) >= 3 and all(len(b) <= outbound.TWILIO_TEXT_CHARS for b in bodies)      # Twilio refuses more than 1,600 (error 21617)
+    assert "\n\n".join(bodies) == "\n\n".join(paragraphs)                                     # nothing lost, cut only at paragraph breaks, same order
+    assert sid == f"SM{len(bodies)}"                                                          # the status that matters is the last message's
+
+
+def test_a_short_text_still_goes_out_as_one_message():
+    provider, client = _provider()
+    _send(provider, TextMessage(body="Hola"))
+    assert [c["body"] for c in client.sent] == ["Hola"]
