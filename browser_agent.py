@@ -292,7 +292,12 @@ def search_travelinn(quote_request, max_results=10):
 
             # Step 2: Login
             print("[TravelInn] Logging in...")
-            page.goto(TRAVELINN_URL, wait_until="networkidle", timeout=30000)
+            try:
+                page.goto(TRAVELINN_URL, wait_until="networkidle", timeout=30000)
+            except Exception as e:
+                # The portal keeps requesting things in the background (analytics), so «network idle» sometimes never comes (seen 2026-10-28) although the page is there: what is loaded is enough to go on.
+                print(f"[TravelInn] Page load did not go idle ({str(e)[:60]}...): continuing with what loaded")
+                time.sleep(5)
             time.sleep(1)
 
             # Dismiss any popup/modal
@@ -519,7 +524,7 @@ def search_travelinn(quote_request, max_results=10):
             page.click(f'td[data-month="{ci_month}"][data-year="{ci_year}"] a:text-is("{ci_day}")')
             time.sleep(1)
 
-            checkout_visible = page.evaluate("() => $('.ui-datepicker:visible').length > 0")
+            checkout_visible = page.evaluate("() => Array.from(document.querySelectorAll('.ui-datepicker')).some(d => d.getBoundingClientRect().width > 0)")   # `$` is not jQuery on this page (2026-10-28): jQuery's «:visible» cannot be used
             if not checkout_visible:
                 page.click(checkout_id)
                 time.sleep(1)
@@ -751,7 +756,7 @@ def search_travelinn(quote_request, max_results=10):
             # For Hoteles/Paquetes: CSS scraper
             else:
                 print("[TravelInn] Scraping results...")
-                hotel_cards = page.query_selector_all('.hotel-item')
+                hotel_cards = page.query_selector_all('.hotel-item, article.hotelCard')
                 print(f"[TravelInn] Found {len(hotel_cards)} hotel cards")
 
                 if not hotel_cards:
@@ -2385,7 +2390,7 @@ def _scrape_hotel_card(card, nights):
         hotel["_card_id"] = ""
 
     # Hotel name
-    name_el = card.query_selector('.hotNam a, .hotNam, h2 a')
+    name_el = card.query_selector('.hotelCard__name-link .ds-link__content, .hotelCard__name-link, .hotNam a, .hotNam, h2 a')
     if name_el:
         hotel["hotel_name"] = name_el.inner_text().strip()
     else:
@@ -2400,6 +2405,9 @@ def _scrape_hotel_card(card, nights):
         match = re.search(r'icon-(\d)-star', rate_html)
         if match:
             hotel["stars"] = int(match.group(1))
+    # New layout: one icon per star, «icons-star» (full) or «icons-star-half»; the full ones are counted (a 4.5 is a 4, never rounded up)
+    if hotel["stars"] == 0:
+        hotel["stars"] = len(card.query_selector_all('.hotelCard__star.icons-star'))
     # Fallback: use AI to detect stars if not found via CSS
     if hotel["stars"] == 0:
         # Check the full card HTML for any star indicator
@@ -2419,18 +2427,18 @@ def _scrape_hotel_card(card, nights):
                 hotel["stars"] = 4
 
     # Zone
-    zone_el = card.query_selector('p.light, .card-hotel-info p')
+    zone_el = card.query_selector('.hotelCard__location, p.light, .card-hotel-info p')
     if zone_el:
         zone_text = zone_el.inner_text().strip()
         hotel["zone"] = zone_text.replace("Zona: ", "").replace("Zona:", "").strip()
 
     # Price (main displayed price)
-    price_el = card.query_selector('.HotPri')
+    price_el = card.query_selector('.hotelCard__price--value .hotelCard__price--amount, .HotPri')
     if price_el:
         hotel["price_per_night"] = _parse_price(price_el.inner_text())
 
     # Price type — "por noche" (hotels) or "por persona" (packages)
-    spec_el = card.query_selector('.spec')
+    spec_el = card.query_selector('.hotelCard__price--perNight, .spec')
     if spec_el:
         spec_text = spec_el.inner_text().strip().lower()
         hotel["price_type"] = "por_persona" if "persona" in spec_text else "por_noche"
@@ -2438,13 +2446,14 @@ def _scrape_hotel_card(card, nights):
         hotel["price_type"] = "por_noche"
 
     # Total price
-    total_el = card.query_selector('.total-price')
+    total_el = card.query_selector('.hotelCard__price--total .hotelCard__price--amount, .total-price')
     if total_el:
         hotel["price_total"] = _parse_price(total_el.inner_text())
 
     # Free cancellation
     cancel_el = card.query_selector('.badge-free-cancel')
-    hotel["refundable"] = cancel_el is not None
+    badge_el_new = card.query_selector('.hotelCard__badge')
+    hotel["refundable"] = cancel_el is not None or (badge_el_new is not None and 'cancelaci' in badge_el_new.inner_text().lower())
 
     # Category badge (Gold, Elite, etc)
     badge_el = card.query_selector('[class*="category__"]')
@@ -2466,17 +2475,17 @@ def _scrape_hotel_card(card, nights):
             hotel["board"] = ""
 
     # Discount percentage
-    discount_el = card.query_selector('[class*="discount"], [class*="Discount"], .badge-discount')
+    discount_el = card.query_selector('.hotelCard__price--percent, [class*="discount"], [class*="Discount"], .badge-discount')
     if discount_el:
         hotel["discount"] = discount_el.inner_text().strip()
 
     # Original price (before discount)
-    orig_price_el = card.query_selector('[class*="old-price"], [class*="before"], .price-old, [style*="line-through"]')
+    orig_price_el = card.query_selector('.hotelCard__price--original .hotelCard__price--amount, [class*="old-price"], [class*="before"], .price-old, [style*="line-through"]')
     if orig_price_el:
         hotel["original_price"] = _parse_price(orig_price_el.inner_text())
 
     # Highlights
-    highlights_el = card.query_selector('[class*="card-highlights"], [class*="card-label"]')
+    highlights_el = card.query_selector('.hotelCard__highlights, [class*="card-highlights"], [class*="card-label"]')
     if highlights_el:
         hotel["highlights"] = highlights_el.inner_text().strip()
 
