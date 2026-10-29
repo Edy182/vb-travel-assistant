@@ -545,6 +545,12 @@ def _render_flights(request: dict, result: dict) -> str:
     lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])} ({who}):"]
     filters = request.get("filters") or {}
     options = apply_flight_filters(result["flights"], filters) if filters else result["flights"]
+    allowed = fmt.allowed_airports(request.get("origin"))
+    if allowed is not None:   # leaves from the asked city and comes back to it (MEX and AIFA are both Ciudad de México; Toluca is not)
+        in_city = [o for o in options if fmt.within(o["legs"], allowed)]
+        if options and not in_city:
+            return "\n".join(lines + ["", f"Ninguno de los vuelos del portal sale de {request['origin']} y regresa a {request['origin']}: revísalos en el portal."])
+        options = in_city
     if filters:
         counted = f" De {len(result['flights'])} opciones, {len(options)} cumplen." if len(options) != len(result["flights"]) else ""
         lines.append(f"Filtros: {describe_flight_filters(filters)}.{counted}")
@@ -623,6 +629,11 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
             lines += [f"Filtros: {describe_filters(filters)}.{counted}"] + notes
         if not candidates:
             return "\n".join(lines + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."]) if for_agent else ""
+    plan, shift = None, 0.0
+    if request["mode"] == "packages":   # which flight the prices include and how the others differ: `portal_packages.flight_plan`
+        from staff_bot_v2 import portal_packages
+        plan = portal_packages.flight_plan(request, result)
+        shift = plan["shift"]
     shown = sorted(candidates, key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
     for i, hotel in enumerate(shown, start=1):
         money = lambda amount: _money(amount, hotel["price_currency"])   # noqa: E731
@@ -630,9 +641,9 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
         taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
         per_person = hotel["price_basis"] == "per_person"
         lines += ["", f"*{i}. {hotel['hotel_name']}*"] + ([details] if details else [])
-        if per_person:   # a package: the portal's price per person is the party's average with minors, so times everybody it is the party's total (checked on the live portal, 2026-10-29)
+        if per_person:   # a package: the portal's price per person is the party's average with minors, so times everybody it is the party's total (checked on the live portal, 2026-10-29); `shift`: the prices moved to a flight that leaves from and returns to the asked city
             party = adults + children
-            lines.append(f"💰 {_amount(hotel['price_client'] * party, hotel['price_currency'])} en total" + (f", {party} personas" if party > 1 else ""))
+            lines.append(f"💰 {_amount(hotel['price_client'] * party + shift, hotel['price_currency'])} en total" + (f", {party} personas" if party > 1 else ""))
         else:
             lines.append(f"💰 Total {money(hotel['price_client'])}{taxes}")
         if for_agent and hotel["commission_amount"]:   # «Tu Comisión» of the portal's card: the whole stay in a hotel, per person in a package
@@ -640,27 +651,24 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
                 lines.append(f"🧾 Comisión {_amount(hotel['commission_amount'] * (adults + children), hotel['price_currency'])}")
             else:
                 lines.append(f"🧾 Tu comisión {money(hotel['commission_amount'])} ({round(hotel['commission_amount'] / hotel['price_client'] * 100)} %)")
-    legs = result["flight"]
+    legs = plan["legs"] if plan else (result.get("flight") or [])
     origin = fmt.main_origin(result)
+    if plan and plan["warning"]:
+        lines += ["", plan["warning"]]
     if legs:
         lines += ["", "✈️ *Vuelo incluido en esos precios*", fmt.header(legs)] + fmt.flight_lines(legs, request["checkIn"], request["checkOut"], origin=origin)
-    options = result.get("flight_options") or []
-    if options:
+    if plan and result.get("flight_options"):
         flight_filters = {k: v for k, v in all_filters.items() if k in FLIGHT_FILTER_KEYS}
-        offered = apply_flight_filters(options, flight_filters) if flight_filters else options
-        base = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], legs)), None)   # the package total with the flight the prices include: every other flight is told as a difference against it
-        others = sorted((o for o in offered if not fmt.same_flight(o["legs"], legs)), key=lambda f: f["price_total"])[:MAX_PACKAGE_FLIGHTS_SHOWN]
         lines += ["", "✈️ *Otros vuelos*"] + ([f"Filtros: {describe_flight_filters(flight_filters)}."] if flight_filters else [])
-        if base is None:
+        if not plan["measurable"]:
             lines.append("No pude medir cuánto cambia el precio con cada vuelo: revísalos en el portal.")
-        elif not offered:
+        elif not plan["offered"]:
             lines.append("Ninguna opción de vuelo cumple esos filtros.")
-        elif not others:
+        elif not plan["others"]:
             lines.append("No hay otros vuelos aparte del que ya incluyen esos precios.")
         else:
             lines.append("Si el cliente prefiere otro, súmale esto al total de cualquier hotel:")
-            for i, option in enumerate(others, start=1):
-                delta = option["price_total"] - base
+            for i, (option, delta) in enumerate(plan["others"], start=1):
                 change = f"+{_amount(delta, option['currency'])}" if delta > 0 else (f"−{_amount(-delta, option['currency'])} (más barato)" if delta < 0 else "Mismo precio")
                 lines += ["", f"*Vuelo {i}: {fmt.header(option['legs'])}*", change] + fmt.flight_lines(option["legs"], request["checkIn"], request["checkOut"], origin=origin)
             if for_agent:

@@ -729,3 +729,37 @@ def test_flights_are_written_as_phrases_with_am_pm_and_only_say_an_airport_when_
     assert portal_format.airport_notes([reference_leg("NLU", "CUN"), reference_leg("CUN", "TLC")]) == ["Ojo: sale de AIFA, Ciudad de México y regresa a Toluca"]
     assert portal_format.stops_summary([{"stops": "Directo"}, {"stops": "1 Escala"}]) == "ida directa, vuelta con 1 escala" and portal_format.stops_summary([{"stops": "2 Escalas"}] * 2) == "2 escalas"
     assert portal_format.baggage_line(["Mochila", "Equipaje de mano"]) == "🧳 Con equipaje de mano" and portal_format.baggage_line(["No incluye equipaje de mano"]) == "🎒 Sin equipaje incluido" and portal_format.baggage_line([]) == ""
+
+
+# --- the airports of the city the person asked for (the old scraper's policy: MEX and AIFA yes, Toluca no) ---
+
+def test_the_airports_of_the_asked_city_are_a_table_and_an_unknown_city_restricts_nothing():
+    assert portal_format.allowed_airports("Ciudad de México") == {"MEX", "NLU"} and portal_format.allowed_airports("CDMX") == {"MEX", "NLU"}
+    assert portal_format.allowed_airports("Toluca") == {"TLC"} and portal_format.allowed_airports("Narnia") is None and portal_format.allowed_airports(None) is None
+
+
+def test_a_package_flight_that_comes_back_to_toluca_is_not_offered_when_they_asked_for_mexico_city():
+    """The portal pairs an outbound from AIFA with a return to Toluca and proposes it: the hotel prices are with THAT flight, so they are shifted to the cheapest flight that does leave from and return to the city."""
+    toluca = [reference_leg("NLU", "CUN", "20:50", "23:59", "Viva"), reference_leg("CUN", "TLC", "18:36", "20:00", "Volaris")]
+    cheap = [reference_leg("MEX", "CUN", "18:55", "22:31"), reference_leg("CUN", "MEX", "06:01", "07:35")]
+    dear = [reference_leg("NLU", "CUN", "13:30", "16:56"), reference_leg("CUN", "NLU", "10:34", "11:56")]
+    hotels = [{**card("Uno", stars=4, price=5000.0, basis="per_person"), "commission_amount": 300.0}]
+    request = package_request()
+    result = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": toluca, "flight_options": [option_of(10000.0, *toluca), option_of(10300.0, *cheap), option_of(10900.0, *dear)], "base_hotel": "Uno"})
+    text = portal_quotes.render_result(request, result)
+    assert "💰 $10,300 en total, 2 personas" in text and "Ida jue 12: de 6:55 pm a 10:31 pm" in text           # 5,000 x 2 + (10,300 - 10,000)
+    assert "*Vuelo 1: Aeroméxico, vuelo directo*\n+$600" in text and "Vuelo 2" not in text and "Toluca" not in text and "Volaris" not in text
+    plan = portal_packages.flight_plan(request, result)
+    assert plan["shift"] == 300.0 and [round(d) for _, d in plan["others"]] == [600]
+    assert [pick["total"] for pick in portal_packages.curate(request, result)] == [10300.0]                    # the three packages only use flights of the city
+    nothing = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": toluca, "flight_options": [option_of(10000.0, *toluca)], "base_hotel": "Uno"})
+    assert portal_packages.curate(request, nothing) is None and "⚠️ Ningún vuelo del portal sale de Ciudad de Mexico y regresa a Ciudad de Mexico" in portal_quotes.render_result(request, nothing)
+
+
+def test_a_flight_only_search_for_mexico_city_hides_the_flights_of_toluca_and_says_when_only_those_exist():
+    request = request_for(mode="flights", origin="Ciudad de Mexico")
+    toluca = [reference_leg("TLC", "CUN", "06:30", "09:47", "Volaris"), reference_leg("CUN", "TLC", "18:36", "20:00", "Volaris")]
+    text = portal_quotes.render_result(request, portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [option_of(5000.0, *toluca), flight_option(6687.0)]}, "flights"))
+    assert "*1. Aeroméxico, vuelo directo*" in text and "Volaris" not in text and "Toluca" not in text
+    only = portal_quotes.render_result(request, portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [option_of(5000.0, *toluca)]}, "flights"))
+    assert "Ninguno de los vuelos del portal sale de Ciudad de Mexico y regresa a Ciudad de Mexico" in only
