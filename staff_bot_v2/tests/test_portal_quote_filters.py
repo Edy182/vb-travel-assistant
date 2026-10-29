@@ -406,6 +406,21 @@ def test_refining_a_flight_result_narrows_in_code_and_asks_the_portal_for_what_i
     assert portal_quotes.FILTERS_NOT_FOR_FLIGHTS in text                                                 # a hotel filter over a flight: said, not applied
 
 
+def test_a_full_first_page_cannot_answer_a_narrower_filter_but_a_small_result_can(conn, who):
+    """The extension reads the cards the portal renders on load (about 20, the cheapest): 5-star hotels are not among them, so «solo 5 estrellas» over that list would say there are none. A new search asks the portal."""
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request())
+    full_page = [card(f"Hotel {i}", stars=3, price=1000.0 + i, basis="per_person") for i in range(portal_quotes.HOTEL_PAGE - 1)] + [card("Cinco", stars=5, price=9000.0, basis="per_person")]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": full_page, "flight": []})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
+    assert text is None and previous["mode"] == "packages"                                              # a new search, with the stars asked of the portal
+    assert portal_quotes.refine_latest(conn, tenant, person, {})[0] is not None                           # the very same constraints are answered from it
+    small_id, small_token = portal_quotes.create_job(conn, tenant, person, package_request())
+    portal_quotes.receive_result(conn, small_id, small_token, {"ok": True, "hotels": [card("Tres", stars=3, basis="per_person"), card("Cinco", stars=5, price=9000.0, basis="per_person")], "flight": []})
+    text, previous = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
+    assert previous is None and "Cinco" in text and "Tres" not in text                                    # fewer cards than a page: that is all the portal has, code answers
+
+
 def test_flight_filters_over_a_hotel_result_are_said_not_applied(conn, who):
     tenant, person, _ = who
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
