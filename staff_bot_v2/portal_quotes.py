@@ -270,8 +270,9 @@ def describe_all_filters(filters: dict) -> str:
 
 
 def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
-    """The options that meet the filters code can check on what arrived: the stops, the airline (any leg) and the airport of departure. The luggage is NOT checked here: the page shows the icons of the selected row only, and the portal's own
-    luggage filter answers for every alternative, so it is trusted (and a luggage filter the stored result lacks always needs a new search)."""
+    """The options that meet the filters code can check on what arrived: the stops, the airline (any leg), the airport of departure and the luggage. The luggage is what the page showed of each leg (the icons, or the sentences of the
+    narrow layout): a leg that SAYS it lacks the asked luggage fails; a leg whose luggage was not read passes, because the portal's own filter answered for it. It matters for the flight a package's prices include: the portal
+    pins it on top of its picker even when it does not have the luggage that was ticked (checked on the live portal, 2026-10-29). A luggage filter the stored result lacks still needs a new search."""
     def meets(option: dict) -> bool:
         if "max_stops" in filters:
             for leg in option["legs"]:
@@ -284,6 +285,11 @@ def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
                 return False
         if filters.get("airports") and option["legs"][0]["from"] not in filters["airports"]:
             return False
+        if filters.get("baggage"):
+            for leg in option["legs"]:
+                kinds = fmt.baggage_kinds(leg.get("baggage"))
+                if kinds is not None and filters["baggage"] not in kinds:
+                    return False
         return True
 
     return [o for o in options if meets(o)]

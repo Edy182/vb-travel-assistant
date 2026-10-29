@@ -71,7 +71,7 @@ def flight_plan(request: dict, result: dict) -> dict:
     """The flights of a package search as the full list tells them. The hotel prices are with the REFERENCE flight (the one the portal had selected); when that flight does not leave from and return to the asked city
     (the portal pairs a return at Toluca with an outbound at AIFA), the prices are shifted to the cheapest flight that does, by the difference between the two (checked on the live portal: a flight moves every hotel by
     exactly that difference). `legs`: the flight the prices include; `shift`: what to add to every hotel's total; `others`: `(option, difference)` against that flight, cheapest first, numbered from 1 in the message;
-    `measurable`: the differences can be told (the reference flight is among the options); `offered`: how many options met the flight filters; `warning`: no flight meets the airports rule (the prices stay the portal's)."""
+    `measurable`: the differences can be told (the reference flight is among the options); `offered`: how many options met the flight filters; `warning`: no flight meets what they asked (the prices stay the portal's)."""
     reference, options = result.get("flight") or [], result.get("flight_options") or []
     flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
     offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else list(options)
@@ -79,17 +79,26 @@ def flight_plan(request: dict, result: dict) -> dict:
     usable = [o for o in offered if acceptable is None or acceptable(o["legs"])]
     ref_total = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
     plan = {"legs": reference, "shift": 0.0, "ref_total": ref_total, "base_total": ref_total, "offered": len(offered), "warning": ""}
-    if acceptable is not None and reference and not acceptable(reference):
-        if usable and ref_total is not None:
+    reference_usable = any(fmt.same_flight(o["legs"], reference) for o in usable)
+    if reference and ref_total is not None and not reference_usable:   # the flight the prices include fails what they asked (airports, stops, airline or luggage): the prices move to the cheapest that meets it
+        if usable:
             base = min(usable, key=lambda o: o["price_total"])
             plan.update(legs=base["legs"], shift=base["price_total"] - ref_total, base_total=base["price_total"])
         else:
-            label = fmt.asked_airports(request)[1]
-            plan["warning"] = f"⚠️ Ningún vuelo del portal sale de {label} y regresa a {label}: revisa los vuelos en el portal."
+            plan["warning"] = _no_flight(request, flight_filters)
+    elif reference and ref_total is None and acceptable is not None and not acceptable(reference):
+        plan["warning"] = _no_flight(request, flight_filters)
     plan["measurable"] = plan["base_total"] is not None
     others = [o for o in usable if not fmt.same_flight(o["legs"], plan["legs"])] if plan["measurable"] else []
     plan["others"] = sorted(((o, o["price_total"] - plan["base_total"]) for o in others), key=lambda pair: pair[0]["price_total"])[:pq.MAX_PACKAGE_FLIGHTS_SHOWN]
     return plan
+
+
+def _no_flight(request: dict, flight_filters: dict) -> str:
+    if flight_filters:
+        return "⚠️ Ningún vuelo del portal cumple lo que pediste (aeropuertos, escalas, aerolínea o equipaje): revisa los vuelos en el portal."
+    label = fmt.asked_airports(request)[1]
+    return f"⚠️ Ningún vuelo del portal sale de {label} y regresa a {label}: revisa los vuelos en el portal."
 
 
 def _inputs(request: dict, result: dict) -> tuple[list[dict], list[tuple[list[dict], float]]]:
