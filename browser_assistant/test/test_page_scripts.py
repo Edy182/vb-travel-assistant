@@ -351,3 +351,23 @@ def test_a_leg_whose_text_the_layout_hides_is_still_read_from_the_text_content(b
 def test_the_flight_probe_says_what_a_page_without_options_looks_like(browser):
     probe = _page(browser, "<p>cargando</p><div class='skeleton'></div>").evaluate("VoyagePage.probeFlights()")
     assert probe["clusters"] == 0 and probe["prices"] == 0 and probe["skeletons"] == 1 and probe["text"].startswith("cargando")
+
+
+NARROW_LAYOUT = """
+<div class="cluster-container COMMON">
+  <div class="sub-cluster"><span>Ida</span> <span>sáb. 12 dic. 2026</span> <span data-sfa-id="airline-container">Aeroméxico</span> <b>NLU</b> <b>13:30</b> <span>Directo</span> <b>CUN</b> <b>16:56</b> <span>Duración: 2 h 26 m</span>
+    <p>Incluye una mochila o bolsa</p><p>Debe caber bajo el asiento delantero.</p><p>No incluye equipaje de mano</p><p>No incluye equipaje para documentar</p></div>
+  <div class="sub-cluster"><span>Regreso</span> <span>jue. 17 dic. 2026</span> <span data-sfa-id="airline-container">Aeroméxico</span> <b>CUN</b> <b>23:10</b> <span>1 Escala</span> <b>MEX</b> <b>01:35</b> <sup>+1</sup>
+    <p>Incluye una mochila o bolsa</p><p>Incluye equipaje de mano</p><p>No incluye equipaje para documentar</p></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$38,621</span></div>
+"""
+
+
+def test_the_narrow_layout_row_with_the_arrival_airport_between_the_stops_and_the_time_is_read(browser):
+    """Seen on the real portal at 560 px: «NLU 13:30 Directo CUN 16:56» (the wide layout writes «13:30 Directo 16:56»)."""
+    out = _page(browser, NARROW_LAYOUT).evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True
+    ida, regreso = out["flights"][0]["legs"]
+    assert (ida["from"], ida["to"], ida["depart"], ida["arrive"], ida["stops"], ida["days_later"], ida["airline"]) == ("NLU", "CUN", "13:30", "16:56", "Directo", 0, "Aeroméxico")
+    assert (regreso["from"], regreso["to"], regreso["depart"], regreso["arrive"], regreso["stops"], regreso["days_later"]) == ("CUN", "MEX", "23:10", "01:35", "1 Escala", 1)
+    assert ida["baggage"] == ["Mochila"] and regreso["baggage"] == ["Mochila", "Equipaje de mano"]        # no icons there: the sentences say it
