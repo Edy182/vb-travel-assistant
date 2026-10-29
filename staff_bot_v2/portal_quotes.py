@@ -708,6 +708,65 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
     return {"status": "received" if result["ok"] else "failed"}
 
 
+def _same_flight(legs_a: list[dict], legs_b: list[dict]) -> bool:
+    key = lambda legs: [(leg["from"], leg["depart"], leg["to"], leg["arrive"]) for leg in legs]   # noqa: E731
+    return bool(legs_a) and key(legs_a) == key(legs_b)
+
+
+def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int | None = None, *, now: datetime | None = None) -> tuple[list[str] | None, str | None]:
+    """The combination of ONE of the hotels and ONE of the alternative flights of the package search the person last received, by the numbers those messages gave them. `(messages, None)` or `(None, reason)`.
+    HotelDO prices a package as hotel + flight, and a flight applies to every hotel (the old scraper's model, the old panel's quote card summed «hotel + flight difference»): the combination is the
+    hotel's price with the reference flight plus the difference between the chosen flight's total and the reference flight's total (both are the package total with the hotel the portal had selected).
+    It is an APPROXIMATION and says so: the portal does not re-price the list when another flight is picked. Reasons: no_search, bad_hotel, bad_flight, no_reference, minors."""
+    now = now or datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s AND request->>'mode' = 'packages' AND request->'faresFor' IS NULL ORDER BY received_at DESC, id DESC LIMIT 1",
+                    (tenant_id, person_id, now - RESULT_FRESH))
+        row = cur.fetchone()
+    if row is None or not row[1].get("ok") or not row[1].get("hotels"):
+        return None, "no_search"
+    request, result = row
+    adults, minors = request["adults"], len(request["childAges"])
+    if minors:
+        return None, "minors"   # the portal prices a minor differently: the sum would be wrong
+    all_filters = request.get("filters") or {}
+    hotel_filters = {k: v for k, v in all_filters.items() if k not in FLIGHT_FILTER_KEYS}
+    flight_filters = {k: v for k, v in all_filters.items() if k in FLIGHT_FILTER_KEYS}
+    candidates = apply_filters(result["hotels"], hotel_filters, adults=adults, minors=0)[0] if hotel_filters else result["hotels"]
+    shown = sorted(candidates, key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
+    if isinstance(hotel, bool) or not isinstance(hotel, int) or not 1 <= hotel <= len(shown):
+        return None, "bad_hotel"
+    chosen_hotel = shown[hotel - 1]
+    reference = result.get("flight") or []
+    options = result.get("flight_options") or []
+    delta, legs = 0.0, reference
+    if flight is not None:
+        offered = sorted(apply_flight_filters(options, flight_filters) if flight_filters else options, key=lambda f: f["price_total"])[:MAX_PACKAGE_FLIGHTS_SHOWN]
+        if isinstance(flight, bool) or not isinstance(flight, int) or not 1 <= flight <= len(offered):
+            return None, "bad_flight"
+        base = next((o["price_total"] for o in options if _same_flight(o["legs"], reference)), None)
+        if base is None:
+            return None, "no_reference"   # the reference flight is not among the options read: there is nothing to measure the difference against
+        delta, legs = offered[flight - 1]["price_total"] - base, offered[flight - 1]["legs"]
+    adults_total = round(chosen_hotel["price_client"]) * adults
+    total = adults_total + delta
+    currency = chosen_hotel["price_currency"]
+    nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
+    who = f"{adults} adulto{'' if adults == 1 else 's'}"
+    details = " · ".join(x for x in ("⭐" * chosen_hotel["stars"] if chosen_hotel["stars"] else "", chosen_hotel["board"], "Cancelación gratis" if chosen_hotel["free_cancellation"] else "") if x)
+    airlines = " / ".join(dict.fromkeys(leg["airline"] for leg in legs if leg.get("airline"))) or "Vuelo"
+    flight_lines = ([f"✈️ {airlines}"] + [line.strip() for line in _option_lines({"legs": legs}, "")[:-1]]) if legs else []
+    money = lambda amount: _money(amount, currency)   # noqa: E731
+    shared = [f"*{chosen_hotel['hotel_name']}*"] + ([details] if details else []) + flight_lines
+    price_line = f"💰 Total aproximado {money(total)} para {who} ({money(round(total / adults))} por persona, impuestos incluidos)"
+    mine = ([f"*Combinación elegida en {request['destination']}*", f"{_date_range(request['checkIn'], request['checkOut'])} · {nights} noches · {who}", ""] + shared + [price_line]
+            + ([f"🧾 Tu comisión {money(chosen_hotel['commission_amount'])} por persona" + (" (con el vuelo de referencia: otro vuelo puede cambiarla)" if delta else "")] if chosen_hotel["commission_amount"] else [])
+            + ["", f"Cuenta aproximada: el hotel {money(adults_total)}" + (f" {'más' if delta >= 0 else 'menos'} {money(abs(delta))} de diferencia del vuelo" if flight is not None else " con el vuelo de referencia") + ". El portal no vuelve a calcular la lista al cambiar de vuelo: confirma el precio final ahí antes de cotizar.",
+               "", "👇 Abajo va la copia para tu cliente, sin tu comisión."])
+    client = ([f"Hola, esta es la opción de paquete de vuelo y hotel para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):", ""] + shared + [price_line, "", "Precio aproximado, sujeto a disponibilidad y a confirmación al reservar."])
+    return ["\n".join(mine), "\n".join(client)], None
+
+
 def fares_request(conn, tenant_id: int, person_id: int, option: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
     """The search that reads the fares of ONE of the flight options the person last received (the number it had in the message: cheapest first, after the filters). `(request, None)`, or `(None, reason)` with
     reason `no_search` (no flight-only result of the last 6 hours) or `bad_option`. The request is the same trip with `faresFor`: the option's price and legs, which is how the page tells it apart."""

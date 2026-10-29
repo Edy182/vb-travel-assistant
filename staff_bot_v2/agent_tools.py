@@ -118,6 +118,8 @@ TOOLS = [
                                                        "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, for packages and flight-only searches"},
                                                        "filters": _PORTAL_FILTERS},
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
+    {"name": "choose_package_combo", "description": "The person received a PACKAGE search (hotel + flight) with its hotels numbered 1 to 5 and, below them, alternative flights numbered 1 to 4, and now picks a combination: «el hotel 2 con el vuelo 3», «el hotel 1 con el vuelo directo más barato» (flight 1 is the cheapest), «el hotel 3» (with the flight the portal proposed). The code adds the hotel and the flight difference, writes the combination for them and a copy for their client. APPROXIMATE price, which the message says. Not for hotel-only or flight-only searches, and not when minors travel.",
+     "input_schema": {"type": "object", "properties": {"hotel": {"type": "integer", "description": "the hotel's number in the message, from 1"}, "flight": {"type": "integer", "description": "the alternative flight's number in the message, from 1; omit it for the flight the portal proposed"}}, "required": ["hotel"]}},
     {"name": "request_flight_fares", "description": "The person received the options of a FLIGHT-ONLY search and asks for the FARES of one of them (Light, Basic, Flex...: cabin, luggage included, extra price): «¿qué tarifas tiene el vuelo 2?», «¿cuál trae maleta?». option = the number that flight had in the message they received. They receive a link by themselves, tap it and the fares reach them on WhatsApp. NOT for hotels and NOT for the flights of a package.",
      "input_schema": {"type": "object", "properties": {"option": {"type": "integer", "description": "the number of the flight in the message the person received, from 1"}}, "required": ["option"]}},
     {"name": "refine_portal_quote", "description": "The person already received the options of a search and now narrows them («solo 5 estrellas», «que sea todo incluido», «hasta 40 mil»): the options are filtered again, with no new search, and sent to them by themselves. Pass EVERY filter that should apply now, the earlier ones too when the person still wants them (they replace the previous ones). Only for a search whose options already arrived; for a new destination or dates it is request_portal_quote.",
@@ -335,6 +337,21 @@ class AgentTools:
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
+
+    def choose_package_combo(self, hotel: int, flight: int | None = None) -> dict:
+        """A hotel and a flight of the package search the person last received, combined by code (document 55). The model only names the numbers."""
+        from staff_bot_v2 import portal_quotes
+        messages, problem = portal_quotes.package_combo(self.conn, self.tenant, self.person, hotel, flight)
+        if messages is None:
+            return {"error": {"no_search": "there is no package search of this person with results from the last 6 hours: they have to ask for one (request_portal_quote with mode packages)",
+                              "bad_hotel": "that number is not one of the hotels they received: ask which one they mean",
+                              "bad_flight": "that number is not one of the alternative flights they received (or the search had none): ask which one they mean",
+                              "no_reference": "the flight the portal proposed is not among the alternatives read, so the price difference cannot be computed: tell them to take the combination from the portal",
+                              "minors": "minors travel: the portal prices them differently and the combination cannot be added up here: tell them to take the combination from the portal"}[problem]}
+        for message in messages:
+            self._say_as_is(message)
+        self.changed = True
+        return {"sent_to_the_person": True, "note": "the person receives the combination and a copy for their client by themselves, built by code: write NOTHING more"}
 
     def request_flight_fares(self, option: int) -> dict:
         """The fares of one flight option the person received (document 55): a new link for the same flight search that opens that option's fare dialog and reads it. The model only names the number; the link and the message are the code's."""

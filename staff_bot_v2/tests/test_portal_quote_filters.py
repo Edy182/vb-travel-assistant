@@ -569,3 +569,67 @@ def test_the_link_message_also_says_the_flight_filters_it_will_apply(conn, who):
     assert out["sent_to_the_person"]
     said = " ".join(m["body"] for m in tools.verbatim)
     assert "Filtros que aplicaré: 4 estrellas o más, vuelo: directo, aerolínea: Aeroméxico." in said
+
+
+# --- the combination of a hotel and a flight of a package ---
+
+def reference_leg(frm="NLU", to="CUN", depart="13:30", arrive="16:56", airline="Aeroméxico"):
+    return {"airline": airline, "from": frm, "to": to, "depart": depart, "arrive": arrive, "stops": "Directo", "days_later": 0, "baggage": ["Mochila"]}
+
+
+def option_of(total, *legs):
+    return {"price_total": total, "currency": "MXN", "legs": list(legs) or [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]}
+
+
+def received_package(conn, who, *, child_ages=None, filters=None, with_reference=True):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request(child_ages=child_ages or [], filters=filters or {}))
+    hotels = [{**card("Barato", stars=2, price=4959.0, basis="per_person", cancel=False, board=""), "commission_amount": 403.0}, {**card("Medio", stars=3, price=5112.0, basis="per_person"), "commission_amount": 452.0},
+              {**card("Caro", stars=4, price=6000.0, basis="per_person"), "commission_amount": 700.0}]
+    reference = [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]
+    cheaper = option_of(38621.0)                                                                  # the selected one: the package total with the hotel the portal had selected
+    viva = option_of(39259.0, reference_leg(airline="Viva", depart="19:50", arrive="23:00"), reference_leg("CUN", "NLU", "10:34", "11:56", "Viva"))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": reference if with_reference else [], "flight_options": [cheaper, viva], "base_hotel": "Barato"})
+    return job_id
+
+
+def test_a_combination_is_the_hotels_price_plus_the_difference_of_the_chosen_flight_and_says_it_is_approximate(conn, who):
+    tenant, person, _ = who
+    received_package(conn, who)
+    mine, client = portal_quotes.package_combo(conn, tenant, person, hotel=2, flight=2)[0]
+    # Medio: 5,112 x 2 adults = 10,224; Viva's package total is 638 more than the reference flight's (39,259 - 38,621): 10,862
+    assert "Total aproximado $10,862 MXN para 2 adultos ($5,431 MXN por persona" in mine and "*Medio*" in mine and "Viva" in mine
+    assert "Tu comisión $452 MXN por persona (con el vuelo de referencia: otro vuelo puede cambiarla)" in mine and "$10,224 MXN más $638 MXN de diferencia del vuelo" in mine and "confirma el precio final" in mine
+    assert "comisión" not in client.lower() and "Total aproximado $10,862 MXN" in client and "Precio aproximado, sujeto a disponibilidad" in client and client.startswith("Hola, esta es la opción")
+
+
+def test_without_a_flight_number_the_reference_flight_is_used_and_the_numbers_follow_the_message(conn, who):
+    tenant, person, _ = who
+    received_package(conn, who)
+    mine, _ = portal_quotes.package_combo(conn, tenant, person, hotel=1)[0]
+    assert "Total aproximado $9,918 MXN" in mine and "Aeroméxico" in mine and "con el vuelo de referencia" in mine and "diferencia del vuelo" not in mine
+    assert portal_quotes.package_combo(conn, tenant, person, hotel=4) == (None, "bad_hotel") and portal_quotes.package_combo(conn, tenant, person, hotel=1, flight=3) == (None, "bad_flight")
+    assert portal_quotes.package_combo(conn, tenant, person, hotel=1, flight=1)[0][0].count("Total aproximado $9,918") == 1      # flight 1 is the cheapest = the reference: no difference
+
+
+def test_what_cannot_be_added_up_is_refused_with_its_reason(conn, who):
+    tenant, person, _ = who
+    assert portal_quotes.package_combo(conn, tenant, person, hotel=1) == (None, "no_search")
+    received_package(conn, who, child_ages=[6])
+    assert portal_quotes.package_combo(conn, tenant, person, hotel=1) == (None, "minors")
+
+
+def test_when_the_reference_flight_is_not_among_the_options_a_flight_difference_cannot_be_measured(conn, who):
+    tenant, person, _ = who
+    received_package(conn, who, with_reference=False)
+    assert portal_quotes.package_combo(conn, tenant, person, hotel=1, flight=2) == (None, "no_reference")
+
+
+def test_the_combination_tool_sends_both_messages_by_code_and_explains_what_it_cannot_do(conn, who):
+    tools = tools_for(conn, who)
+    assert "error" in tools.choose_package_combo(1)                                                     # nothing received yet
+    received_package(conn, who)
+    assert "error" in tools.choose_package_combo(9)
+    out = tools.choose_package_combo(2, 2)
+    assert out["sent_to_the_person"] and len(tools.verbatim) == 2
+    assert "Total aproximado $10,862" in tools.verbatim[0]["body"] and "comisión" not in tools.verbatim[1]["body"].lower()
