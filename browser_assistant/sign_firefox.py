@@ -10,9 +10,10 @@ What it does: builds `dist/voyage-assistant-firefox.zip` (build.py), uploads it 
 Credentials: an API key and secret created on https://addons.mozilla.org/en-US/developers/addon/api/key/ , in the environment or in the project's `.env` as `AMO_JWT_ISSUER` (the key,
 «user:...») and `AMO_JWT_SECRET`. They are never printed. Mozilla signs each version number once: raise `version` in both manifests before signing again.
 
-Read from Mozilla's documentation (the 2022 snapshot of addons-server): JWT HS256 with the claims iss / jti / iat / exp (exp at most five minutes after iat) in `Authorization: JWT <token>`;
-`PUT /api/v5/addons/<id>/versions/<version>/` with the multipart fields `upload` and `channel`; the same address answers the status (`processed`, `valid`, `files[].signed`,
-`files[].download_url`, `files[].hash`); `GET /api/v5/file/<id>/<name>` downloads the signed file (a 302 to a mirror carries `X-Target-Digest`).
+Mozilla's CURRENT flow, read from the code of its own client (web-ext, src/util/submit-addon.js and src/cmd/sign.js): `POST /api/v5/addons/upload/` (multipart `upload` + `channel`), poll
+`GET /api/v5/addons/upload/<uuid>/` until `processed` (and `valid`), `PUT /api/v5/addons/addon/<id>/` with the JSON `{"version": {"upload": "<uuid>"}}` (creates the version of the add-on whose
+id is in the manifest), poll `GET /api/v5/addons/addon/<id>/versions/<version id>/` until `file.status == "public"` and download `file.url`. JWT HS256 with `iss`, `iat`, `exp` (and `jti`) in
+`Authorization: JWT <token>`. The 2022 documentation's `PUT /api/v5/addons/<id>/versions/<version>/` answers 404 today (found the first time this script ran against Mozilla).
 """
 import base64
 import hashlib
@@ -103,7 +104,26 @@ def call(method: str, url: str, token: str | None = None, body: bytes | None = N
         return error.code, dict(error.headers), error.read()
 
 
-def sign(issuer: str, secret: str) -> pathlib.Path:
+def _json(status: int, data: bytes, what: str) -> dict:
+    if not 200 <= status < 300:
+        sys.exit(f"Mozilla contestó {status} ({what}): {data[:500]!r}")
+    return json.loads(data)
+
+
+def _download(url: str, issuer: str, secret: str) -> tuple[int, dict, bytes]:
+    """The signed file, with the token for Mozilla's own address; a redirect to another host (a mirror) is followed without it."""
+    status, headers, data = call("GET", url, make_jwt(issuer, secret))
+    for _ in range(3):
+        if status not in (301, 302, 303, 307, 308):
+            break
+        target = urllib.parse.urljoin(url, headers.get("Location", ""))
+        same_host = urllib.parse.urlsplit(target).hostname == urllib.parse.urlsplit(url).hostname
+        status, headers, data = call("GET", target, make_jwt(issuer, secret) if same_host else None)
+        url = target
+    return status, headers, data
+
+
+def sign(issuer: str, secret: str, *, sleep=time.sleep, interval: float = POLL_SECONDS) -> pathlib.Path:
     import build   # the sibling script that zips the two browsers' builds
 
     manifest = json.loads((ROOT / "manifest.firefox.json").read_text(encoding="utf-8"))
@@ -114,34 +134,47 @@ def sign(issuer: str, secret: str) -> pathlib.Path:
         print(f"La versión {version} ya está firmada: {target}")
         return target
     package = build.build("firefox", "manifest.firefox.json")
-    url = f"{API}/addons/{urllib.parse.quote(guid, safe='@')}/versions/{version}/"
+
+    # 1. the file
     body, content_type = multipart({"channel": "unlisted"}, "upload", package.name, package.read_bytes())
-    status, _, data = call("PUT", url, make_jwt(issuer, secret), body, content_type)
+    upload = _json(*call("POST", f"{API}/addons/upload/", make_jwt(issuer, secret), body, content_type)[::2], "subir el archivo")
+    uuid_ = upload["uuid"]
+    print("Archivo subido; esperando la validación de Mozilla…")
+    # 2. its validation
+    deadline = time.time() + 300
+    while True:
+        detail = _json(*call("GET", f"{API}/addons/upload/{uuid_}/", make_jwt(issuer, secret))[::2], "validación")
+        if detail.get("processed"):
+            break
+        if time.time() > deadline:
+            sys.exit("Mozilla no terminó de validar en 5 minutos: vuelve a correr el script más tarde.")
+        sleep(interval)
+    if not detail.get("valid"):
+        sys.exit("Mozilla rechazó el archivo: " + json.dumps(detail.get("validation"), ensure_ascii=False, indent=2)[:1500])
+    # 3. the version of the add-on whose id is in the manifest
+    payload = json.dumps({"version": {"upload": uuid_}}).encode()
+    status, _, data = call("PUT", f"{API}/addons/addon/{guid}/", make_jwt(issuer, secret), payload, "application/json")
     if status == 409:
         sys.exit(f"Mozilla ya tiene la versión {version}: sube el número de versión en los dos manifiestos y vuelve a intentarlo.")
-    if status not in (200, 201, 202):
-        sys.exit(f"Mozilla contestó {status} al subir la versión: {data[:400]!r}")
-    print(f"Versión {version} subida; esperando la firma de Mozilla…")
+    created = _json(status, data, "crear la versión")
+    version_id = (created.get("version") or {}).get("id")
+    if not version_id:
+        sys.exit(f"Mozilla no dijo el id de la versión creada: {json.dumps(created)[:400]}")
+    print(f"Versión {version} creada; esperando la firma…")
+    # 4. its signature
     deadline = time.time() + POLL_LIMIT_SECONDS
     while True:
-        status, _, data = call("GET", url, make_jwt(issuer, secret))
-        info = json.loads(data) if status == 200 else {}
-        files = info.get("files") or []
-        if files and files[0].get("signed"):
+        info = _json(*call("GET", f"{API}/addons/addon/{guid}/versions/{version_id}/", make_jwt(issuer, secret))[::2], "estado de la versión")
+        entry = info.get("file") or {}
+        if entry.get("status") == "public" and entry.get("url"):
             break
-        if info.get("processed") and info.get("valid") is False:
-            sys.exit(f"Mozilla rechazó la versión; el detalle está en {info.get('validation_url')}")
         if time.time() > deadline:
-            sys.exit("Mozilla no terminó de firmar en 10 minutos: vuelve a correr el script más tarde (la versión ya está subida).")
-        time.sleep(POLL_SECONDS)
-    entry = files[0]
-    status, headers, data = call("GET", entry["download_url"], make_jwt(issuer, secret))
-    expected = entry.get("hash") or ""
-    if status in (301, 302, 303, 307, 308):   # a mirror: it is fetched without the token
-        expected = headers.get("X-Target-Digest") and "sha256:" + headers["X-Target-Digest"] or expected
-        status, _, data = call("GET", headers["Location"])
+            sys.exit("Mozilla no terminó de firmar en 10 minutos: vuelve a correr el script más tarde (la versión ya está creada; si Mozilla la rechaza, sube el número de versión).")
+        sleep(interval)
+    status, headers, data = _download(entry["url"], issuer, secret)
     if status != 200:
         sys.exit(f"No pude bajar el archivo firmado (HTTP {status}).")
+    expected = entry.get("hash") or ""
     if expected.startswith("sha256:") and hashlib.sha256(data).hexdigest() != expected[7:]:
         sys.exit("El archivo bajado no coincide con la huella que da Mozilla: no lo guardo.")
     target.write_bytes(data)
