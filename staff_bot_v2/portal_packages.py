@@ -189,7 +189,7 @@ def render_curated(request: dict, result: dict, picks: list[dict]) -> str:
     for i, pick in enumerate(picks, start=1):
         lines += ["", f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
         if pick["commission"] > 0:
-            lines.append(f"🧾 Te deja {_peso(pick['commission'])}")
+            lines.append(f"🧾 Comisión {_peso(pick['commission'])}")
     lines += ["", "Dime cuál paquete y te mando el texto para tu cliente. Si prefieres ver todos los hoteles y vuelos, pídemelo.", "", "Precios vigentes hoy; se confirman al reservar."]
     return "\n".join(lines)
 
@@ -233,7 +233,7 @@ def full_results(conn, tenant_id: int, person_id: int, *, now: datetime | None =
 
 
 def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int | None = None, *, now: datetime | None = None) -> tuple[list[str] | None, str | None]:
-    """The text for the client of ONE hotel and ONE of the alternative flights of the FULL list the person received, by the numbers that list gave them. `([text], None)` or `(None, reason)`.
+    """The text for the client of ONE hotel and ONE of the «Otros vuelos» of the FULL list the person received, by the numbers that list gave them (no flight number: the flight the prices already include). `([text], None)` or `(None, reason)`.
     The price is the hotel's price per person times the party plus the chosen flight's difference against the reference flight (the way the packages above are priced; checked on the live portal).
     Reasons: no_search, bad_hotel, bad_flight, no_reference."""
     found = _latest(conn, tenant_id, person_id, ("packages",), now)
@@ -253,13 +253,14 @@ def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int 
     options = result.get("flight_options") or []
     delta, legs = 0.0, reference
     if flight is not None:
-        offered = sorted(pq.apply_flight_filters(options, flight_filters) if flight_filters else options, key=lambda f: f["price_total"])[:pq.MAX_PACKAGE_FLIGHTS_SHOWN]
-        if isinstance(flight, bool) or not isinstance(flight, int) or not 1 <= flight <= len(offered):
-            return None, "bad_flight"
         base = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
         if base is None:
             return None, "no_reference"   # the reference flight is not among the options read: there is nothing to measure the difference against
-        delta, legs = offered[flight - 1]["price_total"] - base, offered[flight - 1]["legs"]
+        offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else options
+        others = sorted((o for o in offered if not fmt.same_flight(o["legs"], reference)), key=lambda f: f["price_total"])[:pq.MAX_PACKAGE_FLIGHTS_SHOWN]   # the numbers of «Otros vuelos» in the full list
+        if isinstance(flight, bool) or not isinstance(flight, int) or not 1 <= flight <= len(others):
+            return None, "bad_flight"
+        delta, legs = others[flight - 1]["price_total"] - base, others[flight - 1]["legs"]
     party = adults + minors
     pick = {"hotel": chosen_hotel, "legs": legs, "total": round(chosen_hotel["price_client"] * party) + delta}
     return [render_client_copy(request, result, pick)], None
