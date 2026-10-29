@@ -374,7 +374,11 @@ class AgentTools:
                                              child_ages=previous.get("childAges") or [], origin=previous.get("origin") or None, filters=clean)
         if text is None:
             return {"error": "there is no search of this person with results from the last 6 hours: they have to ask for a new search (request_portal_quote)"}
-        self._say_as_is(text + (f"\n\n{cannot_filter_by(ignored)}" if ignored else ""))
+        parts = text.split(portal_quotes.MESSAGE_BREAK)   # the person's own message and the copy for the client travel as separate messages
+        if ignored:
+            parts[0] += "\n\n" + cannot_filter_by(ignored)
+        for part in parts:
+            self._say_as_is(part)
         return {"sent_to_the_person": True, "note": "the person receives the filtered options by themselves (it also says what could not be filtered), built by code: write NOTHING more"}
 
     def search_operations(self, show: str = "facts", client: str | None = None, destination: str | None = None, type: str | None = None, status: str | None = None, reference_number: int | None = None,
