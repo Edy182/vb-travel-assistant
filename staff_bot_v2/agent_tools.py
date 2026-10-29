@@ -118,8 +118,12 @@ TOOLS = [
                                                        "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, for packages and flight-only searches"},
                                                        "filters": _PORTAL_FILTERS},
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
-    {"name": "choose_package_combo", "description": "The person received a PACKAGE search (hotel + flight) with its hotels numbered 1 to 5 and, below them, alternative flights numbered 1 to 4, and now picks a combination: «el hotel 2 con el vuelo 3», «el hotel 1 con el vuelo directo más barato» (flight 1 is the cheapest), «el hotel 3» (with the flight the portal proposed). The code adds the hotel and the flight difference, writes the combination for them and a copy for their client. APPROXIMATE price, which the message says. Not for hotel-only or flight-only searches, and not when minors travel.",
-     "input_schema": {"type": "object", "properties": {"hotel": {"type": "integer", "description": "the hotel's number in the message, from 1"}, "flight": {"type": "integer", "description": "the alternative flight's number in the message, from 1; omit it for the flight the portal proposed"}}, "required": ["hotel"]}},
+    {"name": "package_text_for_client", "description": "The person received the answer of a PACKAGE search: three packages (hotel + flight) numbered 1 to 3 («la más barata», «la mejor opción», «la que más te deja»). They pick one («el 2», «mándame el de la mejor», «el de la comisión») or ask for the text to send their client. The code writes the text for the client (without the commission) and sends it to them. package = the number of the package in the message, from 1. Not for hotel-only or flight-only results.",
+     "input_schema": {"type": "object", "properties": {"package": {"type": "integer", "description": "the number of the package in the message the person received, from 1"}}, "required": ["package"]}},
+    {"name": "show_all_options", "description": "The person received the three packages of a PACKAGE search (or the options of a hotel-only search) and now wants to SEE EVERYTHING: every hotel with its commission and the alternative flights, numbered («muéstrame todos los hoteles», «¿qué otros vuelos hay?», «quiero ver más opciones»). The code sends the full list by itself. Not for narrowing the options (that is refine_portal_quote).",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "choose_package_combo", "description": "The person received the FULL list of a package search (the one show_all_options sends) with its hotels numbered 1 to 5 and, below them, alternative flights numbered 1 to 4, and picks a combination by those numbers: «el hotel 2 con el vuelo 3», «el hotel 1 con el vuelo más barato» (flight 1 is the cheapest), «el hotel 3» (with the flight the portal proposed). The code adds the hotel and the flight difference and sends the text for their client. Not for the three packages of the first message (that is package_text_for_client), and not for hotel-only or flight-only results.",
+     "input_schema": {"type": "object", "properties": {"hotel": {"type": "integer", "description": "the hotel's number in the full list, from 1"}, "flight": {"type": "integer", "description": "the alternative flight's number in the full list, from 1; omit it for the flight the portal proposed"}}, "required": ["hotel"]}},
     {"name": "request_flight_fares", "description": "The person received the options of a FLIGHT-ONLY search and asks for the FARES of one of them (Light, Basic, Flex...: cabin, luggage included, extra price): «¿qué tarifas tiene el vuelo 2?», «¿cuál trae maleta?». option = the number that flight had in the message they received. They receive a link by themselves, tap it and the fares reach them on WhatsApp. NOT for hotels and NOT for the flights of a package.",
      "input_schema": {"type": "object", "properties": {"option": {"type": "integer", "description": "the number of the flight in the message the person received, from 1"}}, "required": ["option"]}},
     {"name": "refine_portal_quote", "description": "The person already received the options of a search and now narrows them («solo 5 estrellas», «que sea todo incluido», «hasta 40 mil»): the options are filtered again, with no new search, and sent to them by themselves. Pass EVERY filter that should apply now, the earlier ones too when the person still wants them (they replace the previous ones). Only for a search whose options already arrived; for a new destination or dates it is request_portal_quote.",
@@ -338,20 +342,39 @@ class AgentTools:
         self.portal_link_sent = True
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
 
+    def package_text_for_client(self, package: int) -> dict:
+        """The text for the client of one of the three packages the person received (document 55). The model only names the number."""
+        from staff_bot_v2 import portal_packages
+        text, problem = portal_packages.package_for_client(self.conn, self.tenant, self.person, package)
+        if text is None:
+            return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
+        self._say_as_is(text)
+        self.changed = True
+        return {"sent_to_the_person": True, "note": "the person receives the text for their client by themselves, built by code: write NOTHING more"}
+
+    def show_all_options(self) -> dict:
+        """The whole list of the last package or hotel search, sent as it is."""
+        from staff_bot_v2 import portal_packages
+        text, problem = portal_packages.full_results(self.conn, self.tenant, self.person)
+        if text is None:
+            return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
+        self._say_as_is(text)
+        self.changed = True
+        return {"sent_to_the_person": True, "note": "the person receives the full list by themselves, built by code: write NOTHING more"}
+
     def choose_package_combo(self, hotel: int, flight: int | None = None) -> dict:
-        """A hotel and a flight of the package search the person last received, combined by code (document 55). The model only names the numbers."""
-        from staff_bot_v2 import portal_quotes
-        messages, problem = portal_quotes.package_combo(self.conn, self.tenant, self.person, hotel, flight)
+        """A hotel and a flight of the FULL list of the package search the person received, combined by code (document 55). The model only names the numbers."""
+        from staff_bot_v2 import portal_packages
+        messages, problem = portal_packages.package_combo(self.conn, self.tenant, self.person, hotel, flight)
         if messages is None:
             return {"error": {"no_search": "there is no package search of this person with results from the last 6 hours: they have to ask for one (request_portal_quote with mode packages)",
-                              "bad_hotel": "that number is not one of the hotels they received: ask which one they mean",
-                              "bad_flight": "that number is not one of the alternative flights they received (or the search had none): ask which one they mean",
-                              "no_reference": "the flight the portal proposed is not among the alternatives read, so the price difference cannot be computed: tell them to take the combination from the portal",
-                              "minors": "minors travel: the portal prices them differently and the combination cannot be added up here: tell them to take the combination from the portal"}[problem]}
+                              "bad_hotel": "that number is not one of the hotels of the full list they received: ask which one they mean (show_all_options sends the list)",
+                              "bad_flight": "that number is not one of the alternative flights of the full list they received (or the search had none): ask which one they mean",
+                              "no_reference": "the flight the portal proposed is not among the alternatives read, so the price difference cannot be computed: tell them to take the combination from the portal"}[problem]}
         for message in messages:
             self._say_as_is(message)
         self.changed = True
-        return {"sent_to_the_person": True, "note": "the person receives the combination and a copy for their client by themselves, built by code: write NOTHING more"}
+        return {"sent_to_the_person": True, "note": "the person receives the text for their client by themselves, built by code: write NOTHING more"}
 
     def request_flight_fares(self, option: int) -> dict:
         """The fares of one flight option the person received (document 55): a new link for the same flight search that opens that option's fare dialog and reads it. The model only names the number; the link and the message are the code's."""

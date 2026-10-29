@@ -63,8 +63,11 @@ REFINES = [
 # a flight-only search whose options already arrived (4,000 one stop / 5,000 / 9,000 Viva: option 2 is the 5,000): the person asks for the fares of one of them
 FARES = [("fares_of_option_two", "¿qué tarifas tiene el vuelo 2?", 5000.0), ("fares_which_has_luggage", "del segundo vuelo, ¿cuál tarifa trae maleta documentada?", 5000.0)]
 # a package search whose options already arrived (hotels 1-3 = Barato 4,959 / Medio 5,112 / Caro 6,000 per person; flights 1 = the reference 38,621, 2 = Viva 39,259): the person picks a combination
-COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 2", "Total aproximado $10,862"), ("combo_cheapest_flight", "me quedo con el hotel 3 y el vuelo más barato", "Total aproximado $12,000"),
-          ("combo_hotel_only", "el hotel 1", "Total aproximado $9,918")]
+COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 2", "$10,862 en total"), ("combo_cheapest_flight", "me quedo con el hotel 3 y el vuelo más barato", "$12,000 en total"),
+          ("combo_hotel_only", "el hotel 1", "$9,918 en total"),
+          # the answer to a package search is three packages (with this seed: 1 the cheapest, 2 the best = Barato with Viva's flight, which is direct and gets in the evening but comes back to the airport it left from, 3 the one that
+          # leaves the most commission): the text for the client of one of them, or the full list
+          ("package_text_for_client", "mándame el texto para mi cliente del paquete 2", "$10,556 en total"), ("show_all_options", "muéstrame todos los hoteles y los vuelos", "*1. Barato*")]
 WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
 ASKS = [   # name, message, what the answer must ask for (any of the words)
     ("asks_for_the_dates", "busca precios en HotelDO para Cancún", "fecha"),
