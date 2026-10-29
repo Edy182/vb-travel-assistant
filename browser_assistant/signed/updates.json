@@ -1,0 +1,13 @@
+{
+  "addons": {
+    "assistant@usevoyage.pro": {
+      "updates": [
+        {
+          "version": "0.9.3",
+          "update_link": "https://staff-bot-web-production.up.railway.app/extension/voyage-assistant-0.9.3.xpi",
+          "update_hash": "sha256:7016058179aa40433f7a68cc2b72663170c469a4ae2ecdcd6cf3c7527ae9c7f6"
+        }
+      ]
+    }
+  }
+}
