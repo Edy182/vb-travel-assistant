@@ -200,10 +200,23 @@
         row = ROW.exec(body);
       }
       const airports = (body.match(/\b[A-Z]{3}\b/g) || []).slice(0, 2);
+      if (!row) {
+        // The narrow («phone») layout writes a row as «NLU 13:30 Directo CUN 16:56 Duración: 2 h 26 m»: the arrival airport sits between the stops and the arrival time (seen at 560 px on the real
+        // portal). So: the first two times, the first stops label anywhere, and «+1» only when it follows the arrival time.
+        const times = body.match(/\b\d{2}:\d{2}\b/g) || [];
+        const stopsLabel = /\b(Directo|\d+\s+Escalas?)\b/i.exec(body);
+        if (times.length >= 2 && stopsLabel) {
+          const arrivalAt = body.indexOf(times[1], body.indexOf(times[0]) + 5);
+          const plus = /^\s*\+\s*(\d)/.exec(body.slice(arrivalAt + 5));
+          row = [null, times[0], stopsLabel[1], times[1], plus ? plus[1] : undefined];
+        }
+      }
       if (airports.length < 2 || !row) return;
       const icons = Array.from(sub.querySelectorAll(".baggage-icon")).slice(0, 3).map((i) => i.className || "");
       const has = (kind) => icons.some((c) => c.split(/\s+/).includes(kind + "-image") && c.includes("INCLUDED") && !c.includes("NOT"));   // by class token: "handbag-image" also contains "bag-image"
-      const baggage = [has("backpack") && "Mochila", has("handbag") && "Equipaje de mano", has("bag") && "Equipaje documentado"].filter(Boolean);
+      // No icons in the narrow layout: the same facts as sentences («Incluye una mochila o bolsa», «No incluye equipaje de mano»…).
+      const said = (re) => icons.length === 0 && re.test(body);
+      const baggage = [has("backpack") || said(/(?<!No )incluye una mochila/i) ? "Mochila" : "", has("handbag") || said(/(?<!No )incluye equipaje de mano/i) ? "Equipaje de mano" : "", has("bag") || said(/(?<!No )incluye equipaje para documentar/i) ? "Equipaje documentado" : ""].filter(Boolean);
       legs.push({
         airline: text(sub.querySelector('[data-sfa-id="airline-container"]')), from: airports[0], to: airports[1], depart: row[1], arrive: row[3],
         stops: row[2], days_later: row[4] ? parseInt(row[4], 10) : 0, baggage: baggage.length ? baggage : ["Solo mochila"],
@@ -369,6 +382,10 @@
       stopsBoxChecked: Array.from(document.querySelectorAll('input[name="inline-filters-stops"]')).filter((i) => i.checked).map((i) => i.value),
       skeletons: count('[class*="skeleton"], [class*="loading"]'),
       text: (document.body ? document.body.innerText || "" : "").replace(/\s+/g, " ").slice(0, 160),
+      sample: (() => {   // the first leg as this browser's layout renders it (why a read can fail at one width and not at another)
+        const sub = document.querySelector(".cluster-container .sub-cluster");
+        return sub ? { inner: (sub.innerText || "").replace(/\s+/g, " ").slice(0, 220), width: innerWidth } : { width: innerWidth };
+      })(),
     };
   }
 
