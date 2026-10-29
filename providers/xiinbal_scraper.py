@@ -2056,6 +2056,16 @@ def _apply_filters(page, quote_request):
     return filters_applied
 
 
+def _form_prefix(page):
+    """The prefix JSF puts on the home form's ids («j_id_6v» in May, «j_id_7h» on 2026-10-28): it is regenerated on every deployment of the portal, so it is read from the live
+    page (the tab links carry it) instead of being hardcoded. Falls back to the last one known."""
+    try:
+        found = page.evaluate("""() => { const t = document.querySelector('[id$=":onlyHotel"]'); return t ? t.id.split(':')[0] : ''; }""")
+    except Exception:
+        found = ""
+    return found if re.fullmatch(r"j_id_[0-9a-z]+", found or "") else "j_id_6v"
+
+
 def _dismiss_modals(page):
     """Force-dismiss cookie policy modal and any blocking overlays."""
     page.evaluate("""() => {
@@ -2099,14 +2109,15 @@ def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None, use_flights=Fals
 
     # Detect correct room distribution prefix based on active tab
     room_prefix = "roomVH" if use_flights else "roomsSH"
+    form_prefix = _form_prefix(page)
 
     # Open the room distribution dropdown
     _dismiss_modals(page)
     page.evaluate(f"""() => {{
-        const el = document.getElementById('j_id_6v:init-compositor-all:{room_prefix}:dropdownTextWrapper');
+        const el = document.getElementById('{form_prefix}:init-compositor-all:{room_prefix}:dropdownTextWrapper');
         if (el) {{ el.click(); return true; }}
         // Fallback: try the other prefix
-        const alt = document.getElementById('j_id_6v:init-compositor-all:{"roomsSH" if use_flights else "roomVH"}:dropdownTextWrapper');
+        const alt = document.getElementById('{form_prefix}:init-compositor-all:{"roomsSH" if use_flights else "roomVH"}:dropdownTextWrapper');
         if (alt) {{ alt.click(); return true; }}
         return false;
     }}""")
@@ -2186,7 +2197,7 @@ def _set_occupancy(page, adultos=2, ninos=0, edades_ninos=None, use_flights=Fals
 
     # Verify final state
     summary = page.evaluate("""() => {
-        const el = document.getElementById('j_id_6v:init-compositor-all:""" + room_prefix + """:dropdownTextWrapper');
+        const el = document.getElementById('""" + form_prefix + """:init-compositor-all:""" + room_prefix + """:dropdownTextWrapper');
         return el ? el.textContent.trim() : '';
     }""")
     print(f"[Xiinbal] Room config summary: {summary}", flush=True)
@@ -2209,9 +2220,9 @@ def _search(page, quote_request):
 
     # Click the right tab (exact JSF IDs from DOM probe)
     if use_flights:
-        tab_id = 'j_id_6v:init-compositor-all:homeTab:2:flightHotel'  # + Transporte + Alojamiento
+        tab_id = f'{_form_prefix(page)}:init-compositor-all:homeTab:2:flightHotel'  # + Transporte + Alojamiento
     else:
-        tab_id = 'j_id_6v:init-compositor-all:homeTab:0:onlyHotel'  # HOTEL
+        tab_id = f'{_form_prefix(page)}:init-compositor-all:homeTab:0:onlyHotel'  # HOTEL
 
     try:
         tab = page.query_selector(f'[id="{tab_id}"]')
@@ -2222,8 +2233,8 @@ def _search(page, quote_request):
             print(f"[Xiinbal] Selected tab: {tab_id}", flush=True)
         else:
             # Fallback to text match
-            for text in ["Transporte + Alojamiento", "HOTEL"]:
-                t = page.query_selector(f'a:has-text("{text}")')
+            for text in (["Transporte + Alojamiento"] if use_flights else ["HOTEL"]):   # the mode's own tab, and the exact text: «has-text» also matches the «Hoteles» link of the top bar
+                t = page.query_selector(f'a:text-is("{text}")')
                 if t and t.is_visible():
                     t.click()
                     time.sleep(2)
@@ -2364,7 +2375,11 @@ def _search(page, quote_request):
         try:
             inp = page.query_selector(f'[id="{input_id}"]')
             if inp and inp.is_visible():
-                inp.click()
+                try:
+                    inp.click(timeout=4000)
+                except Exception:
+                    # Another layer of the page («dev-searchbox») covers the field in some viewports (seen 2026-10-28): the page's own click handler still opens the calendar.
+                    inp.evaluate("el => { el.click(); el.focus(); }")
                 time.sleep(0.5)
                 inp.fill(_fmt_date(date_str))
                 page.keyboard.press("Escape")
@@ -2392,7 +2407,7 @@ def _search(page, quote_request):
     # airport-specific terms from _IATA_AUTOCOMPLETE_TERMS.
     origin_prefer_iata = _forced_origin_iata(ciudad_salida_raw)
 
-    prefix = "j_id_6v:init-compositor-all:"
+    prefix = f"{_form_prefix(page)}:init-compositor-all:"
 
     if use_flights:
         # Transporte+Alojamiento form
@@ -2417,7 +2432,7 @@ def _search(page, quote_request):
     search_clicked = False
     if use_flights:
         try:
-            btn = page.query_selector('[id="j_id_6v:init-compositor-all:j_id_1ul:startTrip"]')
+            btn = page.query_selector('[id$=":startTrip"]')   # the id in between is generated too (j_id_1ul, j_id_2gh...)
             if btn and btn.is_visible():
                 btn.click()
                 search_clicked = True
@@ -2472,7 +2487,7 @@ def _search(page, quote_request):
         time.sleep(2)
         # Retry click via JS — more resilient than Python element handles
         clicked = page.evaluate(r"""() => {
-            const btn = document.querySelector('[id="j_id_6v:init-compositor-all:j_id_1ul:startTrip"]')
+            const btn = document.querySelector('[id$=":startTrip"]')
                 || document.querySelector('a.ui-commandlink.dev-button-startTrip')
                 || Array.from(document.querySelectorAll('a, button')).find(b =>
                     (b.textContent || '').trim().toLowerCase() === 'buscar' && b.offsetParent !== null
