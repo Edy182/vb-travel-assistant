@@ -12,6 +12,7 @@ Pure functions over the legs the extension read (`portal_quotes._leg`); nothing 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from datetime import date
 
@@ -24,6 +25,36 @@ AIRPORTS = {
     "CZM": "Cozumel", "VSA": "Villahermosa", "TGZ": "Tuxtla Gutiérrez", "CUL": "Culiacán", "MZT": "Mazatlán", "LAP": "La Paz", "SLP": "San Luis Potosí", "AGU": "Aguascalientes", "MLM": "Morelia",
     "TAM": "Tampico", "PXM": "Puerto Escondido", "HUX": "Huatulco", "CJS": "Ciudad Juárez", "TRC": "Torreón", "DGO": "Durango", "ZCL": "Zacatecas", "CME": "Ciudad del Carmen", "CPE": "Campeche",
 }
+
+
+ORIGIN_ALIASES = {"cdmx": "ciudad de mexico", "df": "ciudad de mexico", "aicm": "ciudad de mexico", "mex": "ciudad de mexico", "aifa": "ciudad de mexico", "nlu": "ciudad de mexico"}
+
+
+def _plain(text: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", text or "") if unicodedata.category(c) != "Mn").lower().strip()
+
+
+def allowed_airports(origin: str | None) -> set[str] | None:
+    """The airports of the city the person asked to leave from, or None when the city is not in the table (then nothing is restricted). «Ciudad de México» is MEX and AIFA (NLU), the same metro; Toluca is another city.
+    The old scraper's policy (providers/hoteldo_scraper.py, «Hard policy»): when the client asked for CDMX, MEX and NLU are acceptable and TLC is not."""
+    key = _plain(origin)
+    key = ORIGIN_ALIASES.get(key, key)
+    codes = {code for code, name in AIRPORTS.items() if key and key in _plain(name)}
+    return codes or None
+
+
+def asked_airports(request: dict) -> tuple[set[str] | None, str]:
+    """The airports a flight must leave from and return to, and how to name them to the person. The airports they NAMED (the filter) win over the city's own: «solo MEX» is MEX at both ends, «MEX y AIFA» both,
+    «también Toluca» adds it; without them, the airports of the city they asked to leave from (None when it is not in the table)."""
+    named = (request.get("filters") or {}).get("airports")
+    if named:
+        return set(named), " o ".join(named)
+    return allowed_airports(request.get("origin")), request.get("origin") or ""
+
+
+def within(legs: list[dict], allowed: set[str]) -> bool:
+    """A flight that leaves from the asked city and, when it is a round trip, comes back to it."""
+    return bool(legs) and legs[0]["from"] in allowed and (len(legs) < 2 or legs[-1]["to"] in allowed)
 
 
 def clock(hhmm: str) -> str:

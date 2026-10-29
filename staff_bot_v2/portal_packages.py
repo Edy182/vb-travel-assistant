@@ -61,6 +61,37 @@ def _latest(conn, tenant_id: int, person_id: int, modes: tuple, now: datetime | 
     return row
 
 
+def _acceptable(request: dict):
+    """A predicate over the legs of a flight: it leaves from the airports the person asked for (or, if they named none, from the city they asked for) and comes back to them (None when that city is not in the airports table: nothing is restricted)."""
+    allowed, _ = fmt.asked_airports(request)
+    return None if allowed is None else (lambda legs: fmt.within(legs, allowed))
+
+
+def flight_plan(request: dict, result: dict) -> dict:
+    """The flights of a package search as the full list tells them. The hotel prices are with the REFERENCE flight (the one the portal had selected); when that flight does not leave from and return to the asked city
+    (the portal pairs a return at Toluca with an outbound at AIFA), the prices are shifted to the cheapest flight that does, by the difference between the two (checked on the live portal: a flight moves every hotel by
+    exactly that difference). `legs`: the flight the prices include; `shift`: what to add to every hotel's total; `others`: `(option, difference)` against that flight, cheapest first, numbered from 1 in the message;
+    `measurable`: the differences can be told (the reference flight is among the options); `offered`: how many options met the flight filters; `warning`: no flight meets the airports rule (the prices stay the portal's)."""
+    reference, options = result.get("flight") or [], result.get("flight_options") or []
+    flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
+    offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else list(options)
+    acceptable = _acceptable(request)
+    usable = [o for o in offered if acceptable is None or acceptable(o["legs"])]
+    ref_total = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
+    plan = {"legs": reference, "shift": 0.0, "ref_total": ref_total, "base_total": ref_total, "offered": len(offered), "warning": ""}
+    if acceptable is not None and reference and not acceptable(reference):
+        if usable and ref_total is not None:
+            base = min(usable, key=lambda o: o["price_total"])
+            plan.update(legs=base["legs"], shift=base["price_total"] - ref_total, base_total=base["price_total"])
+        else:
+            label = fmt.asked_airports(request)[1]
+            plan["warning"] = f"⚠️ Ningún vuelo del portal sale de {label} y regresa a {label}: revisa los vuelos en el portal."
+    plan["measurable"] = plan["base_total"] is not None
+    others = [o for o in usable if not fmt.same_flight(o["legs"], plan["legs"])] if plan["measurable"] else []
+    plan["others"] = sorted(((o, o["price_total"] - plan["base_total"]) for o in others), key=lambda pair: pair[0]["price_total"])[:pq.MAX_PACKAGE_FLIGHTS_SHOWN]
+    return plan
+
+
 def _inputs(request: dict, result: dict) -> tuple[list[dict], list[tuple[list[dict], float]]]:
     """The hotels that meet the hotel filters and the flights that meet the flight ones, each flight with its price difference against the reference flight (0 for the reference itself)."""
     adults, minors = request["adults"], len(request["childAges"])
@@ -70,12 +101,13 @@ def _inputs(request: dict, result: dict) -> tuple[list[dict], list[tuple[list[di
     hotels = pq.apply_filters(result["hotels"], hotel_filters, adults=adults, minors=minors)[0] if hotel_filters else list(result["hotels"])
     reference, options = result.get("flight") or [], result.get("flight_options") or []
     base = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
+    acceptable = _acceptable(request)   # only flights that leave from the asked city and come back to it
     if options and base is not None:   # every alternative is measured against the reference flight's total, which is among them
         offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else options
-        flights = [(o["legs"], o["price_total"] - base) for o in offered]
+        flights = [(o["legs"], o["price_total"] - base) for o in offered if acceptable is None or acceptable(o["legs"])]
     elif reference:   # no alternatives were read (or the reference is not among them): the reference flight is the only one that can be priced
         meets = pq.apply_flight_filters([{"legs": reference}], flight_filters) if flight_filters else [{"legs": reference}]
-        flights = [(reference, 0.0)] if meets else []
+        flights = [(reference, 0.0)] if meets and (acceptable is None or acceptable(reference)) else []
     else:
         flights = [([], 0.0)] if not flight_filters else []   # the portal showed no flight at all: the hotels' prices are all there is
     return hotels, flights
@@ -249,18 +281,15 @@ def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int 
     if isinstance(hotel, bool) or not isinstance(hotel, int) or not 1 <= hotel <= len(shown):
         return None, "bad_hotel"
     chosen_hotel = shown[hotel - 1]
-    reference = result.get("flight") or []
-    options = result.get("flight_options") or []
-    delta, legs = 0.0, reference
+    plan = flight_plan(request, result)   # the same flights, in the same order, as the «Otros vuelos» of the full list
+    delta, legs = plan["shift"], plan["legs"]   # no flight number: the flight the prices include
     if flight is not None:
-        base = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
-        if base is None:
+        if not plan["measurable"]:
             return None, "no_reference"   # the reference flight is not among the options read: there is nothing to measure the difference against
-        offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else options
-        others = sorted((o for o in offered if not fmt.same_flight(o["legs"], reference)), key=lambda f: f["price_total"])[:pq.MAX_PACKAGE_FLIGHTS_SHOWN]   # the numbers of «Otros vuelos» in the full list
-        if isinstance(flight, bool) or not isinstance(flight, int) or not 1 <= flight <= len(others):
+        if isinstance(flight, bool) or not isinstance(flight, int) or not 1 <= flight <= len(plan["others"]):
             return None, "bad_flight"
-        delta, legs = others[flight - 1]["price_total"] - base, others[flight - 1]["legs"]
+        option, _ = plan["others"][flight - 1]
+        delta, legs = option["price_total"] - plan["ref_total"], option["legs"]
     party = adults + minors
     pick = {"hotel": chosen_hotel, "legs": legs, "total": round(chosen_hotel["price_client"] * party) + delta}
     return [render_client_copy(request, result, pick)], None
