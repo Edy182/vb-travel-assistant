@@ -143,9 +143,22 @@
 
   async function readPicker() {
     O.status("Leyendo las opciones de vuelo…");
-    const out = await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect: "^/trip/flight/", filters: request.flightQuery });
-    if (!out.ok) return finishPackage(null, "No pude leer las opciones de vuelo del paquete: los hoteles van sin ellas.");
+    let out;
+    try {
+      out = await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect: "^/trip/flight/", filters: request.flightQuery });
+    } catch (e) {
+      out = { ok: false, reason: "exception", hint: String(e).slice(0, 160) };
+    }
+    if (!out.ok) {
+      // Say what the picker looked like, in the diagnostic the person can copy (nothing of it travels to Voyage).
+      const picker = { reason: out.reason, hint: out.hint || "", ...P.probeFlights() };
+      job = { ...job, partial: { ...job.partial, flight_debug: { ...(job.partial.flight_debug || {}), picker } } };
+      return finishPackage(null, `No pude leer las opciones de vuelo del paquete (${out.reason}): los hoteles van sin ellas.`);
+    }
     const missing = out.filtering && out.filtering.missing.length ? ` El portal no ofrece: ${out.filtering.missing.join(", ")}.` : "";
+    if (!job.partial.flight.length && out.selected) {   // the results page had no flight header to read: the picker's selected combination is the flight the hotels were priced with
+      job = { ...job, partial: { ...job.partial, flight: out.selected.legs } };
+    }
     return finishPackage(out.flights, missing.trim());
   }
 

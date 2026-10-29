@@ -184,13 +184,22 @@
   // One flight option of the flight page (also the package picker): its price and legs, from the selected row of each direction.
   function readFlightCluster(cluster) {
     const text = (el) => (el ? (el.textContent || "").trim() : "");
-    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]')));
+    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]') || cluster.querySelector('[data-sfa-id^="total-desglose"]')));
     if (!price) return null;
     const legs = [];
+    const ROW = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i;
     cluster.querySelectorAll(".sub-cluster").forEach((sub) => {
-      const body = (sub.innerText || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim(); // the page upper-cases the label: «IDA» would pass for an airport code
+      // The rendered text first (the page upper-cases the label «IDA», which would pass for an airport code, so it is dropped); if the layout hides part of it (a narrow window), the text content.
+      const clean = (t) => (t || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim();
+      let body = clean(sub.innerText);
+      let row = ROW.exec(body);   // the first row: the selected alternative
+      if (!row) {   // the text nodes joined by spaces (the text content alone glues neighbouring elements together: «CUNAeroméxico»)
+        const parts = [];
+        for (const walker = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT); walker.nextNode();) parts.push(walker.currentNode.nodeValue);
+        body = clean(parts.join(" "));
+        row = ROW.exec(body);
+      }
       const airports = (body.match(/\b[A-Z]{3}\b/g) || []).slice(0, 2);
-      const row = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i.exec(body);   // the first row: the selected alternative
       if (airports.length < 2 || !row) return;
       const icons = Array.from(sub.querySelectorAll(".baggage-icon")).slice(0, 3).map((i) => i.className || "");
       const has = (kind) => icons.some((c) => c.split(/\s+/).includes(kind + "-image") && c.includes("INCLUDED") && !c.includes("NOT"));   // by class token: "handbag-image" also contains "bag-image"
@@ -299,9 +308,9 @@
   // Same rules as waitAndExtract: nothing depends on timers, the portal's own render wakes the observer.
   async function waitAndExtractFlights(timeoutMs, options) {
     const opts = options || {};
-    const CLUSTER = ".cluster-container.COMMON";
+    const CLUSTER = ".cluster-container";   // «COMMON» are most of them; the package picker also has «SELECTED» (the combination the portal chose) and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines)
     const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
-    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector('[data-sfa-id="total-desglose-desktop"]') || {}).textContent || "")));
+    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector('[data-sfa-id^="total-desglose"]') || {}).textContent || "")));
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
     const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
@@ -330,13 +339,37 @@
     }
     stage("reading-flights");
     const flights = [];
+    const seen = new Set();
+    let selected = null;
     document.querySelectorAll(CLUSTER).forEach((cluster) => {
       const option = readFlightCluster(cluster);
-      if (option) flights.push(option);
+      if (!option) return;
+      if (!selected && /\bSELECTED\b/.test(cluster.className || "")) selected = option;
+      const key = option.price_total + "|" + option.legs.map((l) => [l.from, l.depart, l.to, l.arrive].join("")).join("/");   // the selected combination also appears as a «COMMON» one
+      if (seen.has(key)) return;
+      seen.add(key);
+      flights.push(option);
     });
     stage("done");
     if (!flights.length) return { ok: false, reason: "no_results", hint: "hay tarjetas de vuelo pero no pude leerlas", url: location.href };
-    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10), filtering };
+    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10), selected, filtering };
+  }
+
+  // What a flight page (or the package's flight picker) looks like right now: counts and a few words, to explain a read that found no options. No cookies, no values of the address.
+  function probeFlights() {
+    const count = (selector) => document.querySelectorAll(selector).length;
+    return {
+      path: location.pathname.slice(0, 40),
+      readyState: document.readyState,
+      clusters: count(".cluster-container"),
+      clustersCommon: count(".cluster-container.COMMON"),
+      prices: count('[data-sfa-id="total-desglose-desktop"]'),
+      subClusters: count(".sub-cluster"),
+      filterBoxes: count('input[name^="inline-filters-"]'),
+      stopsBoxChecked: Array.from(document.querySelectorAll('input[name="inline-filters-stops"]')).filter((i) => i.checked).map((i) => i.value),
+      skeletons: count('[class*="skeleton"], [class*="loading"]'),
+      text: (document.body ? document.body.innerText || "" : "").replace(/\s+/g, " ").slice(0, 160),
+    };
   }
 
   // What the page looks like right now: used to explain a read that did not finish.
@@ -352,5 +385,5 @@
     };
   }
 
-  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probe };
+  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probeFlights, probe };
 })(typeof globalThis !== "undefined" ? globalThis : this);

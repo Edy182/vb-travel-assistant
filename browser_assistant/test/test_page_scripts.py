@@ -320,3 +320,34 @@ def test_a_flight_the_page_no_longer_lists_is_not_guessed(browser):
     page.evaluate(FARES_SCRIPT)
     out = page.evaluate("(t) => VoyagePage.readFares(t, 1500)", {**FARES_TARGET, "price_total": 9999.0})
     assert out == {"ok": False, "reason": "fare_option_not_found"}
+
+
+PICKER_CLUSTERS = """
+<div class="cluster-container SELECTED"><div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>NLU</b> <b>CUN</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>13:30</b> <span>Directo</span> <b>16:56</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>MEX</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>07:56</b> <span>Directo</span> <b>09:30</b></div></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$38,621</span></div>
+<div class="cluster-container COMMON"><div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>NLU</b> <b>CUN</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>13:30</b> <span>Directo</span> <b>16:56</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>MEX</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>07:56</b> <span>Directo</span> <b>09:30</b></div></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$38,621</span></div>
+<div class="cluster-container VIRTUAL_INTERLINING_2OW"><div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>NLU</b> <b>CUN</b><div data-sfa-id="airline-container">Viva</div><div><b>19:50</b> <span>Directo</span> <b>23:00</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>NLU</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>10:34</b> <span>Directo</span> <b>11:56</b></div></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$39,259</span></div>
+"""
+
+
+def test_the_package_picker_gives_every_kind_of_cluster_once_and_tells_the_selected_one(browser):
+    out = _page(browser, PICKER_CLUSTERS).evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True
+    assert [(f["price_total"], f["legs"][0]["airline"]) for f in out["flights"]] == [(38621.0, "Aeroméxico"), (39259.0, "Viva")]   # the selected one is also a «COMMON» one: once; the interlined one is read too
+    assert out["selected"]["price_total"] == 38621.0 and out["selected"]["legs"][0]["from"] == "NLU" and out["selected"]["legs"][1]["to"] == "MEX"
+
+
+def test_a_leg_whose_text_the_layout_hides_is_still_read_from_the_text_content(browser):
+    hidden = PICKER_CLUSTERS.replace('<div><b>13:30</b> <span>Directo</span> <b>16:56</b></div>', '<div style="display:none"><b>13:30</b> <span>Directo</span> <b>16:56</b></div>', 1)
+    out = _page(browser, hidden).evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True and out["flights"][0]["legs"][0]["depart"] == "13:30"
+
+
+def test_the_flight_probe_says_what_a_page_without_options_looks_like(browser):
+    probe = _page(browser, "<p>cargando</p><div class='skeleton'></div>").evaluate("VoyagePage.probeFlights()")
+    assert probe["clusters"] == 0 and probe["prices"] == 0 and probe["skeletons"] == 1 and probe["text"].startswith("cargando")

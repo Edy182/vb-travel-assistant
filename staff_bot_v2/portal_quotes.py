@@ -253,6 +253,13 @@ def _plain(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text or "") if unicodedata.category(c) != "Mn").lower().strip()
 
 
+def describe_all_filters(filters: dict) -> str:
+    """What the link message says it will apply: the hotel filters and, apart, the flight ones."""
+    hotel = describe_filters({k: v for k, v in filters.items() if k not in FLIGHT_FILTER_KEYS})
+    flight = describe_flight_filters({k: v for k, v in filters.items() if k in FLIGHT_FILTER_KEYS})
+    return ", ".join(x for x in (hotel, f"vuelo: {flight}" if flight else "") if x)
+
+
 def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
     """The options that meet the filters code can check on what arrived: the stops, the airline (any leg) and the airport of departure. The luggage is NOT checked here: the page shows the icons of the selected row only, and the portal's own
     luggage filter answers for every alternative, so it is trusted (and a luggage filter the stored result lacks always needs a new search)."""
