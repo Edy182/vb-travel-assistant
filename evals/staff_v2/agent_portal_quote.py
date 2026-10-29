@@ -63,7 +63,7 @@ REFINES = [
 # a flight-only search whose options already arrived (4,000 one stop / 5,000 / 9,000 Viva: option 2 is the 5,000): the person asks for the fares of one of them
 FARES = [("fares_of_option_two", "¿qué tarifas tiene el vuelo 2?", 5000.0), ("fares_which_has_luggage", "del segundo vuelo, ¿cuál tarifa trae maleta documentada?", 5000.0)]
 # a package search whose options already arrived (hotels 1-3 = Barato 4,959 / Medio 5,112 / Caro 6,000 per person; flights 1 = the reference 38,621, 2 = Viva 39,259): the person picks a combination
-COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 2", "$10,862 en total"), ("combo_cheapest_flight", "me quedo con el hotel 3 y el vuelo más barato", "$12,000 en total"),
+COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 1", "$10,862 en total"), ("combo_portal_flight", "me quedo con el hotel 3 con el vuelo que ya incluyen los precios", "$12,000 en total"),
           ("combo_hotel_only", "el hotel 1", "$9,918 en total"),
           # the answer to a package search is three packages (with this seed: 1 the cheapest, 2 the best = Barato with Viva's flight, which is direct and gets in the evening but comes back to the airport it left from, 3 the one that
           # leaves the most commission): the text for the client of one of them, or the full list
@@ -115,8 +115,8 @@ def seed_flights(scene):
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [option(9000.0, "Viva", "Directo"), option(5000.0, "Aeroméxico", "Directo"), option(4000.0, "Volaris", "1 Escala")]})
 
 
-def seed_package(scene):
-    """A package search of this person whose hotels and alternative flights already arrived."""
+def seed_package(scene, full_list=False):
+    """A package search of this person whose hotels and alternative flights already arrived (the three packages are in the conversation); `full_list`: and they already asked to see everything, so the list is in it too."""
     from staff_bot_v2 import portal_quotes
     request = portal_quotes.clean_request({"mode": "packages", "destination": "Cancún", "origin": "Ciudad de México", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": []}, today=TODAY)
     job_id, token = portal_quotes.create_job(scene.conn, scene.tenant, scene.person, request)
@@ -126,6 +126,15 @@ def seed_package(scene):
     viva = [leg("NLU", "CUN", "19:50", "23:00", "Viva"), leg("CUN", "NLU", "10:34", "11:56", "Viva")]
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": [hotel("Barato", 2, 4959.0, 403.0), hotel("Medio", 3, 5112.0, 452.0), hotel("Caro", 4, 6000.0, 700.0)], "flight": reference,
                                                           "flight_options": [{"price_total": 38621.0, "currency": "MXN", "legs": reference}, {"price_total": 39259.0, "currency": "MXN", "legs": viva}], "base_hotel": "Barato"})
+    if full_list:   # in production the agent sees the list it was sent: a combination by its numbers only makes sense after it
+        from staff_bot_v2 import outbound, person_numbers, portal_packages
+        text, _ = portal_packages.full_results(scene.conn, scene.tenant, scene.person)
+        with scene.conn.cursor() as cur:
+            number = person_numbers.reply_number(cur, scene.tenant, scene.person)
+            if not number:
+                cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (scene.person, scene.tenant))
+                number = cur.fetchone()[0]
+        outbound.enqueue_message(scene.conn, scene.tenant, scene.person, number, "text", {"body": text}, sort_order=9, idempotency_key=f"seed_full_list:{job_id}", commit=True)
 
 
 def say(outcome) -> str:
@@ -158,7 +167,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
         if kind == "fares":
             seed_flights(scene)
         if kind == "combo":
-            seed_package(scene)
+            seed_package(scene, full_list=name.startswith("combo_"))
         before = drafts_and_proposals(scene)
         outcome = agent.run(conn, adapter, scene.person_state(), text=text, today=TODAY, turn_key=f"PQ{kind}{name}{run}", base_url=BASE)
         made, extra = jobs(scene), drafts_and_proposals(scene) - before
