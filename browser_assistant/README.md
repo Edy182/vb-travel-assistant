@@ -65,7 +65,7 @@ Use a dedicated sub-account for the first tests: if the portal flags automation,
 
 ## Signing and updating the Firefox build without doing it by hand (2026-10-28)
 
-`python browser_assistant/sign_firefox.py` builds the Firefox zip, uploads it to addons.mozilla.org as an **unlisted** version (self-distributed, never in the store), waits for Mozilla's signature, downloads the signed `.xpi` into `browser_assistant/signed/` and rewrites `signed/updates.json`. Commit those two files and deploy `staff-bot-web`: it serves them at `/extension/updates.json` and `/extension/voyage-assistant-<version>.xpi`, and every Firefox that has the extension installed asks that address (the manifest's `gecko.update_url`) about once a day and updates itself.
+`python browser_assistant/sign_firefox.py` builds the Firefox zip, uploads it to addons.mozilla.org as an **unlisted** version (self-distributed, never in the store), waits for Mozilla's signature, downloads the signed `.xpi` into `staff_bot_v2/extension_signed/` and rewrites `extension_signed/updates.json`. Commit those two files and deploy `staff-bot-web`: it serves them at `/extension/updates.json` and `/extension/voyage-assistant-<version>.xpi`, and every Firefox that has the extension installed asks that address (the manifest's `gecko.update_url`) about once a day and updates itself.
 
 - **Credentials:** an API key and secret from https://addons.mozilla.org/en-US/developers/addon/api/key/ , in the environment or in the project's `.env` as `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. Never printed, never committed.
 - **Every version is signed once:** raise `version` in both manifests before signing again (the script says so when Mozilla answers 409).

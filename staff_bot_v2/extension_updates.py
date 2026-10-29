@@ -1,13 +1,13 @@
 """The files an installed Firefox asks for to update the Voyage extension by itself (document 55): the update manifest `updates.json` and the signed `.xpi` of each version.
 
-They are written by `browser_assistant/sign_firefox.py` into `browser_assistant/signed/` and committed with the code, so a deploy publishes them. The manifest's `update_url` points at
+They are written by `browser_assistant/sign_firefox.py` into `staff_bot_v2/extension_signed/` and committed with the code, so a deploy publishes them. They live under `staff_bot_v2/` on purpose: Railway builds `staff-bot-web` only when a watched folder changes and a release that touched only `browser_assistant/` was SKIPPED (2026-10-28), so a new signature must change a path it always watches. The manifest's `update_url` points at
 `/extension/updates.json`. The files are public on purpose (an update server has to be) and carry no secret: the extension's code is readable in any browser that runs it. Only those names are
 ever served, so no other path of the project can be read through this door.
 """
 import pathlib
 import re
 
-SIGNED_DIR = pathlib.Path(__file__).resolve().parents[1] / "browser_assistant" / "signed"
+SIGNED_DIR = pathlib.Path(__file__).resolve().parent / "extension_signed"
 XPI_NAME = re.compile(r"voyage-assistant-\d+\.\d+\.\d+\.xpi")
 
 
