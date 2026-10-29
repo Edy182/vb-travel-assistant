@@ -305,6 +305,12 @@ def text_for_channel(message_type: str, body: dict) -> str:
     raise ValueError(f"not an interactive message: {message_type!r}")
 
 
+# Twilio refuses a WhatsApp body of more than 1,600 characters (error 21617, «the concatenated message body exceeds the 1600 character limit»), far below Meta's 4,096 that the rest of the bot is
+# written for: a package with its alternative flights (about 1,900 characters) was refused and never arrived (2026-10-28). The adapter cuts a longer text into pieces at paragraph breaks.
+# With Meta's Cloud API as the channel this stays out of the way (its adapter does not use it).
+TWILIO_TEXT_CHARS = 1500
+
+
 class TwilioSendProvider:
     """Twilio adapter (document 16: isolated in a single node, so migrating
     to Meta Cloud API direct later touches only this file).
@@ -340,6 +346,14 @@ class TwilioSendProvider:
             log.warning("twilio refused the buttons template %s (%s %s): sending the numbered text instead", content_sid, error.status, error.code)
             return None
 
+    def _send_text(self, text: str, destination: str):
+        """The text as one Twilio message, or, if it is longer than Twilio accepts, as consecutive ones cut at paragraph breaks. The result is the LAST message's: the status Twilio reports for it is the row's."""
+        from staff_bot_v2 import wording
+        result = None
+        for piece in wording.split_text(text, TWILIO_TEXT_CHARS):
+            result = self._client.messages.create(body=piece, from_=self._from, to=destination, **self._extra)
+        return result
+
     @staticmethod
     def _normalize(number: str) -> str:
         number = number.strip()
@@ -358,9 +372,7 @@ class TwilioSendProvider:
         # have gone out EMPTY. Both are read; the contract's key wins.
         text = body.get("body") if "body" in body else body.get("text", "")
         if message_type == "text":
-            result = self._client.messages.create(
-                body=text, from_=self._from, to=destination, **self._extra,
-            )
+            result = self._send_text(text, destination)
         elif message_type == "attachment":
             result = self._client.messages.create(
                 body="", from_=self._from, to=destination,
@@ -371,9 +383,7 @@ class TwilioSendProvider:
                 real = self._send_buttons(body, destination)
                 if real is not None:
                     return real
-            result = self._client.messages.create(
-                body=text_for_channel(message_type, body), from_=self._from, to=destination, **self._extra,
-            )
+            result = self._send_text(text_for_channel(message_type, body), destination)
         elif message_type == "template":
             # Bot-initiated, outside the 24-hour window: an approved template with its variables (the buttons' ids carry the notice). A template the worker was not given is a configuration
             # error, never a silent text: the outbox keeps the message and retries it.
