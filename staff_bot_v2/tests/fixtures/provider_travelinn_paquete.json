@@ -1,0 +1,329 @@
+{
+ "results": [
+  {
+   "_card_id": "hotel_100091",
+   "hotel_name": "All Ritmo Cancún Resort & Waterpark",
+   "stars": 3,
+   "zone": "Cancún",
+   "price_per_night": 6877.0,
+   "price_type": "por_persona",
+   "price_total": 13755.0,
+   "refundable": true,
+   "badge": "Estándar",
+   "board": "",
+   "discount": "$12,940 MXN\n\n47%",
+   "highlights": "• Alto estándar de limpieza • Estacionamiento gratuito • Parque Acuático Incluido",
+   "price_per_person": 13755.0,
+   "nights": 5,
+   "supplier": "Travel Inn",
+   "price_currency": "MXN",
+   "hotel_code": "TI_ALLRITM",
+   "option_id": "ti_all_ritmo_cancú",
+   "rooms": [
+    {
+     "room_type": "Estándar",
+     "board": "Sin alimentos",
+     "price_total": 13755,
+     "cancellation": "",
+     "badge": "Estándar"
+    },
+    {
+     "room_type": "Estándar",
+     "board": "Todo incluido",
+     "price_total": 19719,
+     "cancellation": "",
+     "badge": "Estándar"
+    }
+   ],
+   "flight_details": [
+    {
+     "direction": "ida",
+     "airline": "Volaris",
+     "departure_time": "19:55",
+     "arrival_time": "23:07",
+     "stops": 0,
+     "departure_airport": "MEX",
+     "arrival_airport": "CUN",
+     "route": "MEX - CUN"
+    },
+    {
+     "direction": "vuelta",
+     "airline": "Volaris",
+     "departure_time": "21:55",
+     "arrival_time": "23:20",
+     "stops": 0,
+     "departure_airport": "CUN",
+     "arrival_airport": "MEX",
+     "route": "CUN - MEX"
+    }
+   ],
+   "recommended_room": {
+    "room_type": "Estándar",
+    "board": "Sin alimentos",
+    "price_total": 13755,
+    "cancellation": "",
+    "badge": "Estándar"
+   }
+  },
+  {
+   "_card_id": "hotel_311084",
+   "hotel_name": "Riu Dunamar - All Inclusive",
+   "stars": 4,
+   "zone": "Cancún",
+   "price_per_night": 14863.0,
+   "price_type": "por_persona",
+   "price_total": 29726.0,
+   "refundable": true,
+   "badge": "Estándar",
+   "board": "Todo Incluido",
+   "discount": "$28,613 MXN\n\n48%",
+   "highlights": "• Acceso gratuito a otros hoteles Riu del destino (aplican restricciones, la información se proporciona al momento del registro)",
+   "price_per_person": 29726.0,
+   "nights": 5,
+   "supplier": "Travel Inn",
+   "price_currency": "MXN",
+   "hotel_code": "TI_RIUDUNA",
+   "option_id": "ti_riu_dunamar_-_a",
+   "rooms": [
+    {
+     "room_type": "Estándar doble",
+     "board": "Todo incluido",
+     "price_total": 29726,
+     "cancellation": "",
+     "badge": "Estándar"
+    },
+    {
+     "room_type": "Doble vista parcial al mar",
+     "board": "Todo incluido",
+     "price_total": 31760,
+     "cancellation": "",
+     "badge": "Estándar"
+    }
+   ],
+   "flight_details": [
+    {
+     "direction": "ida",
+     "airline": "Volaris",
+     "departure_time": "19:55",
+     "arrival_time": "23:07",
+     "stops": 0,
+     "departure_airport": "MEX",
+     "arrival_airport": "CUN",
+     "route": "MEX - CUN"
+    },
+    {
+     "direction": "vuelta",
+     "airline": "Volaris",
+     "departure_time": "21:55",
+     "arrival_time": "23:20",
+     "stops": 0,
+     "departure_airport": "CUN",
+     "arrival_airport": "MEX",
+     "route": "CUN - MEX"
+    }
+   ],
+   "recommended_room": {
+    "room_type": "Estándar doble",
+    "board": "Todo incluido",
+    "price_total": 29726,
+    "cancellation": "",
+    "badge": "Estándar"
+   }
+  },
+  {
+   "_card_id": "hotel_319888",
+   "hotel_name": "Riu Palace Costa Mujeres - All Inclusive",
+   "stars": 4,
+   "zone": "Playa Mujeres",
+   "price_per_night": 16263.0,
+   "price_type": "por_persona",
+   "price_total": 32526.0,
+   "refundable": true,
+   "badge": "Estándar",
+   "board": "Todo Incluido",
+   "discount": "$35,557 MXN\n\n54%",
+   "highlights": "• Acceso gratuito a otros hoteles Riu del destino (aplican restricciones, la información se proporciona al momento del registro)",
+   "price_per_person": 32526.0,
+   "nights": 5,
+   "supplier": "Travel Inn",
+   "price_currency": "MXN",
+   "hotel_code": "TI_RIUPALA",
+   "option_id": "ti_riu_palace_cost",
+   "rooms": [
+    {
+     "room_type": "Junior Suite",
+     "board": "Todo incluido",
+     "price_total": 32526,
+     "cancellation": "",
+     "badge": "Estándar"
+    },
+    {
+     "room_type": "Junior suite partial ocean view",
+     "board": "Todo incluido",
+     "price_total": 34402,
+     "cancellation": "",
+     "badge": "Estándar"
+    }
+   ],
+   "flight_details": [
+    {
+     "direction": "ida",
+     "airline": "Volaris",
+     "departure_time": "19:55",
+     "arrival_time": "23:07",
+     "stops": 0,
+     "departure_airport": "MEX",
+     "arrival_airport": "CUN",
+     "route": "MEX - CUN"
+    },
+    {
+     "direction": "vuelta",
+     "airline": "Volaris",
+     "departure_time": "21:55",
+     "arrival_time": "23:20",
+     "stops": 0,
+     "departure_airport": "CUN",
+     "arrival_airport": "MEX",
+     "route": "CUN - MEX"
+    }
+   ],
+   "recommended_room": {
+    "room_type": "Junior Suite",
+    "board": "Todo incluido",
+    "price_total": 32526,
+    "cancellation": "",
+    "badge": "Estándar"
+   }
+  },
+  {
+   "_card_id": "hotel_397517",
+   "hotel_name": "Catalonia Grand Costa Mujeres All Suites & Spa - Todo Incluido",
+   "stars": 5,
+   "zone": "Playa Mujeres",
+   "price_per_night": 18755.0,
+   "price_type": "por_persona",
+   "price_total": 37510.0,
+   "refundable": true,
+   "badge": "Estándar",
+   "board": "Todo Incluido",
+   "discount": "$21,427 MXN\n\n12%",
+   "highlights": "• Club de Adolescentes • Club de niños",
+   "price_per_person": 37510.0,
+   "nights": 5,
+   "supplier": "Travel Inn",
+   "price_currency": "MXN",
+   "hotel_code": "TI_CATALONI",
+   "option_id": "ti_catalonia_grand",
+   "rooms": [
+    {
+     "room_type": "Suite superior",
+     "board": "Todo incluido",
+     "price_total": 37510,
+     "cancellation": "",
+     "badge": "Estándar"
+    },
+    {
+     "room_type": "Suite superior vista al mar",
+     "board": "Todo incluido",
+     "price_total": 39534,
+     "cancellation": "",
+     "badge": "Estándar"
+    }
+   ],
+   "flight_details": [
+    {
+     "direction": "ida",
+     "airline": "Volaris",
+     "departure_time": "19:55",
+     "arrival_time": "23:07",
+     "stops": 0,
+     "departure_airport": "MEX",
+     "arrival_airport": "CUN",
+     "route": "MEX - CUN"
+    },
+    {
+     "direction": "vuelta",
+     "airline": "Volaris",
+     "departure_time": "21:55",
+     "arrival_time": "23:20",
+     "stops": 0,
+     "departure_airport": "CUN",
+     "arrival_airport": "MEX",
+     "route": "CUN - MEX"
+    }
+   ],
+   "recommended_room": {
+    "room_type": "Suite superior",
+    "board": "Todo incluido",
+    "price_total": 37510,
+    "cancellation": "",
+    "badge": "Estándar"
+   }
+  },
+  {
+   "_card_id": "hotel_416459",
+   "hotel_name": "Planet Hollywood Cancun by Royalton, An Autograph Collection All-Inclusive Resort",
+   "stars": 4,
+   "zone": "Costa Mujeres",
+   "price_per_night": 19546.0,
+   "price_type": "por_persona",
+   "price_total": 39093.0,
+   "refundable": true,
+   "badge": "Estándar",
+   "board": "",
+   "highlights": "• Más de 10,000 m² de experiencias acuáticas",
+   "price_per_person": 39093.0,
+   "nights": 5,
+   "supplier": "Travel Inn",
+   "price_currency": "MXN",
+   "hotel_code": "TI_PLANETH",
+   "option_id": "ti_planet_hollywoo",
+   "rooms": [
+    {
+     "room_type": "Junior Suite - LXUUJ",
+     "board": "Todo incluido",
+     "price_total": 39093,
+     "cancellation": "",
+     "badge": "Estándar"
+    },
+    {
+     "room_type": "Junior Suite Ocean View - LXOUJ",
+     "board": "Todo incluido",
+     "price_total": 46063,
+     "cancellation": "",
+     "badge": "Estándar"
+    }
+   ],
+   "flight_details": [
+    {
+     "direction": "ida",
+     "airline": "Volaris",
+     "departure_time": "19:55",
+     "arrival_time": "23:07",
+     "stops": 0,
+     "departure_airport": "MEX",
+     "arrival_airport": "CUN",
+     "route": "MEX - CUN"
+    },
+    {
+     "direction": "vuelta",
+     "airline": "Volaris",
+     "departure_time": "21:55",
+     "arrival_time": "23:20",
+     "stops": 0,
+     "departure_airport": "CUN",
+     "arrival_airport": "MEX",
+     "route": "CUN - MEX"
+    }
+   ],
+   "recommended_room": {
+    "room_type": "Junior Suite - LXUUJ",
+    "board": "Todo incluido",
+    "price_total": 39093,
+    "cancellation": "",
+    "badge": "Estándar"
+   }
+  }
+ ],
+ "errors": []
+}

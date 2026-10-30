@@ -1,0 +1,151 @@
+"""The answers of the legacy scrapers (Travel Inn, Xiinbal) in the shape the bot already knows from HotelDO: what `portal_quotes.clean_result` returns, so `portal_packages.curate`, the renderers, the filters and the
+flight differences work on them unchanged (document 55; Edgar, 2026-10-30: «homologar a la forma de respuesta que ya maneja HotelDO: las 3 opciones»).
+
+Pure functions, no browser and no network: the scrapers run elsewhere and hand over their dictionaries. Facts this relies on, all read from the live portals on 2026-10-30:
+- Travel Inn pays the agency 15 % of the hotel's price (taxes included in that price), plus the «+N % extra de comisión» of the hotels that carry that label in their card (all inclusive Riu Dunamar 15 %, All Ritmo 17 %,
+  Krystal Cancún 18 %: the same for every room and meal plan of the hotel). A flight pays 0 %. Paying in installments lowers it; the bot quotes the single payment.
+- Xiinbal hotel-only pays 15 % of the total (two hotels checked); in a package it varies by hotel (8.36 % and 12.03 % were seen) and it is only shown after choosing the option: it is NOT estimated here (0 until a scraper
+  reads «Comisión base» of the summary and hands it over as `commission_amount`).
+- Both portals give the total for the whole party («Precio total», «Total»), not per person: a package's `price_client` is that total divided by the party, which is what HotelDO's package cards say and what
+  `portal_packages` multiplies back.
+HEURISTICS (named): 15 % is measured on two portals and a handful of hotels, not on a contract; `days_later` is inferred from the arrival being earlier than the departure."""
+from __future__ import annotations
+
+import re
+
+from staff_bot_v2 import portal_quotes as pq
+
+BASE_COMMISSION_PCT = {"Travel Inn": 15.0, "Xiinbal": 15.0}   # hotel-only; a Xiinbal package is not estimated
+INCLUDED_LUGGAGE = ["Mochila"]                                  # the fare Travel Inn lists first (Zero): the personal item only (read from its fares dialog); Basica and Plus add bags for an extra
+
+
+def _party(request: dict) -> int:
+    return request["adults"] + len(request["childAges"])
+
+
+def _airline(name: str) -> str:
+    return re.split(r"\s+-\s+", name or "", maxsplit=1)[0].strip()[:40]
+
+
+def _leg(raw: dict, *, baggage: list[str] | None = None) -> dict | None:
+    """One flight_details entry of a scraper as a leg of the shape `portal_quotes._leg` accepts; None when it lacks the airports or the times."""
+    depart, arrive = raw.get("departure_time"), raw.get("arrival_time")
+    if not (re.fullmatch(r"[A-Z]{3}", raw.get("departure_airport") or "") and re.fullmatch(r"[A-Z]{3}", raw.get("arrival_airport") or "") and re.fullmatch(r"\d{2}:\d{2}", depart or "") and re.fullmatch(r"\d{2}:\d{2}", arrive or "")):
+        return None
+    stops = raw.get("stops")
+    stops_text = "Directo" if not stops else f"{int(stops)} Escala" + ("s" if int(stops) > 1 else "")
+    days = raw.get("days_later")
+    if not isinstance(days, int):
+        days = 1 if arrive < depart else 0   # a landing earlier than the take-off is the next day
+    return {"airline": _airline(raw.get("airline")), "from": raw["departure_airport"], "to": raw["arrival_airport"], "depart": depart, "arrive": arrive, "stops": stops_text, "days_later": days, "baggage": list(baggage or [])}
+
+
+def _legs(details: list[dict], baggage: list[str] | None = None) -> list[dict]:
+    legs = [_leg(d, baggage=baggage) for d in details if d.get("direction") in ("ida", "vuelta")]
+    return [leg for leg in legs if leg]
+
+
+def _commission(raw: dict, price: float, *, package: bool) -> float:
+    """What the portal leaves the agency on this hotel: the amount the scraper read when it has one, else the portal's percentage of the price (Travel Inn: its card's tier; Xiinbal: only in hotel-only)."""
+    if isinstance(raw.get("commission_amount"), (int, float)) and raw["commission_amount"] > 0:
+        return float(raw["commission_amount"])
+    supplier = raw.get("supplier") or ""
+    if supplier == "Xiinbal" and package:
+        return 0.0
+    pct = raw.get("commission_pct") if isinstance(raw.get("commission_pct"), (int, float)) else BASE_COMMISSION_PCT.get(supplier, 0.0)
+    return round(price * pct / 100, 2)
+
+
+def _hotel(raw: dict, request: dict, *, package: bool) -> dict | None:
+    total = raw.get("price_total")
+    if not isinstance(total, (int, float)) or total <= 0:
+        return None
+    price = total / _party(request) if package else total
+    rating = raw.get("rating")
+    return {"hotel_name": raw.get("hotel_name"), "stars": int(raw.get("stars") or 0), "rating": rating if rating not in (None, "") else None, "board": raw.get("board") or "", "price_client": round(price, 2),
+            "price_base": 0, "commission_amount": round(_commission(raw, total, package=package) / (_party(request) if package else 1), 2), "price_currency": raw.get("price_currency") or "MXN",
+            "price_basis": "per_person" if package else "stay_total", "taxes_included": True, "free_cancellation": bool(raw.get("free_cancellation", raw.get("refundable"))), "sponsored": False}
+
+
+def hotels_result(raw: dict, request: dict) -> dict:
+    """A hotel-only or package search of Travel Inn or Xiinbal as `clean_result` would give it. A package carries the flight of its first hotel as the flight the prices include (the legs the scraper read)."""
+    package = request["mode"] == "packages"
+    hotels = [h for h in (_hotel(r, request, package=package) for r in raw.get("results") or []) if h]
+    payload = {"ok": bool(hotels), "hotels": hotels[:pq.MAX_HOTELS], "flight": []}
+    if not hotels:
+        return pq.clean_result({"ok": False, "reason": "no_results"}, request["mode"])
+    if package:
+        first = next((r for r in raw["results"] if _legs(r.get("flight_details") or [])), None)
+        payload["flight"] = _legs(first["flight_details"]) if first else []
+    return pq.clean_result(payload, request["mode"])
+
+
+def _finalists(options: list[dict], request: dict, how_many: int) -> list[dict]:
+    """The stored result keeps `how_many` round trips (the portal's page size), and Travel Inn's reader hands over hundreds: the ones kept are those that can win any of the three labels of
+    `portal_flights.curate` (the cheapest, the one with the fewest discomforts, the lowest price once the discomforts are priced), then the next cheapest. The filters of the search are NOT applied here: a later
+    refinement can only choose among these (declared limit)."""
+    from staff_bot_v2 import portal_packages as pk
+    party = _party(request)
+    scored = [{"option": o, "penalty": pk._flight_penalty(o["legs"]), "key": pk._flight_key(o["legs"])} for o in options]
+    for c in scored:
+        c["adjusted"] = c["option"]["price_total"] + party * c["penalty"]
+    orders = [lambda c: (c["option"]["price_total"], c["penalty"], c["key"]), lambda c: (c["penalty"], c["option"]["price_total"], c["key"]), lambda c: (c["adjusted"], c["option"]["price_total"], c["key"])]
+    kept: list[dict] = []
+
+    def add(order, n):
+        for c in sorted(scored, key=order):
+            if n == 0 or len(kept) >= how_many:
+                break
+            if not any(c is k for k in kept):
+                kept.append(c)
+                n -= 1
+
+    add(orders[0], 3)
+    add(orders[1], 3)
+    add(orders[2], 4)
+    add(orders[0], how_many)
+    return [c["option"] for c in sorted(kept, key=orders[0])]
+
+
+def flights_result(raw: dict, request: dict) -> dict:
+    """A flight-only search of Travel Inn as `clean_result` would give it: each round trip with the party's total and the legs of its two flights."""
+    options = []
+    for r in raw.get("results") or []:
+        legs = _legs(r.get("flight_details") or [], INCLUDED_LUGGAGE)
+        total = r.get("price_total")
+        if len(legs) == 2 and isinstance(total, (int, float)) and total > 0:
+            options.append({"price_total": float(total), "currency": r.get("price_currency") or "MXN", "legs": legs})
+    if not options:
+        return pq.clean_result({"ok": False, "reason": "no_results"}, "flights")
+    return pq.clean_result({"ok": True, "flights": _finalists(options, request, pq.MAX_FLIGHTS)}, "flights")
+
+
+def with_exact_commission(raw: dict, request: dict, read, *, rounds: int = 2) -> tuple[dict, dict]:
+    """Ranks with the estimated commissions, asks `read(hotel_name)` for the exact one of the hotels that came out in the three packages (or hotels) and ranks again with them, until nothing new is asked
+    (at most `rounds` times: a hotel whose exact commission is higher can enter the three). `read` returns `{"commission_pct": p}` (the portal's percentage of the price, the same for every rate of a hotel) or
+    `{"commission_amount": a}` (the amount for the whole stay and party), or None when it could not read it: the estimate stays and it is not asked again. Returns `(result, what was read)`."""
+    from staff_bot_v2 import portal_packages as pk
+    package = request["mode"] == "packages"
+    exact: dict[str, dict] = {}
+
+    def merged() -> dict:
+        rows = []
+        for r in raw.get("results") or []:
+            got = exact.get(r.get("hotel_name")) or {}
+            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount")}})
+        return {**raw, "results": rows}
+
+    for _ in range(rounds):
+        result = hotels_result(merged(), request)
+        picks = (pk.curate(request, result) if package else pk.curate_hotels(request, result)) if result.get("ok") else None
+        pending = [p["hotel"]["hotel_name"] for p in picks or [] if p["hotel"]["hotel_name"] not in exact]
+        if not pending:
+            break
+        for name in pending:
+            got = dict(read(name) or {})
+            reference = got.pop("reference_total", None)
+            row = next((r for r in raw.get("results") or [] if r.get("hotel_name") == name), {})
+            if reference and got.get("commission_amount") and row.get("price_total"):   # the amount is for the rate that was opened: the ranked option may be another rate of the hotel, so the share of the price is kept
+                got["commission_amount"] = round(got["commission_amount"] / reference * row["price_total"], 2)
+            exact[name] = got
+    return hotels_result(merged(), request), exact

@@ -207,7 +207,7 @@ def _parse_combo_leg_text(text, direction):
     }
 
 
-def search_travelinn(quote_request, max_results=10):
+def search_travelinn(quote_request, max_results=10, read_exact=None):
     """
     Search Travel Inn portal for hotel availability.
     Returns list of hotel options with pricing.
@@ -292,7 +292,12 @@ def search_travelinn(quote_request, max_results=10):
 
             # Step 2: Login
             print("[TravelInn] Logging in...")
-            page.goto(TRAVELINN_URL, wait_until="networkidle", timeout=30000)
+            try:
+                page.goto(TRAVELINN_URL, wait_until="networkidle", timeout=30000)
+            except Exception as e:
+                # The portal keeps requesting things in the background (analytics), so «network idle» sometimes never comes (seen 2026-10-28) although the page is there: what is loaded is enough to go on.
+                print(f"[TravelInn] Page load did not go idle ({str(e)[:60]}...): continuing with what loaded")
+                time.sleep(5)
             time.sleep(1)
 
             # Dismiss any popup/modal
@@ -519,7 +524,7 @@ def search_travelinn(quote_request, max_results=10):
             page.click(f'td[data-month="{ci_month}"][data-year="{ci_year}"] a:text-is("{ci_day}")')
             time.sleep(1)
 
-            checkout_visible = page.evaluate("() => $('.ui-datepicker:visible').length > 0")
+            checkout_visible = page.evaluate("() => Array.from(document.querySelectorAll('.ui-datepicker')).some(d => d.getBoundingClientRect().width > 0)")   # `$` is not jQuery on this page (2026-10-28): jQuery's «:visible» cannot be used
             if not checkout_visible:
                 page.click(checkout_id)
                 time.sleep(1)
@@ -741,17 +746,15 @@ def search_travelinn(quote_request, max_results=10):
             # Step 4: Scrape results
             # For Vuelos: use AI vision (different page structure)
             if search_mode == "vuelos":
-                print("[TravelInn] Extracting flight results with AI vision...")
-                page.screenshot(path="static/travelinn_flights.png", full_page=False)
-                results = _ai_extract_flights("static/travelinn_flights.png")
-                for r in results:
-                    r["supplier"] = "Travel Inn"
-                    r["price_currency"] = "MXN"
+                print("[TravelInn] Reading flight results from the page...")
+                results = _tinn_flight_only(page, adultos + ninos, bool(ninos))
+                if not results:
+                    errors.append("No flights read")
 
             # For Hoteles/Paquetes: CSS scraper
             else:
                 print("[TravelInn] Scraping results...")
-                hotel_cards = page.query_selector_all('.hotel-item')
+                hotel_cards = page.query_selector_all('.hotel-item, article.hotelCard')
                 print(f"[TravelInn] Found {len(hotel_cards)} hotel cards")
 
                 if not hotel_cards:
@@ -1646,6 +1649,13 @@ def search_travelinn(quote_request, max_results=10):
                             except Exception as e:
                                 print(f"[TravelInn]   Flight error for {hotel_name_short}: {e}")
 
+            if read_exact and results and search_mode in ("hoteles", "paquetes"):
+                # The exact commission of the hotels that came out in the three options (provider_results.with_exact_commission): the list page is still open, and each hotel is read in a page of its own.
+                try:
+                    results = read_exact(results, lambda name: _tinn_read_commission(page, name)) or results
+                except Exception as e:
+                    print(f"[TravelInn] Reading the exact commissions failed: {e}")
+
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
             errors.append(str(e))
@@ -2328,6 +2338,204 @@ def _dom_extract_flights_from_cards(page, direction="ida"):
     return flights
 
 
+# --- flight-only search (2026-10-30, read from the live portal): the page lists the OUTBOUND flights, each with the price of the round trip per person with its cheapest return; choosing one opens a
+# dialog of fares (Zero / Basica / Plus: luggage, changes, the extra per person) and «Continuar» shows the RETURN flights, each with the extra over that price («+ $ 245 MXN») and the round-trip total.
+# So a complete round trip is an outbound plus one of ITS returns. Reading every outbound's returns would be 48 round trips of the page: the cheapest few outbound flights (and the cheapest one that arrives
+# by 14:00, Gisela's rule) are read, each with ALL its returns.
+
+TINN_FLIGHT_CARDS_JS = """() => Array.from(document.querySelectorAll('article.flightCard')).map((card, index) => {
+    const t = (sel) => { const e = card.querySelector(sel); return e ? e.textContent.trim() : ''; };
+    const times = Array.from(card.querySelectorAll('.flightCard__times time')).map(e => e.textContent.trim());
+    const airports = Array.from(card.querySelectorAll('.flightCard__airports > span')).filter(e => !e.classList.contains('is-hidden')).map(e => e.textContent.trim());
+    const text = card.innerText.replace(/\\s+/g, ' ');
+    return { index, airline: t('.flightCard__logo figcaption') || t('.flightCard__airline'), depart: times[0] || '', arrive: times[1] || '', from: airports[0] || '', to: airports[1] || '',
+             stops_text: t('.flightCard__stops'), duration: t('.flightCard__duration--text').split('\\n')[0].trim(), text };
+})"""
+
+
+def _tinn_money(text, pattern):
+    import re
+    m = re.search(pattern, text or "")
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def _tinn_parse_card(raw):
+    """One flight card of the page as a leg, with the round-trip price per person (and the extra over the cheapest return, on the return page), or None when it is not a flight."""
+    import re
+    text = raw.get("text") or ""
+    total = _tinn_money(text, r"\$\s*([\d,]+)\s*MXN\s*Vuelo redondo")
+    if not total or not raw.get("depart") or not raw.get("arrive") or not re.fullmatch(r"[A-Z]{3}", raw.get("from") or "") or not re.fullmatch(r"[A-Z]{3}", raw.get("to") or ""):
+        return None
+    stops_text = (raw.get("stops_text") or "").lower()
+    stops = 0 if "sin escala" in stops_text or "directo" in stops_text else int((re.search(r"(\d+)", stops_text) or [0, 1])[1])
+    days = re.search(r"\+\s*(\d)\b(?!\s*\$)", text.split("Detalles")[0])
+    return {"index": raw["index"], "airline": raw.get("airline") or "", "departure_time": raw["depart"], "arrival_time": raw["arrive"], "departure_airport": raw["from"], "arrival_airport": raw["to"],
+            "stops": stops, "days_later": int(days.group(1)) if days else 0, "duration": raw.get("duration") or "", "round_trip_pp": total,
+            "extra_pp": _tinn_money(text, r"\+\s*\$\s*([\d,]+)\s*MXN")}
+
+
+def _tinn_read_cards(page):
+    return [c for c in (_tinn_parse_card(r) for r in page.evaluate(TINN_FLIGHT_CARDS_JS)) if c]
+
+
+def _tinn_wait_prices(page, seconds=60):
+    for _ in range(seconds // 2):
+        if page.evaluate("() => Array.from(document.querySelectorAll('article.flightCard')).some(c => /MXN/.test(c.innerText))"):
+            return True
+        time.sleep(2)
+    return False
+
+
+def _tinn_pick_outbound(outbound, how_many=4):
+    """The outbound flights whose returns are read: the cheapest few and the cheapest that arrives by 14:00 (Gisela's rule), each flight once."""
+    ranked = sorted(outbound, key=lambda c: (c["round_trip_pp"], c["departure_time"]))
+    picked = ranked[:how_many - 1]
+    early = next((c for c in ranked if not c["days_later"] and c["arrival_time"] <= "14:00" and c not in picked), None)
+    return picked + ([early] if early else ranked[how_many - 1:how_many])
+
+
+def _tinn_fares(page):
+    """The fares dialog that opens when an outbound flight is chosen: name, what it includes, extra per person. Text only."""
+    import re
+    body = page.evaluate("() => { const m = document.querySelector('[class*=modalGC__section--container]'); return m ? m.innerText.replace(/\\s+/g, ' ') : ''; }")
+    fares = []
+    for name in ("Zero", "Basica", "Plus"):
+        m = re.search(name + r"\s+Equipaje [Dd]ocumentado\s+(.*?)\s+Equipaje de mano\s+(.*?)\s+Art[ií]culo Personal", body)
+        extra = re.search(name + r".*?Ida y regreso por persona\s*\+?\s*\$\s*([\d,]+)", body)
+        if m:
+            fares.append({"name": name, "checked_bag": not m.group(1).strip().lower().startswith("no"), "carry_on": not m.group(2).strip().lower().startswith("no"),
+                          "extra_pp": float(extra.group(1).replace(",", "")) if extra else None})
+    return fares
+
+
+def _tinn_commission_pct(text):
+    """The percentage the reservation page says the agency earns on the HOTEL («Revisa el pago de comisiones … (15.00%) $3,000.00»): the first one of the block, which is the hotel's row (a package's flight row, 0 %, comes
+    after). None when the block is not in the text."""
+    import re
+    block = text.split("Revisa el pago de comisiones", 1)
+    m = re.search(r"\((\d+(?:[.,]\d+)?)\s*%\)", block[1]) if len(block) == 2 else None
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def _tinn_read_commission(page, hotel_name):
+    """The exact commission of a hotel of the results list: its page opens in a new tab, «Reservar ahora» of its first rate leads to the reservation details (read on 2026-10-30; nothing is paid or confirmed there: the
+    next step, «Continuar reservación», is never pressed), and the commission block, which is in the DOM but not visible, gives the percentage. The same for every rate of the hotel. `{"commission_pct": p}` or None."""
+    link = None
+    package_href = None
+    for card in page.query_selector_all("article.hotelCard, .hotel-item"):
+        name = card.query_selector(".hotelCard__name-link .ds-link__content, .hotelCard__name-link, .hotNam a, .hotNam, h2 a")
+        if name and name.inner_text().strip() == hotel_name:
+            link = next((a for a in card.query_selector_all("a, button") if (a.inner_text() or "").strip().lower() == "ver hotel"), None)
+            if link is None:   # a package's card: «Elegir» leads to the package's rooms (same address in the same tab: it is opened in a tab of its own)
+                anchor = card.query_selector("a[href^='/paquete/']")
+                package_href = anchor.get_attribute("href") if anchor else None
+            break
+    if package_href:
+        return _tinn_read_package_commission(page, package_href, hotel_name)
+    if link is None:
+        return None
+    detail = None
+    try:
+        with page.context.expect_page(timeout=20000) as opened:
+            link.click()
+        detail = opened.value
+        detail.wait_for_load_state("domcontentloaded", timeout=30000)
+        detail.get_by_role("button", name="Reservar ahora").first.click(timeout=30000)
+        detail.wait_for_url("**/reservar/**", timeout=30000)
+        for _ in range(10):
+            pct = _tinn_commission_pct(detail.evaluate(r"() => document.body.textContent.replace(/\s+/g, ' ')"))
+            if pct is not None:
+                return {"commission_pct": pct}
+            time.sleep(1.5)
+        return None
+    except Exception as e:
+        print(f"[TravelInn]   commission of {hotel_name[:30]} not read: {e}")
+        return None
+    finally:
+        if detail is not None:
+            try:
+                detail.close()
+            except Exception:
+                pass
+
+
+def _tinn_read_package_commission(page, href, hotel_name):
+    """The commission of a PACKAGE's hotel: the package's rooms open in a tab of their own, «Reservar» of the first leads to `/reservar/paquete/review`, and its «Sección Agencia» (open by default; Edgar showed it on 2026-10-30)
+    has the block «Revisa el pago de comisiones» with the hotel's row (the flight's is 0 %). «Continuar reservación», the next step, is never pressed. `{"commission_pct": p}` or None."""
+    from urllib.parse import urljoin
+    detail = page.context.new_page()
+    try:
+        detail.goto(urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
+        detail.get_by_text("Reservar", exact=True).first.click(timeout=30000)
+        detail.wait_for_url("**/reservar/paquete/review**", timeout=40000)
+        for _ in range(10):
+            # The block is rendered by a custom element, <wc-commission>, INSIDE its shadow root: the page's text content does not have it (found on 2026-10-30, after the readers that looked at the text found nothing).
+            text = detail.evaluate(r"() => { const h = document.querySelector('wc-commission'); return h && h.shadowRoot ? h.shadowRoot.textContent.replace(/\s+/g, ' ') : ''; }")
+            pct = _tinn_commission_pct(text)
+            if pct is not None:
+                return {"commission_pct": pct}
+            time.sleep(2)
+        return None
+    except Exception as e:
+        print(f"[TravelInn]   package commission of {hotel_name[:30]} not read: {e}")
+        return None
+    finally:
+        try:
+            detail.close()
+        except Exception:
+            pass
+
+
+def _tinn_back_to_outbound(page, results_url):
+    page.goto(results_url, wait_until="domcontentloaded", timeout=60000)
+    _tinn_wait_prices(page)
+
+
+def _tinn_flight_only(page, party, approximate):
+    """Round trips of a flight-only search: `[{supplier, flight_only, price_per_person, price_total, flight_details: [ida, vuelta], fares}]`, cheapest first. Empty when the page gave no flights."""
+    if not _tinn_wait_prices(page):
+        print("[TravelInn] Flight prices never loaded")
+        return []
+    results_url = page.url
+    outbound = _tinn_read_cards(page)
+    print(f"[TravelInn] {len(outbound)} outbound flights")
+    options = []
+    for cand in _tinn_pick_outbound(outbound):
+        try:
+            if page.evaluate("() => /Detalles de vuelo de ida/i.test(document.body.innerText)"):   # the return step has the same address as the outbound list: back to the list for the next flight
+                _tinn_back_to_outbound(page, results_url)
+            fresh = next((c for c in _tinn_read_cards(page) if (c["airline"], c["departure_time"], c["arrival_time"]) == (cand["airline"], cand["departure_time"], cand["arrival_time"])), None)
+            if not fresh:
+                continue
+            page.evaluate("(i) => document.querySelectorAll('article.flightCard')[i].click()", fresh["index"])
+            time.sleep(4)
+            fares = _tinn_fares(page)
+            if not page.evaluate("() => { const b = Array.from(document.querySelectorAll('button, a')).find(e => e.offsetWidth && /^\\s*Continuar\\s*$/.test(e.innerText)); if (!b) return false; b.click(); return true; }"):
+                print(f"[TravelInn]   no «Continuar» for {cand['airline']} {cand['departure_time']}")
+                continue
+            for _ in range(15):
+                time.sleep(2)
+                if page.evaluate("() => /Detalles de vuelo de ida/i.test(document.body.innerText)"):
+                    break
+            time.sleep(2)
+            returns = [c for c in _tinn_read_cards(page) if c["departure_airport"] == cand["arrival_airport"]]
+            print(f"[TravelInn]   {cand['airline']} {cand['departure_time']}: {len(returns)} returns")
+            for ret in returns:
+                total_pp = ret["round_trip_pp"]
+                options.append({
+                    "supplier": "Travel Inn", "flight_only": True, "price_currency": "MXN", "price_per_person": total_pp, "price_total": round(total_pp * party), "price_approximate": approximate,
+                    "flight_details": [
+                        {"direction": "ida", "airline": cand["airline"], "departure_airport": cand["departure_airport"], "arrival_airport": cand["arrival_airport"], "departure_time": cand["departure_time"],
+                         "arrival_time": cand["arrival_time"], "days_later": cand["days_later"], "stops": cand["stops"], "package_price": total_pp},
+                        {"direction": "vuelta", "airline": ret["airline"], "departure_airport": ret["departure_airport"], "arrival_airport": ret["arrival_airport"], "departure_time": ret["departure_time"],
+                         "arrival_time": ret["arrival_time"], "days_later": ret["days_later"], "stops": ret["stops"], "package_price": total_pp}],
+                    "fares": fares, "option_id": f"ti_fl_{cand['airline']}_{cand['departure_time']}_{ret['airline']}_{ret['departure_time']}".replace(" ", "")})
+        except Exception as e:
+            print(f"[TravelInn]   outbound {cand.get('airline')} {cand.get('departure_time')} failed: {e}")
+    options.sort(key=lambda o: (o["price_per_person"], o["flight_details"][0]["departure_time"]))
+    return options
+
+
 def _ai_extract_flights(screenshot_path):
     """Use Claude vision to extract flight results from screenshot."""
     import anthropic
@@ -2374,6 +2582,9 @@ Return ONLY a JSON array. Example:
         return []
 
 
+TRAVELINN_BASE_COMMISSION_PCT = 15   # of the hotel's price, taxes included; measured on three hotels of the live portal (15, 17 and 18 %)
+
+
 def _scrape_hotel_card(card, nights):
     """Extract hotel info from a PriceAgencies .hotel-item card."""
     hotel = {}
@@ -2385,7 +2596,7 @@ def _scrape_hotel_card(card, nights):
         hotel["_card_id"] = ""
 
     # Hotel name
-    name_el = card.query_selector('.hotNam a, .hotNam, h2 a')
+    name_el = card.query_selector('.hotelCard__name-link .ds-link__content, .hotelCard__name-link, .hotNam a, .hotNam, h2 a')
     if name_el:
         hotel["hotel_name"] = name_el.inner_text().strip()
     else:
@@ -2400,6 +2611,9 @@ def _scrape_hotel_card(card, nights):
         match = re.search(r'icon-(\d)-star', rate_html)
         if match:
             hotel["stars"] = int(match.group(1))
+    # New layout: one icon per star, «icons-star» (full) or «icons-star-half»; the full ones are counted (a 4.5 is a 4, never rounded up)
+    if hotel["stars"] == 0:
+        hotel["stars"] = len(card.query_selector_all('.hotelCard__star.icons-star'))
     # Fallback: use AI to detect stars if not found via CSS
     if hotel["stars"] == 0:
         # Check the full card HTML for any star indicator
@@ -2419,18 +2633,18 @@ def _scrape_hotel_card(card, nights):
                 hotel["stars"] = 4
 
     # Zone
-    zone_el = card.query_selector('p.light, .card-hotel-info p')
+    zone_el = card.query_selector('.hotelCard__location, p.light, .card-hotel-info p')
     if zone_el:
         zone_text = zone_el.inner_text().strip()
         hotel["zone"] = zone_text.replace("Zona: ", "").replace("Zona:", "").strip()
 
     # Price (main displayed price)
-    price_el = card.query_selector('.HotPri')
+    price_el = card.query_selector('.hotelCard__price--value .hotelCard__price--amount, .HotPri')
     if price_el:
         hotel["price_per_night"] = _parse_price(price_el.inner_text())
 
     # Price type — "por noche" (hotels) or "por persona" (packages)
-    spec_el = card.query_selector('.spec')
+    spec_el = card.query_selector('.hotelCard__price--perNight, .spec')
     if spec_el:
         spec_text = spec_el.inner_text().strip().lower()
         hotel["price_type"] = "por_persona" if "persona" in spec_text else "por_noche"
@@ -2438,13 +2652,14 @@ def _scrape_hotel_card(card, nights):
         hotel["price_type"] = "por_noche"
 
     # Total price
-    total_el = card.query_selector('.total-price')
+    total_el = card.query_selector('.hotelCard__price--total .hotelCard__price--amount, .total-price')
     if total_el:
         hotel["price_total"] = _parse_price(total_el.inner_text())
 
     # Free cancellation
     cancel_el = card.query_selector('.badge-free-cancel')
-    hotel["refundable"] = cancel_el is not None
+    badge_el_new = card.query_selector('.hotelCard__badge')
+    hotel["refundable"] = cancel_el is not None or (badge_el_new is not None and 'cancelaci' in badge_el_new.inner_text().lower())
 
     # Category badge (Gold, Elite, etc)
     badge_el = card.query_selector('[class*="category__"]')
@@ -2466,19 +2681,25 @@ def _scrape_hotel_card(card, nights):
             hotel["board"] = ""
 
     # Discount percentage
-    discount_el = card.query_selector('[class*="discount"], [class*="Discount"], .badge-discount')
+    discount_el = card.query_selector('.hotelCard__price--percent, [class*="discount"], [class*="Discount"], .badge-discount')
     if discount_el:
         hotel["discount"] = discount_el.inner_text().strip()
 
     # Original price (before discount)
-    orig_price_el = card.query_selector('[class*="old-price"], [class*="before"], .price-old, [style*="line-through"]')
+    orig_price_el = card.query_selector('.hotelCard__price--original .hotelCard__price--amount, [class*="old-price"], [class*="before"], .price-old, [style*="line-through"]')
     if orig_price_el:
         hotel["original_price"] = _parse_price(orig_price_el.inner_text())
 
     # Highlights
-    highlights_el = card.query_selector('[class*="card-highlights"], [class*="card-label"]')
+    highlights_el = card.query_selector('.hotelCard__highlights, [class*="card-highlights"], [class*="card-label"]')
     if highlights_el:
         hotel["highlights"] = highlights_el.inner_text().strip()
+
+    # Commission tier (read from the live portal on 2026-10-30): a card says «Este hotel te da +2% extra de comisión» (in a tooltip: it is in the DOM, not in the visible text) when the hotel pays
+    # more than the base 15 %, which is what every other hotel pays; the commission is that percentage of the price (the same for every room and meal plan of the hotel).
+    import re as _re
+    extra = _re.search(r"\+\s*(\d+)\s*%\s*extra de comisi", card.text_content() or "", _re.I)
+    hotel["commission_pct"] = TRAVELINN_BASE_COMMISSION_PCT + (int(extra.group(1)) if extra else 0)
 
     # Fill computed fields
     ppn = hotel.get("price_per_night", 0)
