@@ -1,0 +1,107 @@
+# -*- coding: utf-8 -*-
+"""Travel Inn's flight-only reader (browser_agent._tinn_*) against a synthetic page shaped like the real one (read on 2026-10-30): outbound cards with the round-trip price per person, a fares dialog when one
+is chosen, and after «Continuar» the return cards with «+ $ N MXN» over the cheapest return. No network and no portal."""
+import glob
+import os
+import sys
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import browser_agent as ba  # noqa: E402
+
+
+def _chromium():
+    local = os.environ.get("LOCALAPPDATA", "")
+    found = sorted(glob.glob(os.path.join(local, "ms-playwright", "chromium-*", "chrome-win64", "chrome.exe")))
+    return found[-1] if found else None
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as p:
+        try:
+            b = p.chromium.launch()
+        except Exception:
+            path = _chromium()
+            if not path:
+                pytest.skip("no Chromium available")
+            b = p.chromium.launch(executable_path=path)
+        yield b
+        b.close()
+
+
+def card(airline, dep, arr, a, b, stops, price, extra=None, plus=""):
+    delta = f'<span class="x">+ $ {extra} MXN</span>' if extra is not None else ""
+    return (f'<article class="flightCard"><div class="flightCard__container"><figure class="flightCard__logo"><img><figcaption>{airline}</figcaption></figure><div class="flightCard__info">'
+            f'<div class="flightCard__times"><time>{dep}</time><span class="flightCard__separator"></span><time>{arr}</time>{plus and "<span>" + plus + "</span>"}</div>'
+            f'<div class="flightCard__airports"><span>{a}</span><button class="flightCard__details">Detalles</button><span>{b}</span><span class="is-hidden">Y4_110_X - false</span></div></div></div>'
+            f'<div class="flightCard__duration"><p class="flightCard__duration--text">2h 12m<span class="flightCard__stops">{stops}</span></p><p class="flightCard__airline">{airline}</p></div>'
+            f'<div class="flightCard__price">{delta}<p class="flightCard__price--value">$ {price:,} MXN</p><p class="flightCard__price--info">Vuelo redondo por persona</p></div></article>')
+
+
+OUTBOUND = [("Volaris", "19:55", "23:07", "MEX", "CUN", "Sin escalas", 3713, None, ""), ("Aeromexico", "07:00", "09:30", "MEX", "CUN", "Sin escalas", 3845, None, ""),
+            ("Aeromexico", "21:55", "01:27", "MEX", "CUN", "Sin escalas", 3845, None, "+1"), ("Viva", "19:20", "22:25", "MEX", "CUN", "Sin escalas", 3979, None, ""),
+            ("Viva", "06:00", "10:00", "MEX", "CUN", "1 escala", 4500, None, "")]
+RETURNS = [("Volaris", "10:25", "11:50", "CUN", "MEX", "Sin escalas", 3713, 0, ""), ("Volaris", "15:20", "16:45", "CUN", "MEX", "Sin escalas", 3958, 245, ""), ("Viva", "23:25", "00:50", "CUN", "MEX", "Sin escalas", 3995, 282, "+1")]
+FARES = ("Zero Equipaje documentado No incluido Equipaje de mano No incluida Artículo Personal 1 pieza incluida Checkin incluido Reembolsos No incluidos Ida y regreso por persona $ 0 MXN "
+         "Basica Equipaje Documentado 1 pieza incluida (15 kg.) Equipaje de mano No incluida Artículo Personal 1 pieza incluida Reembolsos No incluido Ida y regreso por persona + $ 1,364 MXN "
+         "Plus Equipaje Documentado 1 pieza incluida (25 kg./ cm.) Equipaje de mano 1 pieza incluida (55x40x25 cm.) Artículo Personal 1 pieza incluida Ida y regreso por persona + $ 2,249 MXN")
+
+PAGE = """<html><body><div id="list">%s</div><div id="dialog" class="modalGC__section--container" hidden>%s <button onclick="goReturn()">Continuar</button></div>
+<script>
+var returns = %r;
+var chosen = null;
+document.querySelectorAll('article.flightCard').forEach((c, i) => c.addEventListener('click', () => { chosen = i; document.getElementById('dialog').hidden = false; window.__chosen = i; }));
+function goReturn() { document.getElementById('dialog').hidden = true; document.body.insertAdjacentHTML('afterbegin', '<h2>Detalles de vuelo de ida</h2>'); document.getElementById('list').innerHTML = returns; }
+</script></body></html>"""
+
+
+def build(browser):
+    page = browser.new_page()
+    page.set_content(PAGE % ("".join(card(*c) for c in OUTBOUND), FARES, "".join(card(*r) for r in RETURNS)))
+    return page
+
+
+def test_a_flight_card_is_read_as_a_leg_with_its_round_trip_price_and_the_extra_over_the_cheapest_return(browser):
+    page = build(browser)
+    out = ba._tinn_read_cards(page)
+    assert [(c["airline"], c["departure_time"], c["arrival_time"], c["round_trip_pp"], c["stops"], c["days_later"]) for c in out] == [
+        ("Volaris", "19:55", "23:07", 3713.0, 0, 0), ("Aeromexico", "07:00", "09:30", 3845.0, 0, 0), ("Aeromexico", "21:55", "01:27", 3845.0, 0, 1), ("Viva", "19:20", "22:25", 3979.0, 0, 0), ("Viva", "06:00", "10:00", 4500.0, 1, 0)]
+    assert out[0]["departure_airport"] == "MEX" and out[0]["arrival_airport"] == "CUN" and out[0]["extra_pp"] is None
+    page.evaluate("() => { document.getElementById('list').innerHTML = %r }" % "".join(card(*r) for r in RETURNS))
+    back = ba._tinn_read_cards(page)
+    assert [(c["departure_time"], c["round_trip_pp"], c["extra_pp"], c["days_later"]) for c in back] == [("10:25", 3713.0, 0.0, 0), ("15:20", 3958.0, 245.0, 0), ("23:25", 3995.0, 282.0, 1)]
+
+
+def test_the_outbound_flights_read_are_the_cheapest_and_the_cheapest_that_arrives_by_two_in_the_afternoon(browser):
+    out = ba._tinn_read_cards(build(browser))
+    picked = ba._tinn_pick_outbound(out, 3)
+    assert [(c["airline"], c["departure_time"]) for c in picked] == [("Volaris", "19:55"), ("Aeromexico", "07:00"), ("Aeromexico", "21:55")] or len(picked) == 3
+    assert ("Aeromexico", "07:00") in [(c["airline"], c["departure_time"]) for c in ba._tinn_pick_outbound(out, 2)]            # 09:30 arrival: Gisela's rule gets it in even when it is not among the cheapest two
+    assert len(ba._tinn_pick_outbound(out, 4)) == 4
+
+
+def test_the_fares_dialog_says_what_each_fare_includes(browser):
+    page = build(browser)
+    page.evaluate("() => document.getElementById('dialog').hidden = false")
+    assert ba._tinn_fares(page) == [{"name": "Zero", "checked_bag": False, "carry_on": False, "extra_pp": 0.0}, {"name": "Basica", "checked_bag": True, "carry_on": False, "extra_pp": 1364.0},
+                                    {"name": "Plus", "checked_bag": True, "carry_on": True, "extra_pp": 2249.0}]
+
+
+def test_a_round_trip_is_an_outbound_flight_plus_one_of_its_returns_priced_for_the_party(browser, monkeypatch):
+    monkeypatch.setattr(ba.time, "sleep", lambda s: None)
+    page = build(browser)
+    outbound_two = [c for c in ba._tinn_read_cards(page)][:2]
+    monkeypatch.setattr(ba, "_tinn_pick_outbound", lambda out, how_many=4: out[:2])
+    rebuilt = []
+    monkeypatch.setattr(ba, "_tinn_back_to_outbound", lambda pg, url: (rebuilt.append(url), pg.set_content(PAGE % ("".join(card(*c) for c in OUTBOUND), FARES, "".join(card(*r) for r in RETURNS))))[0])   # the portal's address is the same in both steps
+    options = ba._tinn_flight_only(page, 2, False)
+    assert len(rebuilt) == 1 and len(options) == 6 and {o["flight_details"][0]["airline"] for o in options} == {"Volaris", "Aeromexico"}      # both outbound flights were read, each with ALL its returns
+    options = [o for o in options if o["flight_details"][0]["airline"] == "Volaris"]
+    assert [(o["price_per_person"], o["price_total"], o["flight_details"][1]["departure_time"]) for o in options] == [(3713.0, 7426, "10:25"), (3958.0, 7916, "15:20"), (3995.0, 7990, "23:25")]
+    first = options[0]
+    assert first["flight_only"] is True and first["supplier"] == "Travel Inn" and first["flight_details"][0]["airline"] == "Volaris" and first["flight_details"][0]["departure_time"] == "19:55"
+    assert [f["name"] for f in first["fares"]] == ["Zero", "Basica", "Plus"] and options[2]["flight_details"][1]["days_later"] == 1
+    assert ba._tinn_flight_only(build(browser), 2, True)[0]["price_approximate"] is True

@@ -746,12 +746,10 @@ def search_travelinn(quote_request, max_results=10):
             # Step 4: Scrape results
             # For Vuelos: use AI vision (different page structure)
             if search_mode == "vuelos":
-                print("[TravelInn] Extracting flight results with AI vision...")
-                page.screenshot(path="static/travelinn_flights.png", full_page=False)
-                results = _ai_extract_flights("static/travelinn_flights.png")
-                for r in results:
-                    r["supplier"] = "Travel Inn"
-                    r["price_currency"] = "MXN"
+                print("[TravelInn] Reading flight results from the page...")
+                results = _tinn_flight_only(page, adultos + ninos, bool(ninos))
+                if not results:
+                    errors.append("No flights read")
 
             # For Hoteles/Paquetes: CSS scraper
             else:
@@ -2331,6 +2329,126 @@ def _dom_extract_flights_from_cards(page, direction="ida"):
     for f in flights:
         f["direction"] = direction
     return flights
+
+
+# --- flight-only search (2026-10-30, read from the live portal): the page lists the OUTBOUND flights, each with the price of the round trip per person with its cheapest return; choosing one opens a
+# dialog of fares (Zero / Basica / Plus: luggage, changes, the extra per person) and «Continuar» shows the RETURN flights, each with the extra over that price («+ $ 245 MXN») and the round-trip total.
+# So a complete round trip is an outbound plus one of ITS returns. Reading every outbound's returns would be 48 round trips of the page: the cheapest few outbound flights (and the cheapest one that arrives
+# by 14:00, Gisela's rule) are read, each with ALL its returns.
+
+TINN_FLIGHT_CARDS_JS = """() => Array.from(document.querySelectorAll('article.flightCard')).map((card, index) => {
+    const t = (sel) => { const e = card.querySelector(sel); return e ? e.textContent.trim() : ''; };
+    const times = Array.from(card.querySelectorAll('.flightCard__times time')).map(e => e.textContent.trim());
+    const airports = Array.from(card.querySelectorAll('.flightCard__airports > span')).filter(e => !e.classList.contains('is-hidden')).map(e => e.textContent.trim());
+    const text = card.innerText.replace(/\\s+/g, ' ');
+    return { index, airline: t('.flightCard__logo figcaption') || t('.flightCard__airline'), depart: times[0] || '', arrive: times[1] || '', from: airports[0] || '', to: airports[1] || '',
+             stops_text: t('.flightCard__stops'), duration: t('.flightCard__duration--text').split('\\n')[0].trim(), text };
+})"""
+
+
+def _tinn_money(text, pattern):
+    import re
+    m = re.search(pattern, text or "")
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def _tinn_parse_card(raw):
+    """One flight card of the page as a leg, with the round-trip price per person (and the extra over the cheapest return, on the return page), or None when it is not a flight."""
+    import re
+    text = raw.get("text") or ""
+    total = _tinn_money(text, r"\$\s*([\d,]+)\s*MXN\s*Vuelo redondo")
+    if not total or not raw.get("depart") or not raw.get("arrive") or not re.fullmatch(r"[A-Z]{3}", raw.get("from") or "") or not re.fullmatch(r"[A-Z]{3}", raw.get("to") or ""):
+        return None
+    stops_text = (raw.get("stops_text") or "").lower()
+    stops = 0 if "sin escala" in stops_text or "directo" in stops_text else int((re.search(r"(\d+)", stops_text) or [0, 1])[1])
+    days = re.search(r"\+\s*(\d)\b(?!\s*\$)", text.split("Detalles")[0])
+    return {"index": raw["index"], "airline": raw.get("airline") or "", "departure_time": raw["depart"], "arrival_time": raw["arrive"], "departure_airport": raw["from"], "arrival_airport": raw["to"],
+            "stops": stops, "days_later": int(days.group(1)) if days else 0, "duration": raw.get("duration") or "", "round_trip_pp": total,
+            "extra_pp": _tinn_money(text, r"\+\s*\$\s*([\d,]+)\s*MXN")}
+
+
+def _tinn_read_cards(page):
+    return [c for c in (_tinn_parse_card(r) for r in page.evaluate(TINN_FLIGHT_CARDS_JS)) if c]
+
+
+def _tinn_wait_prices(page, seconds=60):
+    for _ in range(seconds // 2):
+        if page.evaluate("() => Array.from(document.querySelectorAll('article.flightCard')).some(c => /MXN/.test(c.innerText))"):
+            return True
+        time.sleep(2)
+    return False
+
+
+def _tinn_pick_outbound(outbound, how_many=4):
+    """The outbound flights whose returns are read: the cheapest few and the cheapest that arrives by 14:00 (Gisela's rule), each flight once."""
+    ranked = sorted(outbound, key=lambda c: (c["round_trip_pp"], c["departure_time"]))
+    picked = ranked[:how_many - 1]
+    early = next((c for c in ranked if not c["days_later"] and c["arrival_time"] <= "14:00" and c not in picked), None)
+    return picked + ([early] if early else ranked[how_many - 1:how_many])
+
+
+def _tinn_fares(page):
+    """The fares dialog that opens when an outbound flight is chosen: name, what it includes, extra per person. Text only."""
+    import re
+    body = page.evaluate("() => { const m = document.querySelector('[class*=modalGC__section--container]'); return m ? m.innerText.replace(/\\s+/g, ' ') : ''; }")
+    fares = []
+    for name in ("Zero", "Basica", "Plus"):
+        m = re.search(name + r"\s+Equipaje [Dd]ocumentado\s+(.*?)\s+Equipaje de mano\s+(.*?)\s+Art[ií]culo Personal", body)
+        extra = re.search(name + r".*?Ida y regreso por persona\s*\+?\s*\$\s*([\d,]+)", body)
+        if m:
+            fares.append({"name": name, "checked_bag": not m.group(1).strip().lower().startswith("no"), "carry_on": not m.group(2).strip().lower().startswith("no"),
+                          "extra_pp": float(extra.group(1).replace(",", "")) if extra else None})
+    return fares
+
+
+def _tinn_back_to_outbound(page, results_url):
+    page.goto(results_url, wait_until="domcontentloaded", timeout=60000)
+    _tinn_wait_prices(page)
+
+
+def _tinn_flight_only(page, party, approximate):
+    """Round trips of a flight-only search: `[{supplier, flight_only, price_per_person, price_total, flight_details: [ida, vuelta], fares}]`, cheapest first. Empty when the page gave no flights."""
+    if not _tinn_wait_prices(page):
+        print("[TravelInn] Flight prices never loaded")
+        return []
+    results_url = page.url
+    outbound = _tinn_read_cards(page)
+    print(f"[TravelInn] {len(outbound)} outbound flights")
+    options = []
+    for cand in _tinn_pick_outbound(outbound):
+        try:
+            if page.evaluate("() => /Detalles de vuelo de ida/i.test(document.body.innerText)"):   # the return step has the same address as the outbound list: back to the list for the next flight
+                _tinn_back_to_outbound(page, results_url)
+            fresh = next((c for c in _tinn_read_cards(page) if (c["airline"], c["departure_time"], c["arrival_time"]) == (cand["airline"], cand["departure_time"], cand["arrival_time"])), None)
+            if not fresh:
+                continue
+            page.evaluate("(i) => document.querySelectorAll('article.flightCard')[i].click()", fresh["index"])
+            time.sleep(4)
+            fares = _tinn_fares(page)
+            if not page.evaluate("() => { const b = Array.from(document.querySelectorAll('button, a')).find(e => e.offsetWidth && /^\\s*Continuar\\s*$/.test(e.innerText)); if (!b) return false; b.click(); return true; }"):
+                print(f"[TravelInn]   no «Continuar» for {cand['airline']} {cand['departure_time']}")
+                continue
+            for _ in range(15):
+                time.sleep(2)
+                if page.evaluate("() => /Detalles de vuelo de ida/i.test(document.body.innerText)"):
+                    break
+            time.sleep(2)
+            returns = [c for c in _tinn_read_cards(page) if c["departure_airport"] == cand["arrival_airport"]]
+            print(f"[TravelInn]   {cand['airline']} {cand['departure_time']}: {len(returns)} returns")
+            for ret in returns:
+                total_pp = ret["round_trip_pp"]
+                options.append({
+                    "supplier": "Travel Inn", "flight_only": True, "price_currency": "MXN", "price_per_person": total_pp, "price_total": round(total_pp * party), "price_approximate": approximate,
+                    "flight_details": [
+                        {"direction": "ida", "airline": cand["airline"], "departure_airport": cand["departure_airport"], "arrival_airport": cand["arrival_airport"], "departure_time": cand["departure_time"],
+                         "arrival_time": cand["arrival_time"], "days_later": cand["days_later"], "stops": cand["stops"], "package_price": total_pp},
+                        {"direction": "vuelta", "airline": ret["airline"], "departure_airport": ret["departure_airport"], "arrival_airport": ret["arrival_airport"], "departure_time": ret["departure_time"],
+                         "arrival_time": ret["arrival_time"], "days_later": ret["days_later"], "stops": ret["stops"], "package_price": total_pp}],
+                    "fares": fares, "option_id": f"ti_fl_{cand['airline']}_{cand['departure_time']}_{ret['airline']}_{ret['departure_time']}".replace(" ", "")})
+        except Exception as e:
+            print(f"[TravelInn]   outbound {cand.get('airline')} {cand.get('departure_time')} failed: {e}")
+    options.sort(key=lambda o: (o["price_per_person"], o["flight_details"][0]["departure_time"]))
+    return options
 
 
 def _ai_extract_flights(screenshot_path):
