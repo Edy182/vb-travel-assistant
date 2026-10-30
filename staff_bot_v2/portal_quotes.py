@@ -98,7 +98,8 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
     """The parameters of the portal's address for these filters, as lists of values. What the portal cannot filter (an exact rating such as 8.5, anything in a package that was not checked) stays with
     `apply_filters`, which always runs on what arrives, so the message is right even if a parameter is ignored. «Cheapest first» is always asked.
     The budget and free cancellation were read from the address bar and tried on the HOTEL-ONLY route (2026-10-28: `&total_price_range=0-40000` kept every result under 40,000, the portal moving the minimum to its
-    cheapest; `&roompack_tags=free_cancellation`). On the package pages the price is per person and nobody has checked either parameter, so there they stay with `apply_filters`."""
+    cheapest; `&roompack_tags=free_cancellation`). Free cancellation was checked on the PACKAGE route too (2026-10-29: 21 of 21 hotels with «Reserva flexible» against 10 of 21 without it), so it goes in both; the budget
+    is not checked on the package pages (the price there is per person), so it stays with `apply_filters` there."""
     filters = filters or {}
     if mode == "flights":   # the flight page filters through its own signed requests, not through its address (read 2026-10-28): the link carries WHAT to tick in its sidebar, by the checkboxes' own values
         flight_query: dict = {}
@@ -112,11 +113,11 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
             flight_query["baggage"] = [filters["baggage"]]
         return flight_query
     query: dict = {}
+    if filters.get("free_cancellation") and mode in ("hotels", "packages"):
+        query["roompack_tags"] = ["free_cancellation"]
     if mode == "hotels":
         if filters.get("max_total") is not None:
             query["total_price_range"] = [f"0-{int(filters['max_total'])}"]
-        if filters.get("free_cancellation"):
-            query["roompack_tags"] = ["free_cancellation"]
         if filters.get("pay_in_installments"):
             query["payment_type"] = [PORTAL_INSTALLMENTS]
     stars = filters.get("min_stars")

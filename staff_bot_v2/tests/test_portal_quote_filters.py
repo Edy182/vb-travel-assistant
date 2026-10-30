@@ -171,7 +171,7 @@ def test_the_filters_become_the_portals_own_parameters_and_the_rest_stays_in_cod
     assert portal_quotes.portal_query({"min_rating": 8.5})["rate_score"] == ["8"]                               # the portal's bound is «8 o más»; the exact 8.5 is applied by code
     assert "rate_score" not in portal_quotes.portal_query({"min_rating": 5})                                    # below the portal's lowest option
     assert portal_quotes.portal_query({"min_stars": 1, "max_total": 30000, "free_cancellation": True}) == {"total_price_range": ["0-30000"], "roompack_tags": ["free_cancellation"], "sorting": ["total_price_ascending"]}   # hotel-only: the budget and the cancellation go to the portal
-    assert portal_quotes.portal_query({"max_total": 30000, "free_cancellation": True}, "packages") == {"sorting": ["total_price_ascending"]}                                        # packages: not checked there, they stay in code
+    assert portal_quotes.portal_query({"max_total": 30000, "free_cancellation": True}, "packages") == {"roompack_tags": ["free_cancellation"], "sorting": ["total_price_ascending"]}   # packages: free cancellation checked on the live portal; the budget stays in code
     assert portal_quotes.portal_query(None) == {"sorting": ["total_price_ascending"]}
 
 
@@ -300,7 +300,7 @@ def test_a_hotel_request_carries_the_budget_and_the_cancellation_to_the_portal_b
     hotel = request_for(filters=filters)
     assert hotel["portal_query"]["total_price_range"] == ["0-40000"] and hotel["portal_query"]["roompack_tags"] == ["free_cancellation"]
     package = request_for(mode="packages", origin="Ciudad de Mexico", filters=filters)
-    assert "total_price_range" not in package["portal_query"] and "roompack_tags" not in package["portal_query"]
+    assert "total_price_range" not in package["portal_query"] and package["portal_query"]["roompack_tags"] == ["free_cancellation"]
 
 
 def test_paying_in_instalments_is_a_hotel_only_parameter_that_changes_the_prices():
