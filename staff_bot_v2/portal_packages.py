@@ -365,20 +365,27 @@ def combo_quote_request(conn, tenant_id: int, person_id: int, hotel: int, flight
     return (None, problem) if pick is None else (_quote_job(request, pick), None)
 
 
-def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[str | None, str | None]:
-    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message: of its three hotels (cheapest, best, most commission), or, with `from_full_list`, of the full list of five (cheapest first, after the
-    filters) that `show_all_options` sends. `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
+def _hotel_pick(conn, tenant_id: int, person_id: int, number: int, from_full_list: bool, now: datetime | None):
+    """The trip, and the hotel `number` of the last HOTEL-ONLY search's message: of its three hotels (cheapest, best, most commission), or, with `from_full_list`, of the full list of five (cheapest first, after the filters)
+    that `show_all_options` sends. `(request, hotel, None)` or `(None, None, reason)` (no_search, bad_hotel)."""
     found = _latest(conn, tenant_id, person_id, ("hotels",), now)
     if found is None:
-        return None, "no_search"
+        return None, None, "no_search"
     request, result = found
     filters = request.get("filters") or {}
     candidates = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else result["hotels"]
     picks = None if from_full_list else curate_hotels(request, result)
     shown = [p["hotel"] for p in picks] if picks else sorted(candidates, key=lambda h: h["price_client"])[:pq.OPTIONS_SHOWN]
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(shown):
-        return None, "bad_hotel"
-    hotel = shown[number - 1]
+        return None, None, "bad_hotel"
+    return request, shown[number - 1], None
+
+
+def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[str | None, str | None]:
+    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message (see `_hotel_pick` for the numbers). `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
+    request, hotel, problem = _hotel_pick(conn, tenant_id, person_id, number, from_full_list, now)
+    if hotel is None:
+        return None, problem
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
     lines = [f"Hola, esta es la opción de hotel para {request['destination']}", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})", ""]
@@ -387,6 +394,17 @@ def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_
     if not hotel["free_cancellation"]:
         notes.append("Esta tarifa de hotel no tiene cancelación gratis.")
     return "\n".join(lines + [" ".join(notes)]), None
+
+
+def hotel_quote_request(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The job that makes HotelDO's own quotation of a HOTEL-ONLY pick (no flight: `hotelOnly`, no legs): the same trip, the hotel, whether its card had free cancellation and the total that was said.
+    `(request, None)` or `(None, reason)` (no_search, bad_hotel)."""
+    request, hotel, problem = _hotel_pick(conn, tenant_id, person_id, number, from_full_list, now)
+    if hotel is None:
+        return None, problem
+    quote = {"hotel": hotel["hotel_name"], "legs": [], "hotelOnly": True, "freeCancellation": hotel["free_cancellation"], "total": float(hotel["price_client"]), "currency": hotel["price_currency"]}
+    return {"mode": "quote", "destination": request["destination"], "origin": "", "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
+            "portal_query": request.get("portal_query") or {}, "quote": quote}, None
 
 
 def full_results(conn, tenant_id: int, person_id: int, *, now: datetime | None = None) -> tuple[str | None, str | None]:

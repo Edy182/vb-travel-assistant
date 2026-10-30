@@ -77,6 +77,21 @@ QUOTE_FLOW = {
                    "<div id='m' hidden><input type='text' value='Edgar Duarte'><input type='tel' value='5512345678'><button onclick=\"document.getElementById('m').remove()\">Generar</button></div></body></html>"),
     "/quotations/": "<html><body>Cotización para Cancún</body></html>",
 }
+_HOTEL_ONLY_CARDS = ("<html><body><div class='accommodation-cluster'><h2 class='accommodation-name'>Otro Hotel</h2><span class='main-value'>7,500</span><button>Ver detalle</button></div>"
+                     f"<div class='accommodation-cluster'><h2 class='accommodation-name'>Urban Hotel</h2><span class='main-value'>4,602</span><button {_GO('/accommodations/detail/PRD1')}>Ver detalle</button></div></body></html>")
+HOTEL_ONLY_FLOW = {   # a hotel-only trip: list, rates, summary («Siguiente»), the insurance step, the form and the public quotation
+    "/accommodations/results/": _HOTEL_ONLY_CARDS,
+    "/accommodations/detail/": f"<html><body><div><span>Reserva flexible: Puedes cancelar gratis</span> Final cliente MXN$ 4,602 <button {_GO('/trips/xs/PRS1')}>Seleccionar</button></div></body></html>",
+    "/trips/xs/insurances/": ("<html><body><div><h3>Sin asistencia</h3><p>MXN$ 0</p>"
+                              f"<button onclick=\"window.__insurance = 'none'\">Seleccionar</button></div><div><h3>Platino Nacional</h3><p>Por día, por persona MXN$ 37</p><button onclick=\"window.__insurance = 'PAID'\">Seleccionar</button></div>"
+                              f"<button {_GO(f'/checkout/{QUOTATION_ID}/form')}>Siguiente</button></body></html>"),
+    "/trips/xs/": f"<html><body><p>Precio final para 2 personas MXN$ 4,602</p><button {_GO('/trips/xs/insurances/PRI1')}>Siguiente</button></body></html>",
+    "/checkout/": ("<html><body><button onclick=\"document.getElementById('m').hidden = false\">Generar cotización</button><button onclick=\"window.__purchased = true\">Comprar</button>"
+                   "<div id='m' hidden><input type='text' placeholder='Ingresa nombre y apellido del cliente'><input type='text' placeholder='Ingresa el telefono del cliente'><input type='text' placeholder='Ingresa las direcciones de email separadas por coma'>"
+                   "<button onclick=\"window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); document.getElementById('m').remove()\">Generar</button></div></body></html>"),
+    "/quotations/": "<html><body>Cotización para Yucatán</body></html>",
+}
+HOTEL_ONLY_QUOTE = {"hotel": "Urban Hotel", "legs": [], "hotelOnly": True, "freeCancellation": True, "total": 4602, "currency": "MXN", "agent": {"name": "Edgar Duarte", "phone": "5512345678", "email": "edgar@example.test"}}
 QUOTE_PACKAGE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",
                  "legs": [{"from": "MEX", "to": "CUN", "depart": "18:55", "arrive": "22:31", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "06:01", "arrive": "07:35", "airline": "Aeroméxico"}]}
 
@@ -115,8 +130,9 @@ def world():
                 route.fulfill(status=200, content_type="text/html", body="<html><body>Inicia sesión</body></html>")
             elif not state["logged_in"]:
                 route.fulfill(status=200, content_type="text/html", body="<html><body><script>location.replace('/login/signin')</script></body></html>")
-            elif state.get("quote_flow") and next((k for k in QUOTE_FLOW if path_.startswith(k)), None):
-                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=QUOTE_FLOW[next(k for k in QUOTE_FLOW if path_.startswith(k))])
+            elif state.get("quote_flow") and next((k for k in (HOTEL_ONLY_FLOW if state.get("hotel_only") else QUOTE_FLOW) if path_.startswith(k)), None):
+                flow = HOTEL_ONLY_FLOW if state.get("hotel_only") else QUOTE_FLOW
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=flow[next(k for k in flow if path_.startswith(k))])
             elif path_.startswith("/trip/start/"):   # the portal ends a package search on its results page, under the results address
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?searchParams=abc&tripItem=H1&searchId=s1&stepNum=0&abcv=zz&currency=MXN&flow=FH&pageviewId=old')</script>", 1))
             elif path_.startswith("/trip/accommodations/results/"):
@@ -353,3 +369,24 @@ def test_a_quotation_whose_hotel_is_not_on_the_page_stops_at_once_and_says_so_to
     wait_posted(page, state, 60000)
     assert state["posted"] and state["posted"][0]["body"] == {"ok": False, "reason": "quote_hotel_not_found"}, (overlay_text(page), state["visited"][-6:])
     assert not any(v.startswith("/trip/accommodations/detail/") for v in state["visited"])
+
+
+def test_a_hotel_only_quotation_link_walks_the_hotel_only_pages_chooses_no_insurance_types_the_agents_data_and_posts_the_address(world):
+    ctx, state = world
+    state["quote_flow"] = True
+    state["hotel_only"] = True
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "mode": "quote", "origin": "", "query": {}, "quote": HOTEL_ONLY_QUOTE, "job": 11, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/11/results"}))
+    wait_posted(page, state, 90000)
+    assert state["posted"], (overlay_text(page), state["visited"][-8:])
+    sent = state["posted"][0]
+    assert sent["url"] == f"{SERVER}/api/portal-quotes/11/results" and sent["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 4602}
+    walked = [v.split("?")[0] for v in state["visited"] if not v.startswith("/login") and "/suggestions" not in v]
+    for prefix in ("/accommodations/detail/", "/trips/xs/PR", "/trips/xs/insurances/", f"/checkout/{QUOTATION_ID}/form", f"/quotations/{QUOTATION_ID}"):
+        assert any(w.startswith(prefix) for w in walked), (prefix, walked)
+    assert not any(w.startswith("/trip/") for w in walked)                                          # no package page was visited
+    checkout = next(pg for pg in ctx.pages if "/checkout/" in pg.url)
+    assert checkout.evaluate("window.__typed") == ["Edgar Duarte", "5512345678", "edgar@example.test"] and checkout.evaluate("window.__purchased === true") is False
+    insurance = [pg for pg in ctx.pages if pg.url.startswith(f"{HOST}/trips/xs/insurances/")]
+    from staff_bot_v2 import portal_quotes
+    assert portal_quotes.clean_result(sent["body"], "quote")["quote"]["url"] == f"{HOST}/quotations/{QUOTATION_ID}"

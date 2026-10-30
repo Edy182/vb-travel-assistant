@@ -437,7 +437,7 @@
     const buttonsLabeled = (label, scope) => Array.from((scope || document).querySelectorAll("button, a")).filter((e) => visible(e) && text(e) === label);
     if (challenged()) return { ok: false, reason: "challenge" };
 
-    if (/^\/trip\/accommodations\/results\//.test(path)) {
+    if (/^\/(trip\/)?accommodations\/results\//.test(path)) {
       stage("quote-hotel");
       const cards = () => Array.from(document.querySelectorAll(".accommodation-cluster, .results-cluster-container"));
       if (!(await until(() => cards().some((c) => (c.querySelector(".main-value, .tertiary-price") || {}).textContent)))) return { ok: false, reason: "no_results" };
@@ -449,7 +449,7 @@
       return { ok: true, step: "hotel" };
     }
 
-    if (/^\/trip\/accommodations\/detail\//.test(path)) {
+    if (/^\/(trip\/)?accommodations\/detail\//.test(path)) {
       stage("quote-rate");
       const rates = () => buttonsLabeled("Seleccionar").map((button) => {
         let up = button;
@@ -479,14 +479,32 @@
       return { ok: true, step: "flight", total: wanted.price_total };
     }
 
+    if (/^\/trips\/xs\/insurances\//.test(path)) {
+      // The step before the form of a hotel-only trip: it will not go on until one option is chosen, and the only one ever chosen is «Sin asistencia» (MXN$0). The card is told by its title, never by its position.
+      stage("quote-insurance");
+      const cards = () => buttonsLabeled("Seleccionar").map((button) => {
+        let up = button;
+        for (let i = 0; i < 4 && up.parentElement; i++) { up = up.parentElement; if (/Sin asistencia/.test(text(up)) && !/Por d[ií]a/i.test(text(up))) return { button, card: up }; }
+        return null;
+      }).filter(Boolean);
+      if (!(await until(() => cards().length === 1))) return { ok: false, reason: "quote_stuck" };   // none, or more than one: the page is not the one that was read
+      press(cards()[0].button, "Seleccionar");
+      await new Promise((r) => setTimeout(r, 800));
+      const next = await until(() => { const b = buttonsLabeled("Siguiente"); return b.length === 1 ? b[0] : null; }, 8000);
+      if (!next) return { ok: false, reason: "quote_stuck" };
+      press(next, "Siguiente");
+      return { ok: true, step: "insurance" };
+    }
+
     if (/^\/trips\/xs\//.test(path)) {
       stage("quote-summary");
-      const total = () => { const m = /Final\s+\d+\s+personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; };
-      if (!(await until(() => total() && buttonsLabeled("Comprar").length))) return { ok: false, reason: "quote_stuck" };
-      const buy = buttonsLabeled("Comprar");
-      if (buy.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
+      const total = () => { const m = /(?:Final\s+\d+\s+personas?|Precio final para \d+ personas?)\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; };
+      const label = quote.hotelOnly ? "Siguiente" : "Comprar";   // a package's summary has «Comprar» (it only opens the form); a hotel-only one has «Siguiente»
+      if (!(await until(() => total() && buttonsLabeled(label).length))) return { ok: false, reason: "quote_stuck" };
+      const next = buttonsLabeled(label);
+      if (next.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
       const portalTotal = total();
-      press(buy[0], "Comprar");
+      press(next[0], label);
       return { ok: true, step: "summary", total: portalTotal };
     }
 
@@ -500,7 +518,21 @@
       let box = generate;
       for (let i = 0; i < 8 && box.parentElement && box.querySelectorAll("input").length < 2; i++) box = box.parentElement;
       const fields = Array.from(box.querySelectorAll("input")).filter((i) => visible(i) && !["checkbox", "radio", "hidden", "submit", "button"].includes(i.type));
-      if (fields.some((i) => !i.value.trim())) return { ok: false, reason: "quote_form_empty" };   // the agent's data is not there: nothing is typed for them
+      // The form comes EMPTY in a fresh checkout (seen on 2026-10-30). The agent's OWN data goes in (Edgar chose it): their name, phone and e-mail from the link, typed like a person would, only into a field that is
+      // empty; a field the link has no data for stays empty and the walk stops there, as it does for any other field it cannot fill.
+      const agent = (quote && quote.agent) || {};
+      const kindOf = (i) => { const hint = `${i.placeholder || ""} ${i.name || ""} ${i.id || ""} ${i.type || ""}`; return /mail/i.test(hint) ? "email" : /tel|phone|cel/i.test(hint) ? "phone" : /nombre|name/i.test(hint) ? "name" : ""; };
+      const setValue = (input, value) => {
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set;
+        input.focus();
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        input.dispatchEvent(new Event("blur", { bubbles: true }));
+      };
+      fields.forEach((i) => { const value = agent[kindOf(i)]; if (!i.value.trim() && value) setValue(i, value); });
+      await new Promise((r) => setTimeout(r, 400));
+      if (fields.some((i) => !i.value.trim())) return { ok: false, reason: "quote_form_empty" };
       press(generate, "Generar");
       stage("quote-created");
       const url = L.quotationUrl(location.origin, path);
