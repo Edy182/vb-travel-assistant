@@ -879,3 +879,100 @@ def test_a_flight_search_is_answered_with_the_cheapest_the_most_comfortable_and_
     assert "·" not in text and "→" not in text and text.rstrip().endswith("Los boletos de avión no son reembolsables.") and "Dime el número" not in text
     prices = [portal_quotes.fares_request(conn, tenant, person, n)[0]["faresFor"]["price_total"] for n in (1, 2, 3)]
     assert prices == [4000.0, 9000.0, 5000.0] and portal_quotes.fares_request(conn, tenant, person, 4) == (None, "bad_option")   # the numbers of THAT message
+
+
+# --- HotelDO's own quotation of one package (document 55) ---
+
+QUOTE_URL = f"https://{HOST}/quotations/PRb77237f1bbd242f2b2ca1c753aa72cec29888675"
+
+
+def test_the_quotation_of_a_package_names_the_hotel_the_flight_the_rate_and_the_total_that_were_said(conn, who):
+    tenant, person, _ = who
+    assert portal_packages.quote_request(conn, tenant, person, 1) == (None, "no_search")
+    received_package(conn, who)
+    request, problem = portal_packages.quote_request(conn, tenant, person, 2)                 # «la mejor opción»: Medio with the Viva flight, $10,862
+    assert problem is None and request["mode"] == "quote" and request["destination"] == "Cancún" and request["origin"] == "Ciudad de Mexico"
+    assert request["quote"]["hotel"] == "Medio" and request["quote"]["freeCancellation"] is True and request["quote"]["total"] == 10862.0 and request["quote"]["currency"] == "MXN"
+    assert [(leg["from"], leg["to"], leg["depart"], leg["arrive"], leg["airline"]) for leg in request["quote"]["legs"]] == [("NLU", "CUN", "19:50", "23:00", "Viva"), ("CUN", "NLU", "10:34", "11:56", "Viva")]
+    assert portal_packages.quote_request(conn, tenant, person, 9) == (None, "bad_package") and portal_packages.quote_request(conn, tenant, person, 0) == (None, "bad_package")
+    assert portal_packages.quote_request(conn, tenant, person, True) == (None, "bad_package")
+
+
+def test_a_quotation_job_never_stands_in_for_the_search_it_came_from(conn, who):
+    tenant, person, _ = who
+    received_package(conn, who)
+    request, _ = portal_packages.quote_request(conn, tenant, person, 1)
+    job_id, token = portal_quotes.create_job(conn, tenant, person, {**request, "portal_host": HOST})
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 9918})
+    assert portal_packages.package_for_client(conn, tenant, person, 1)[1] is None            # the three packages are still the latest search
+    assert portal_packages.quote_request(conn, tenant, person, 2)[1] is None
+
+
+def test_the_quotation_tool_sends_one_link_that_carries_the_package_and_only_the_agencys_own_address_may_answer(conn, who):
+    tenant, person, _ = who
+    tools = tools_for(conn, who)
+    assert "error" in tools.hoteldo_quote_link(1)                                              # no package search yet
+    received_package(conn, who)
+    assert "error" in tools_for(conn, who).hoteldo_quote_link(1)                               # the franchise has no HotelDO address in its panel
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    out = tools.hoteldo_quote_link(2)
+    assert out["sent_to_the_person"] and "error" in tools.hoteldo_quote_link(3)                # one link per message
+    said = tools.verbatim[0]["body"]
+    assert f"{BASE}/abrir/{HOST}#v=" in said and "no compra nada" in said
+    payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(said.split("#v=")[1].split()[0])))
+    assert payload["mode"] == "quote" and payload["quote"]["hotel"] == "Medio" and payload["quote"]["total"] == 10862.0 and "portal_host" not in payload and payload["callback"].endswith("/results")
+    with conn.cursor() as cur:
+        cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
+        assert cur.fetchone()[0]["portal_host"] == HOST
+
+
+def quotation_job(conn, who, package=2):
+    tenant, person, _ = who
+    received_package(conn, who)
+    request, _ = portal_packages.quote_request(conn, tenant, person, package)
+    return portal_quotes.create_job(conn, tenant, person, {**request, "portal_host": HOST})
+
+
+def test_the_quotation_reaches_the_person_with_its_address_and_the_total_of_the_portal(conn, who):
+    tenant, person, _ = who
+    job_id, token = quotation_job(conn, who)
+    before = len(outbox(conn, tenant, person))
+    assert portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 10862})["status"] == "received"
+    messages = outbox(conn, tenant, person)[before:]
+    assert len(messages) == 1
+    assert messages[0] == f"✅ Cotización de HotelDO lista: Medio\n12 al 17 de noviembre de 2026\n\n{QUOTE_URL}\n\nEs la página pública de HotelDO: tu cliente la ve sin tu comisión.\n💰 Total en el portal: $10,862 MXN"
+    with pytest.raises(PortalQuoteError) as again:
+        portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 10862})
+    assert again.value.status == 409
+
+
+def test_a_total_that_differs_from_the_one_said_is_said_not_hidden(conn, who):
+    tenant, person, _ = who
+    job_id, token = quotation_job(conn, who)
+    before = len(outbox(conn, tenant, person))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 11500})
+    text = outbox(conn, tenant, person)[before]
+    assert "💰 Total en el portal: $11,500 MXN\n⚠️ Mi mensaje decía $10,862 MXN: revisa la cotización antes de mandarla." in text
+    assert portal_quotes.totals_agree(10900, 10862) and portal_quotes.totals_agree(10862.4, 10862) and not portal_quotes.totals_agree(11500, 10862) and not portal_quotes.totals_agree(None, 10862)
+
+
+def test_only_a_quotation_of_the_agencys_own_portal_is_ever_forwarded(conn, who):
+    tenant, person, _ = who
+    job_id, token = quotation_job(conn, who)
+    for bad in ("https://evil.example.test/quotations/PRb77237f1bbd242f2b2ca1c753aa72cec29888675", f"https://{HOST}/other/PRb77237f1bbd242f2b2ca1c753aa72cec29888675", "https://other-agency.e-agencias.com/quotations/PRb77237f1bbd242f2b2ca1c753aa72cec29888675",
+                f"http://{HOST}/quotations/PRb77237f1bbd242f2b2ca1c753aa72cec29888675", f"{QUOTE_URL}?x=https://evil.example.test", None, 7):
+        with pytest.raises(PortalQuoteError) as refused:
+            portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": bad, "total": 10862})
+        assert refused.value.status == 400
+    assert len(outbox(conn, tenant, person)) == 1                                              # only the three packages: nothing was forwarded, and the job is still open
+    assert portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL})["status"] == "received"
+
+
+def test_where_the_walk_stopped_is_told_in_the_persons_words(conn, who):
+    tenant, person, _ = who
+    for reason, said in (("quote_hotel_not_found", "No encontré ese hotel"), ("quote_flight_not_found", "No encontré ese vuelo"), ("quote_form_empty", "no trae tus datos de agente"), ("quote_stuck", "No se compró nada")):
+        job_id, token = quotation_job(conn, who)
+        before = len(outbox(conn, tenant, person))
+        assert portal_quotes.receive_result(conn, job_id, token, {"ok": False, "reason": reason})["status"] == "failed"
+        assert said in outbox(conn, tenant, person)[before]

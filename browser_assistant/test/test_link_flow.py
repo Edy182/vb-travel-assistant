@@ -54,6 +54,33 @@ PICKER = ("<html><body><label><input type='checkbox' name='inline-filters-stops'
 PACKAGE = {**REQUEST, "mode": "packages"}
 
 
+QUOTATION_ID = "PRb77237f1bbd242f2b2ca1c753aa72cec29888675"
+_GO = lambda path: f"onclick=\"location.href='{path}'\""   # noqa: E731  (the portal changes page when a button is pressed)
+_RESULTS_PAGE = ("<html><body>"
+                 "<div class='accommodation-cluster'><h2 class='accommodation-name'>Extended Suites Cancún Cumbres</h2><span class='main-value'>7,500</span><button>Ver detalle</button></div>"
+                 f"<div class='accommodation-cluster'><h2 class='accommodation-name'>Grand Park Royal Cancún</h2><span class='main-value'>18,530</span><button {_GO('/trip/accommodations/detail/PRD1')}>Ver detalle</button></div></body></html>")
+def _quote_cluster(airport, out_dep, out_arr, back_dep, back_arr, total, next_to="/trip/flight/PRF1"):
+    leg = lambda a, b, dep, arr: (f"<div class='sub-cluster'><span data-sfa-id='sense'>Ida</span> <b>{a}</b> <b>{b}</b><div data-sfa-id='airline-container'>Aeroméxico</div>"   # noqa: E731
+                                  f"<div><b>{dep}</b> <span>Directo</span> <b>{arr}</b></div></div>")
+    return (f"<div class='cluster-container COMMON'>{leg(airport, 'CUN', out_dep, out_arr)}{leg('CUN', airport, back_dep, back_arr)}<span data-sfa-id='total-desglose-desktop'>Final 2 personasMXN${total}</span>"
+            f"<buy-button><a {_GO(next_to)}><em>Siguiente</em></a></buy-button></div>")
+
+
+QUOTE_FLOW = {
+    "/trip/start/": _RESULTS_PAGE.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?flow=FH&tripItem=H1')</script>", 1),
+    "/trip/accommodations/results/": _RESULTS_PAGE,
+    "/trip/accommodations/detail/": ("<html><body><div><span>Reserva flexible: Puedes cancelar gratis</span> Final cliente MXN$ 20,665 <button>Seleccionar</button></div>"
+                                     f"<div><span>No puedes cancelar ni realizar cambios</span> Final cliente MXN$ 18,851 <button {_GO('/trip/flight/PRF1')}>Seleccionar</button></div></body></html>"),
+    "/trip/flight/": "<html><body>" + _quote_cluster("NLU", "13:30", "16:56", "07:01", "08:35", "37,702") + _quote_cluster("MEX", "18:55", "22:31", "06:01", "07:35", "37,902", next_to="/trips/xs/PRS1") + "</body></html>",
+    "/trips/xs/": f"<html><body><p>Final 2 personas MXN$37,902</p><button {_GO(f'/checkout/{QUOTATION_ID}/form')}>Comprar</button></body></html>",
+    "/checkout/": ("<html><body><button onclick=\"document.getElementById('m').hidden = false\">Generar cotización</button><button onclick=\"window.__purchased = true; document.title = 'PURCHASED'\">Comprar</button>"
+                   "<div id='m' hidden><input type='text' value='Edgar Duarte'><input type='tel' value='5512345678'><button onclick=\"document.getElementById('m').remove()\">Generar</button></div></body></html>"),
+    "/quotations/": "<html><body>Cotización para Cancún</body></html>",
+}
+QUOTE_PACKAGE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",
+                 "legs": [{"from": "MEX", "to": "CUN", "depart": "18:55", "arrive": "22:31", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "06:01", "arrive": "07:35", "airline": "Aeroméxico"}]}
+
+
 def link(request=REQUEST):
     return f"{HOST}/#v=" + base64.urlsafe_b64encode(json.dumps(request).encode()).decode().rstrip("=")
 
@@ -88,6 +115,8 @@ def world():
                 route.fulfill(status=200, content_type="text/html", body="<html><body>Inicia sesión</body></html>")
             elif not state["logged_in"]:
                 route.fulfill(status=200, content_type="text/html", body="<html><body><script>location.replace('/login/signin')</script></body></html>")
+            elif state.get("quote_flow") and next((k for k in QUOTE_FLOW if path_.startswith(k)), None):
+                route.fulfill(status=200, content_type="text/html; charset=utf-8", body=QUOTE_FLOW[next(k for k in QUOTE_FLOW if path_.startswith(k))])
             elif path_.startswith("/trip/start/"):   # the portal ends a package search on its results page, under the results address
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?searchParams=abc&tripItem=H1&searchId=s1&stepNum=0&abcv=zz&currency=MXN&flow=FH&pageviewId=old')</script>", 1))
             elif path_.startswith("/trip/accommodations/results/"):
@@ -294,3 +323,33 @@ def test_a_picker_that_gives_no_options_leaves_the_hotels_alone_and_says_why(wor
     body = state["posted"][0]["body"]
     assert [h["hotel_name"] for h in body["hotels"]] == ["Riu Prueba"] and "flight_options" not in body
 
+
+
+def test_a_quotation_link_walks_the_portal_to_the_quotation_and_posts_its_address_without_buying(world):
+    ctx, state = world
+    state["quote_flow"] = True
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "mode": "quote", "query": {}, "quote": QUOTE_PACKAGE, "job": 9, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/9/results"}))
+    wait_posted(page, state, 90000)
+    assert state["posted"], (overlay_text(page), state["visited"][-8:])
+    sent = state["posted"][0]
+    assert sent["url"] == f"{SERVER}/api/portal-quotes/9/results" and sent["auth"] == f"Bearer {TOKEN}"
+    assert sent["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 37902}
+    walked = [v.split("?")[0] for v in state["visited"] if not v.startswith("/login") and "/suggestions" not in v]
+    for prefix in ("/trip/accommodations/detail/", "/trip/flight/", "/trips/xs/", f"/checkout/{QUOTATION_ID}/form", f"/quotations/{QUOTATION_ID}"):
+        assert any(w.startswith(prefix) for w in walked), (prefix, walked)
+    assert not any(page_.evaluate("() => window.__purchased === true") for page_ in ctx.pages)      # the form's own «Comprar» was never pressed
+    from staff_bot_v2 import portal_quotes   # the contract between the two sides: what the extension sent is what the server accepts
+    assert portal_quotes.clean_result(sent["body"], "quote")["quote"]["url"] == f"{HOST}/quotations/{QUOTATION_ID}"
+    wait_overlay(page, "Cotización de HotelDO lista")
+    assert "Total del portal: $37,902 MXN" in overlay_text(page) and f"{HOST}/quotations/{QUOTATION_ID}" in overlay_text(page)
+
+
+def test_a_quotation_whose_hotel_is_not_on_the_page_stops_at_once_and_says_so_to_voyage(world):
+    ctx, state = world
+    state["quote_flow"] = True
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "mode": "quote", "query": {}, "quote": {**QUOTE_PACKAGE, "hotel": "Hotel Que No Esta"}, "job": 9, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/9/results"}))
+    wait_posted(page, state, 60000)
+    assert state["posted"] and state["posted"][0]["body"] == {"ok": False, "reason": "quote_hotel_not_found"}, (overlay_text(page), state["visited"][-6:])
+    assert not any(v.startswith("/trip/accommodations/detail/") for v in state["visited"])

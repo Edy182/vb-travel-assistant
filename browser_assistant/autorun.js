@@ -57,7 +57,57 @@
   const expect = L.resultsPathPattern(request.mode);
   const onResults = () => new RegExp(expect).test(location.pathname);
 
+  // A quotation (document 55): after the search, the walk to HotelDO's own «Generar cotización». `quoteStep` presses ONE button per page (a closed list, `VoyageLib.CLICKS`); the portal then loads the next page,
+  // where this script runs again and continues from the job in storage. If the portal changes page without reloading, the loop below simply goes on in the same page.
+  const QUOTE_MAX_STEPS = 12;
+  const QUOTE_FAILS = {
+    quote_hotel_not_found: "No encontré ese hotel en la lista del portal (cambió el orden o ya no está).",
+    quote_room_not_found: "No encontré la tarifa de ese hotel para elegirla.",
+    quote_flight_not_found: "No encontré ese vuelo entre las opciones del portal.",
+    quote_form_empty: "El formulario de cotización no trae tus datos de agente: llénalo tú y toca Generar.",
+    quote_not_created: "Toqué Generar pero el portal no mostró la cotización. Revísala en «Mis cotizaciones» de HotelDO.",
+    quote_stuck: "El portal no avanzó como esperaba.",
+    no_results: "HotelDO no mostró lo que esperaba (sesión vencida o sin disponibilidad).",
+  };
+  const QUOTE_WORDS = { hotel: "Eligiendo el hotel…", rate: "Eligiendo la tarifa…", flight: "Eligiendo el vuelo…", summary: "Abriendo el formulario…", quote: "Listo." };
+
+  async function walkQuote() {
+    for (;;) {
+      const steps = (job.steps || 0) + 1;
+      if (steps > QUOTE_MAX_STEPS) return fail("El recorrido de HotelDO dio demasiadas vueltas y lo detuve. Vuelve a tocar el enlace.", "quote_stuck");
+      await save({ stage: "quote", stageAt: Date.now(), steps });
+      const before = location.pathname;
+      O.status("Armando la cotización en HotelDO…");
+      let out;
+      try {
+        out = await P.quoteStep(request.quote, RESULTS_TIMEOUT_MS);
+      } catch (e) {
+        out = { ok: false, reason: "quote_stuck", hint: String(e).slice(0, 160) };
+      }
+      if (!out.ok) {
+        if (out.reason === "challenge") {
+          await report({ ok: false, reason: "challenge" });
+          O.status("HotelDO pidió una verificación. Resuélvela aquí; el asistente no la toca. Después vuelve a tocar el enlace.", true);
+          return;
+        }
+        return fail((QUOTE_FAILS[out.reason] || "No pude armar la cotización.") + (out.hint ? ` (${out.hint})` : ""), out.reason === "wrong_page" ? "wrong_page" : out.reason);
+      }
+      if (out.step === "summary") await save({ portalTotal: out.total });
+      if (out.done) {
+        const total = job.portalTotal;
+        await ext.storage.local.remove("job");
+        const sent = await report({ ok: true, quote_url: out.quote_url, total });
+        O.quote({ url: out.quote_url, total, expected: request.quote.total, currency: request.quote.currency }, sent === "sent" ? "Se la mandé a Voyage: te llega por WhatsApp." : sent ? "No pude mandarla a Voyage; copia el enlace de aquí." : "");
+        return;
+      }
+      O.status(QUOTE_WORDS[out.step] || "Siguiendo…");
+      const moved = await new Promise((resolve) => { const end = Date.now() + STAGE_LIMIT_MS; const tick = () => (location.pathname !== before ? resolve(true) : Date.now() > end ? resolve(false) : setTimeout(tick, 400)); tick(); });
+      if (!moved) return fail("El portal no cambió de página después de elegir. Vuelve a tocar el enlace.", "quote_stuck");
+    }
+  }
+
   async function readResults() {
+    if (request.mode === "quote") return walkQuote();
     O.status("Leyendo los resultados…");
     const out = request.mode === "flights" ? await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect, filters: request.query }) : await P.waitAndExtract(RESULTS_TIMEOUT_MS, { expect, wantFlight: request.mode === "packages" });
     if (!out.ok) {
@@ -112,10 +162,10 @@
     const destination = await P.resolveCity(request.destination, request.mode === "flights" ? "sbox-flights" : "sbox-hotels-facet");
     if (!destination.code) return fail(`El portal no reconoció el destino «${request.destination}». Detalle: ${destination.debug || ""}`, "error");
     let origin = null;
-    if (request.mode === "packages" || request.mode === "flights") {
+    if (request.mode === "packages" || request.mode === "flights" || request.mode === "quote") {
       origin = await P.resolveCity(request.origin, "sbox-flights");
       if (!origin.code) return fail(`El portal no reconoció la ciudad de salida «${request.origin}».`, "error");
-      if (request.mode === "packages" && String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
+      if (request.mode !== "flights" && String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
     }
     const searchUrl = L.searchUrl(location.origin, request, destination, origin);
     if (!searchUrl) return fail("El portal no dio el código de aeropuerto de la salida o del destino. Pide el enlace con otra ciudad.", "error");
@@ -182,6 +232,7 @@
     }
     return finishPackage(null, "No pude abrir las opciones de vuelo del paquete: los hoteles van sin ellas.");
   }
+  if (job.stage === "quote" && job.steps) return walkQuote();
   if (job.stage === "searching" && onResults()) return readResults();
   if (job.stage === "searching" && Date.now() - (job.stageAt || 0) < STAGE_LIMIT_MS) {
     O.status("Esperando los resultados…");

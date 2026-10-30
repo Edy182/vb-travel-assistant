@@ -279,6 +279,25 @@ def package_for_client(conn, tenant_id: int, person_id: int, number: int, *, now
     return render_client_copy(request, result, picks[number - 1]), None
 
 
+def quote_request(conn, tenant_id: int, person_id: int, number: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The job that makes HotelDO's own quotation of package `number` of the last package search's message (document 55): the same trip, plus WHICH hotel, flight and rate, and the total Voyage said for it.
+    `(request, None)` or `(None, reason)` (no_search, not_available, bad_package). Mode `quote`: it never answers a search, so the latest-search lookups skip it."""
+    found = _latest(conn, tenant_id, person_id, ("packages",), now)
+    if found is None:
+        return None, "no_search"
+    request, result = found
+    picks = curate(request, result)
+    if not picks:
+        return None, "not_available"
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(picks):
+        return None, "bad_package"
+    pick = picks[number - 1]
+    legs = [{"from": leg["from"], "to": leg["to"], "depart": leg["depart"], "arrive": leg["arrive"], "airline": leg.get("airline", "")} for leg in pick["legs"]]
+    quote = {"hotel": pick["hotel"]["hotel_name"], "legs": legs, "freeCancellation": pick["hotel"]["free_cancellation"], "total": float(pick["total"]), "currency": pick["hotel"]["price_currency"]}
+    return {"mode": "quote", "destination": request["destination"], "origin": request["origin"], "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
+            "portal_query": request.get("portal_query") or {}, "quote": quote}, None
+
+
 def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, now: datetime | None = None) -> tuple[str | None, str | None]:
     """The text for the client of hotel `number` of the last HOTEL-ONLY search's message (the numbers that message gave: cheapest first, after the filters). `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
     found = _latest(conn, tenant_id, person_id, ("hotels",), now)

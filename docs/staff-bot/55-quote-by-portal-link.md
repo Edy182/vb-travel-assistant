@@ -324,3 +324,31 @@ Measured: the page-script tests (23, in Chromium), the link-flow tests (13, the 
 **It is already the text for the client:** flights have no commission to hide, so the message starts «Hola, estas son las opciones de vuelo…» and is forwarded as it is (the line «Filtros» and the non-refundable note travel with it). There is no «ver todos» for flights: the cheapest five are still the answer when nothing can be chosen from, and the number of a flight in the message is the one `request_flight_fares` takes (it reads the picks through `portal_flights.curate`).
 
 **A bug found on the way.** `fares_request` numbered the flights over a list that did not apply the airports rule (Toluca out) the way the message did, so with Toluca flights in the result «el vuelo 2» could name another flight than the message's. The message, the picks and the fares now read the same options (`portal_flights.eligible`). Real model: the two fares cases, 2 of 2. Tested with the portal test files (119 passed).
+
+## HotelDO's own quotation of a package (2026-10-29, Edgar: «la de HotelDO está más bonita y si logramos que llegue, sería más rápido»)
+
+**What.** After the three packages, «la cotización de HotelDO del 2» sends a link (tool `hoteldo_quote_link(package)`; the model only names the number). Tapping it makes the extension walk the agent's own portal like a person and press
+HotelDO's «Generar cotización»; the portal makes its public page (`/quotations/<id>`, no commission in it) and the address comes back to WhatsApp, with the total the portal showed. Job mode `quote`: it carries the trip, the hotel's
+name, the flight (airports and times), whether the card's rate had free cancellation, and the total Voyage said; it never stands in for the search it came from (`_latest` filters by mode).
+
+**The walk (read on the live portal, 2026-10-29).** results → «Ver detalle» of the hotel (by name) → «Seleccionar» of its rate (the cheapest of the kind the card showed: free cancellation or not; the card's «Desde» is the cheapest rate)
+→ the flight picker, now priced for THAT hotel → «Siguiente» of the flight (by airports and times; the airline breaks a tie) → the trip summary (`/trips/xs/`, «Final 2 personas $X», which is read) → «Comprar», which only OPENS the
+checkout form → «Generar cotización» → the dialog, whose fields come filled with the agent's data → «Generar». The address is `/quotations/<the checkout's id>`.
+
+**The safety rule is a closed list** (`VoyageLib.CLICKS`, tested by name): each label is pressed only on its own page, and nothing is ever pressed inside the checkout but the two that make a quotation. The form's own «Comprar» is the
+purchase and is on no list; a page with two «Comprar» on the summary is not trusted. Nothing is typed anywhere: if the dialog's fields are empty the walk stops (`quote_form_empty`) and says so. The server only forwards an address of
+the agency's own portal (`/quotations/PR…` on the host the job was made for), so a leaked token cannot put another link in the agent's WhatsApp.
+
+**What the total check says.** The picker's price for the flight is the hotel's «Final cliente» per person times the party (18,851 × 2 = 37,702, checked on the live portal), and the summary showed the flight's own total. The message
+gives the portal's total and, if it differs from Voyage's by more than max($50, 1 %), a ⚠️ line: the portal is the truth, a difference is said, never hidden. The card's price and the rate's can differ by a few hundred pesos (the card
+was priced with the reference flight): that is exactly what the ⚠️ is for.
+
+**Declared deviations and what was NOT verified.**
+- **Not run end to end on the live portal.** The auto-mode safety classifier denied my click on the summary's «Comprar» (a real-world-transaction rule), and I did not work around it. Verified live: results → detail → rate → picker →
+  summary (read-only plus the three presses above). NOT verified live: «Comprar» → form → «Generar cotización» → «Generar» (their labels and the filled dialog come from earlier read-only readings of the agent's own checkout). Edgar's first
+  real tap is the test; every failure is a named reason told to the agent («No se compró nada») and posted to Voyage.
+- Each attempt leaves a quotation in the agency's HotelDO account (visible in «Mis cotizaciones»). Nothing deletes them.
+- HotelDO's own PDF is only the browser's «Imprimir» of that page: Voyage does not make a PDF.
+- The rate is chosen by kind and price, not by an id the portal does not give: if two rates of the same kind and board differ in something the card does not show, the cheapest is taken.
+- The walk is limited to the hotels of the first page of the portal's list (about 20, the same ones the search read), and to the flights the picker shows (10).
+- Extension 0.9.6 (needs signing: `python browser_assistant/sign_firefox.py`, Edgar's credentials) — the link only works with the new version.
