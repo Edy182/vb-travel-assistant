@@ -130,3 +130,32 @@ def test_a_xiinbal_card_says_whether_it_cancels_free_and_its_guest_score(browser
     out = {r["hotel_name"]: r for r in xs._extract_results(page)}
     assert out["Jardín"]["free_cancellation"] is True and out["Jardín"]["rating"] == "7.6"
     assert out["Chi"]["free_cancellation"] is False and out["Chi"]["rating"] == "6.2"
+
+
+# --- the exact commission of a hotel, read in its reservation page ---
+
+COMMISSION_BLOCK = ("Revisa el pago de comisionesElige cómo prefieres que se pague la comisiónDescuento inmediatoAbono a cuenta de agenciaDesglose de comisionesConceptoTarifa públicaImpuestos y otros cargos"
+                    "Tarifa comisionableUn solo pago Comisión total3, 6 Meses sin interesesComisión total9, 12, 18 Meses sin interesesComisión totalHotel PlatinumTotal$5,641.04$5,641.04$979.02"
+                    "(17.00%) $958.98 $958.98- $197.44 $761.54 Vuelo(0.00%) $0.00")
+
+
+def test_the_percentage_is_the_hotels_row_of_the_commission_block_and_absent_when_there_is_no_block():
+    assert ba._tinn_commission_pct("Resumen " + COMMISSION_BLOCK) == 17.0
+    assert ba._tinn_commission_pct("Revisa el pago de comisiones … Hotel Estándar (15,00%) $3,000 Vuelo (0.00%) $0") == 15.0     # a comma decimal, and the flight row never wins
+    assert ba._tinn_commission_pct("Complementa tu viaje: sin bloque de comisiones") is None
+
+
+def test_a_hotels_commission_is_read_in_the_page_its_book_now_button_opens_and_the_list_page_is_left_alone(browser, monkeypatch):
+    monkeypatch.setattr(ba.time, "sleep", lambda s: None)
+    context = browser.new_context()
+    context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body={
+        "/lista": '<html><body><article class="hotelCard"><a class="hotelCard__name-link">Otro</a><a href="/otro/habitaciones" target="_blank">Ver hotel</a></article>'
+                  '<article class="hotelCard"><a class="hotelCard__name-link">All Ritmo</a><a href="/all-ritmo/habitaciones" target="_blank">Ver hotel</a></article></body></html>',
+        "/all-ritmo/habitaciones": "<html><body><button onclick=\"location.href='/reservar/detalles-reservacion'\">Reservar ahora</button></body></html>",
+        "/reservar/detalles-reservacion": f"<html><body><p>Complementa tu viaje</p><div hidden>{COMMISSION_BLOCK}</div></body></html>",
+    }.get(route.request.url.split("test.invalid", 1)[1].split("?")[0], "<html><body>?</body></html>")))
+    page = context.new_page()
+    page.goto("https://test.invalid/lista")
+    assert ba._tinn_read_commission(page, "All Ritmo") == {"commission_pct": 17.0}
+    assert page.url == "https://test.invalid/lista" and len(context.pages) == 1                      # the hotel's tab was closed
+    assert ba._tinn_read_commission(page, "No Existe") is None

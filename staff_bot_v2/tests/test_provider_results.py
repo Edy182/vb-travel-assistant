@@ -95,3 +95,38 @@ def test_the_round_trips_of_a_flight_search_keep_the_ones_that_can_win_and_go_th
     assert picks and picks[0]["total"] == 7426.0
     text = portal_quotes.render_messages(request, result)[0]
     assert "💰 $7,426 MXN en total" in text and "La más barata" in text and "Los boletos de avión no son reembolsables." in text
+
+
+# --- the exact commission of the hotels that came out ---
+
+def test_the_exact_commission_of_the_three_decides_again_and_a_hotel_that_could_not_be_read_keeps_its_estimate():
+    request = request_for("packages")
+    raw = raw_of("provider_travelinn_paquete.json")
+    estimated = portal_packages.curate(request, provider_results.hotels_result(raw, request))
+    top = next(p for p in estimated if "commission" in p["labels"])["hotel"]["hotel_name"]
+    asked = []
+
+    def read(name):
+        asked.append(name)
+        if name.startswith("Riu Latino"):
+            return {"commission_pct": 40}                       # a hotel that was not among the three pays much more than its estimate: it enters on the second round
+        if name == top:
+            return {"commission_pct": 15}
+        return None                                              # unreadable: the estimate stays
+
+    result, exact = provider_results.with_exact_commission(raw, request, read)
+    assert len(asked) == len(set(asked)) and top in asked                                   # nobody is asked twice
+    # the list is read only for the hotels that came out; 40 % on Riu Latino only matters if it entered the three
+    picks = portal_packages.curate(request, result)
+    assert picks and all(p["hotel"]["hotel_name"] in exact for p in picks)                  # every hotel shown has been asked
+    nobody = provider_results.with_exact_commission(raw, request, lambda name: None)[1]
+    assert nobody and all(v == {} for v in nobody.values())                                   # nothing could be read: every estimate stays and the run ends
+
+
+def test_a_read_percentage_or_amount_replaces_the_estimate_in_the_answer():
+    request = request_for("hotels")
+    raw = {"results": [{"supplier": "Travel Inn", "hotel_name": "Uno", "stars": 4, "price_total": 10000.0, "price_currency": "MXN"}, {"supplier": "Xiinbal", "hotel_name": "Dos", "stars": 3, "price_total": 8000.0, "price_currency": "MXN"}]}
+    read = {"Uno": {"commission_pct": 18}, "Dos": {"commission_amount": 1234.5}}
+    result, exact = provider_results.with_exact_commission(raw, request, lambda name: read[name])
+    by_name = {h["hotel_name"]: h for h in result["hotels"]}
+    assert by_name["Uno"]["commission_amount"] == 1800.0 and by_name["Dos"]["commission_amount"] == 1234.5 and set(exact) == {"Uno", "Dos"}

@@ -118,3 +118,29 @@ def flights_result(raw: dict, request: dict) -> dict:
     if not options:
         return pq.clean_result({"ok": False, "reason": "no_results"}, "flights")
     return pq.clean_result({"ok": True, "flights": _finalists(options, request, pq.MAX_FLIGHTS)}, "flights")
+
+
+def with_exact_commission(raw: dict, request: dict, read, *, rounds: int = 2) -> tuple[dict, dict]:
+    """Ranks with the estimated commissions, asks `read(hotel_name)` for the exact one of the hotels that came out in the three packages (or hotels) and ranks again with them, until nothing new is asked
+    (at most `rounds` times: a hotel whose exact commission is higher can enter the three). `read` returns `{"commission_pct": p}` (the portal's percentage of the price, the same for every rate of a hotel) or
+    `{"commission_amount": a}` (the amount for the whole stay and party), or None when it could not read it: the estimate stays and it is not asked again. Returns `(result, what was read)`."""
+    from staff_bot_v2 import portal_packages as pk
+    package = request["mode"] == "packages"
+    exact: dict[str, dict] = {}
+
+    def merged() -> dict:
+        rows = []
+        for r in raw.get("results") or []:
+            got = exact.get(r.get("hotel_name")) or {}
+            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount")}})
+        return {**raw, "results": rows}
+
+    for _ in range(rounds):
+        result = hotels_result(merged(), request)
+        picks = (pk.curate(request, result) if package else pk.curate_hotels(request, result)) if result.get("ok") else None
+        pending = [p["hotel"]["hotel_name"] for p in picks or [] if p["hotel"]["hotel_name"] not in exact]
+        if not pending:
+            break
+        for name in pending:
+            exact[name] = dict(read(name) or {})
+    return hotels_result(merged(), request), exact

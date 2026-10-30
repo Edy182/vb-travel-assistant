@@ -207,7 +207,7 @@ def _parse_combo_leg_text(text, direction):
     }
 
 
-def search_travelinn(quote_request, max_results=10):
+def search_travelinn(quote_request, max_results=10, read_exact=None):
     """
     Search Travel Inn portal for hotel availability.
     Returns list of hotel options with pricing.
@@ -1649,6 +1649,13 @@ def search_travelinn(quote_request, max_results=10):
                             except Exception as e:
                                 print(f"[TravelInn]   Flight error for {hotel_name_short}: {e}")
 
+            if read_exact and results and search_mode in ("hoteles", "paquetes"):
+                # The exact commission of the hotels that came out in the three options (provider_results.with_exact_commission): the list page is still open, and each hotel is read in a page of its own.
+                try:
+                    results = read_exact(results, lambda name: _tinn_read_commission(page, name)) or results
+                except Exception as e:
+                    print(f"[TravelInn] Reading the exact commissions failed: {e}")
+
         except Exception as e:
             print(f"[TravelInn] Error: {e}")
             errors.append(str(e))
@@ -2399,6 +2406,51 @@ def _tinn_fares(page):
             fares.append({"name": name, "checked_bag": not m.group(1).strip().lower().startswith("no"), "carry_on": not m.group(2).strip().lower().startswith("no"),
                           "extra_pp": float(extra.group(1).replace(",", "")) if extra else None})
     return fares
+
+
+def _tinn_commission_pct(text):
+    """The percentage the reservation page says the agency earns on the HOTEL («Revisa el pago de comisiones … (15.00%) $3,000.00»): the first one of the block, which is the hotel's row (a package's flight row, 0 %, comes
+    after). None when the block is not in the text."""
+    import re
+    block = text.split("Revisa el pago de comisiones", 1)
+    m = re.search(r"\((\d+(?:[.,]\d+)?)\s*%\)", block[1]) if len(block) == 2 else None
+    return float(m.group(1).replace(",", ".")) if m else None
+
+
+def _tinn_read_commission(page, hotel_name):
+    """The exact commission of a hotel of the results list: its page opens in a new tab, «Reservar ahora» of its first rate leads to the reservation details (read on 2026-10-30; nothing is paid or confirmed there: the
+    next step, «Continuar reservación», is never pressed), and the commission block, which is in the DOM but not visible, gives the percentage. The same for every rate of the hotel. `{"commission_pct": p}` or None."""
+    link = None
+    for card in page.query_selector_all("article.hotelCard, .hotel-item"):
+        name = card.query_selector(".hotelCard__name-link .ds-link__content, .hotelCard__name-link, .hotNam a, .hotNam, h2 a")
+        if name and name.inner_text().strip() == hotel_name:
+            link = next((a for a in card.query_selector_all("a, button") if (a.inner_text() or "").strip().lower() == "ver hotel"), None)
+            break
+    if link is None:
+        return None
+    detail = None
+    try:
+        with page.context.expect_page(timeout=20000) as opened:
+            link.click()
+        detail = opened.value
+        detail.wait_for_load_state("domcontentloaded", timeout=30000)
+        detail.get_by_role("button", name="Reservar ahora").first.click(timeout=30000)
+        detail.wait_for_url("**/reservar/**", timeout=30000)
+        for _ in range(10):
+            pct = _tinn_commission_pct(detail.evaluate(r"() => document.body.textContent.replace(/\s+/g, ' ')"))
+            if pct is not None:
+                return {"commission_pct": pct}
+            time.sleep(1.5)
+        return None
+    except Exception as e:
+        print(f"[TravelInn]   commission of {hotel_name[:30]} not read: {e}")
+        return None
+    finally:
+        if detail is not None:
+            try:
+                detail.close()
+            except Exception:
+                pass
 
 
 def _tinn_back_to_outbound(page, results_url):
