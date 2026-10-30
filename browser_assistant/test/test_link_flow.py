@@ -91,6 +91,21 @@ HOTEL_ONLY_FLOW = {   # a hotel-only trip: list, rates, summary («Siguiente»),
                    "<button onclick=\"window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); document.getElementById('m').remove()\">Generar</button></div></body></html>"),
     "/quotations/": "<html><body>Cotización para Yucatán</body></html>",
 }
+def _flight_quote_cluster(out_dep, out_arr, back_dep, back_arr, total, mark):
+    leg = lambda a, b, dep, arr: (f"<div class='sub-cluster'><span data-sfa-id='sense'>Ida</span> <b>{a}</b> <b>{b}</b><div data-sfa-id='airline-container'>Aeroméxico</div>"   # noqa: E731
+                                  f"<div><b>{dep}</b> <span data-sfa-id='stops-text'>Directo</span> <b>{arr}</b></div></div>")
+    return (f"<div class='cluster-container COMMON'>{leg('MEX', 'CUN', out_dep, out_arr)}{leg('CUN', 'MEX', back_dep, back_arr)}<span data-sfa-id='total-desglose-desktop'>Precio finalMXN${total}</span>"
+            f"<a class='open-fares' onclick=\"window.__opened = '{mark}'; document.getElementById('modal').innerHTML = document.getElementById('dialog').innerHTML\">Ver opciones</a></div>")
+
+
+FLIGHT_ONLY_FLOW = {   # a flight-only trip: the options, the fares dialog of one of them, the form and the public quotation (no hotel, no summary, no insurance)
+    "/shop/flights/results/": ("<html><body>" + _flight_quote_cluster("19:55", "23:28", "06:01", "07:35", "3,625", "other") + _flight_quote_cluster("13:30", "16:56", "10:34", "11:56", "3,628", "wanted")
+                               + "<div id='modal'></div><template id='dialog'><div class='cards-wrapper'><upselling-card><div class='upselling-card -selected'><b>Light</b> <span>Cabina Económica</span> <span>+ MXN$0</span></div></upselling-card>"
+                               "<upselling-card><div class='upselling-card'><b>Basic</b> <span>Cabina Económica</span> <span>+ MXN$686</span></div></upselling-card></div><p>Precio final del vuelo para 1 persona MXN$ 3,628</p>"
+                               f"<button onclick=\"location.href = '/checkout/{QUOTATION_ID}/form?via=' + window.__opened\">Continuar</button></template></body></html>"),
+    "/checkout/": QUOTE_FLOW["/checkout/"],
+    "/quotations/": "<html><body>Cotización de vuelo</body></html>",
+}
 HOTEL_ONLY_QUOTE = {"hotel": "Urban Hotel", "legs": [], "hotelOnly": True, "freeCancellation": True, "total": 4602, "currency": "MXN", "agent": {"name": "Edgar Duarte", "phone": "5512345678", "email": "edgar@example.test"}}
 QUOTE_PACKAGE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",
                  "legs": [{"from": "MEX", "to": "CUN", "depart": "18:55", "arrive": "22:31", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "06:01", "arrive": "07:35", "airline": "Aeroméxico"}]}
@@ -130,8 +145,8 @@ def world():
                 route.fulfill(status=200, content_type="text/html", body="<html><body>Inicia sesión</body></html>")
             elif not state["logged_in"]:
                 route.fulfill(status=200, content_type="text/html", body="<html><body><script>location.replace('/login/signin')</script></body></html>")
-            elif state.get("quote_flow") and next((k for k in (HOTEL_ONLY_FLOW if state.get("hotel_only") else QUOTE_FLOW) if path_.startswith(k)), None):
-                flow = HOTEL_ONLY_FLOW if state.get("hotel_only") else QUOTE_FLOW
+            elif state.get("quote_flow") and next((k for k in (FLIGHT_ONLY_FLOW if state.get("flight_only") else HOTEL_ONLY_FLOW if state.get("hotel_only") else QUOTE_FLOW) if path_.startswith(k)), None):
+                flow = FLIGHT_ONLY_FLOW if state.get("flight_only") else HOTEL_ONLY_FLOW if state.get("hotel_only") else QUOTE_FLOW
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=flow[next(k for k in flow if path_.startswith(k))])
             elif path_.startswith("/trip/start/"):   # the portal ends a package search on its results page, under the results address
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=PACKAGE_RESULTS.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?searchParams=abc&tripItem=H1&searchId=s1&stepNum=0&abcv=zz&currency=MXN&flow=FH&pageviewId=old')</script>", 1))
@@ -406,3 +421,27 @@ def test_a_link_that_expires_while_it_searches_says_the_answer_did_not_arrive(wo
     page.goto(voyage_link())
     wait_overlay(page, "El enlace venció mientras buscaba")
     assert "Hotel Prueba" in overlay_text(page)                                                      # what it read is still on the screen
+
+
+FLIGHT_ONLY_QUOTE = {"hotel": "Vuelo Ciudad de Mexico - Cancun", "flightOnly": True, "freeCancellation": False, "total": 3628, "currency": "MXN", "agent": {"name": "Edgar Duarte", "phone": "5512345678", "email": "edgar@example.test"},
+                     "legs": [{"from": "MEX", "to": "CUN", "depart": "13:30", "arrive": "16:56", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "10:34", "arrive": "11:56", "airline": "Aeroméxico"}]}
+
+
+def test_a_flight_only_quotation_link_opens_the_fares_dialog_of_that_flight_continues_with_its_selected_fare_and_posts_the_address(world):
+    ctx, state = world
+    state["quote_flow"] = True
+    state["flight_only"] = True
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "mode": "quote", "origin": "Ciudad de Mexico", "adults": 1, "childAges": [], "query": {}, "quote": FLIGHT_ONLY_QUOTE, "job": 12, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/12/results"}))
+    wait_posted(page, state, 90000)
+    assert state["posted"], (overlay_text(page), state["visited"][-8:])
+    sent = state["posted"][0]
+    assert sent["url"] == f"{SERVER}/api/portal-quotes/12/results" and sent["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 3628}
+    walked = [v.split("?")[0] for v in state["visited"] if not v.startswith("/login") and "/suggestions" not in v]
+    assert any(w.startswith("/shop/flights/results/roundtrip/") for w in walked) and any(w.startswith(f"/checkout/{QUOTATION_ID}/form") for w in walked)
+    assert not any(w.startswith("/trip/") or w.startswith("/accommodations/") or w.startswith("/trips/") for w in walked)   # no hotel, package or summary page was visited
+    assert any(u.endswith("/form?via=wanted") for u in state["urls"]) and not any("via=other" in u for u in state["urls"])   # the option told apart by its times and price, not the other one
+    checkout = next(pg for pg in ctx.pages if "/checkout/" in pg.url)
+    assert checkout.evaluate("window.__purchased === true") is False
+    from staff_bot_v2 import portal_quotes
+    assert portal_quotes.clean_result(sent["body"], "quote")["quote"]["url"] == f"{HOST}/quotations/{QUOTATION_ID}"

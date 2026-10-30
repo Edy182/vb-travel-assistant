@@ -437,6 +437,32 @@
     const buttonsLabeled = (label, scope) => Array.from((scope || document).querySelectorAll("button, a")).filter((e) => visible(e) && text(e) === label);
     if (challenged()) return { ok: false, reason: "challenge" };
 
+    if (/^\/shop\/flights\/results\//.test(path)) {
+      // A flight-only quotation: the option is told apart by its airports, times and price; «Ver opciones» opens its fares dialog, where the fare that comes SELECTED is the one the listed price is for (the one Voyage
+      // said), and «Continuar» opens the checkout form. Any other selected fare, or a total that is not the one said, stops the walk: nothing is guessed.
+      stage("quote-flight");
+      const clusters = () => Array.from(document.querySelectorAll(".cluster-container.COMMON"));
+      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
+      await new Promise((r) => setTimeout(r, 700));
+      const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option && L.totalsAgree(x.option.price_total, quote.total));
+      const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
+      const found = wanted && options.find((x) => x.option === wanted);
+      const open = found && buttonsLabeled("Ver opciones", found.cluster)[0];
+      if (!open) return { ok: false, reason: "quote_flight_not_found" };
+      press(open, "Ver opciones");
+      stage("quote-fare");
+      const cards = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
+      if (!(await until(() => cards().length))) return { ok: false, reason: "quote_stuck" };
+      const selected = cards().filter((c) => c.querySelector(".upselling-card.-selected"));
+      const extra = selected.length === 1 ? /\+\s*(?:MXN|USD)\$?\s*([\d,.]+)/i.exec(text(selected[0])) : null;
+      const dialogTotal = (() => { const m = /Precio final del vuelo para \d+ personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/i.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; })();
+      if (!extra || parseFloat(extra[1].replace(/,/g, "")) !== 0 || !L.totalsAgree(dialogTotal, quote.total)) return { ok: false, reason: "quote_fare_mismatch" };
+      const next = buttonsLabeled("Continuar");
+      if (next.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
+      press(next[0], "Continuar");
+      return { ok: true, step: "fare", total: dialogTotal };
+    }
+
     if (/^\/(trip\/)?accommodations\/results\//.test(path)) {
       stage("quote-hotel");
       const cards = () => Array.from(document.querySelectorAll(".accommodation-cluster, .results-cluster-container"));

@@ -1118,3 +1118,24 @@ def test_a_package_job_also_carries_the_agents_own_data(conn, who):
         cur.execute("SELECT request->'quote'->'agent' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         agent = cur.fetchone()[0]
     assert agent["phone"] == number[-10:] and agent.get("name")                                    # the same final step for both: the dialog is filled with the agent's own data
+
+
+def test_the_quote_of_a_flight_is_the_same_trip_with_its_legs_and_the_total_that_was_said(conn, who):
+    tenant, person, _ = who
+    assert portal_quotes.flight_quote_request(conn, tenant, person, 1) == (None, "no_search")
+    received_flight_search(conn, who, {"max_stops": 1})
+    request, problem = portal_quotes.flight_quote_request(conn, tenant, person, 2)                # the same number the fares request uses: 4,000 (one stop), 5,000, 9,000
+    assert problem is None and request["mode"] == "quote" and request["portal_query"] == {"stops": ["NONE", "ONE"]}   # the flight filters are ticked again, so the option is on the page
+    quote = request["quote"]
+    assert quote["flightOnly"] is True and quote["total"] == 5000.0 and quote["currency"] == "MXN" and quote["legs"][0]["airline"] == "Aeroméxico" and "faresFor" not in request
+    assert portal_quotes.flight_quote_request(conn, tenant, person, 4) == (None, "bad_option")
+    assert portal_quotes.fares_request(conn, tenant, person, 2)[0]["faresFor"]["price_total"] == quote["total"]   # the refactor kept the fares request as it was
+
+
+def test_a_quote_job_of_a_flight_is_never_the_latest_search(conn, who):
+    tenant, person, _ = who
+    received_flight_search(conn, who)
+    request, _ = portal_quotes.flight_quote_request(conn, tenant, person, 1)
+    job_id, token = portal_quotes.create_job(conn, tenant, person, {**request, "portal_host": "ag00000001-hoteldo.e-agencias.com"})
+    assert job_id and token
+    assert portal_quotes.flight_quote_request(conn, tenant, person, 1)[0]["quote"]["total"] == request["quote"]["total"]   # still the search, not the quote job
