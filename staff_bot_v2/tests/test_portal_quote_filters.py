@@ -367,7 +367,8 @@ def test_a_flight_result_is_rebuilt_and_written_cheapest_first_with_the_price_of
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(9000.0, "Viva"), flight_option()]})
     text = outbox(conn, tenant, person)[0]
     assert "opciones de vuelo de Ciudad de Mexico a Cancún" in text and text.index("Aeroméxico") < text.index("Viva")
-    assert "*2. Viva, vuelo directo*" in text and "*1. Aeroméxico, vuelo directo*\n💰 $6,687 MXN en total\nIda jue 12: de 8:05 pm a 11:38 pm\nVuelta mar 17:" in text and "🎒 Solo mochila" in text
+    assert "*1. La más barata y la más cómoda y la mejor opción*" in text and "*2. Otra opción*\n💰 $9,000 MXN en total\n✈️ Viva, vuelo directo" in text                 # one flight wins all three labels: the next cheapest completes the message
+    assert "💰 $6,687 MXN en total\n✈️ Aeroméxico, vuelo directo\nIda jue 12: de 8:05 pm a 11:38 pm\nVuelta mar 17:" in text and "🎒 Solo mochila" in text
     assert "→" not in text and "·" not in text and "Los boletos de avión no son reembolsables." in text                  # phrases, not arrows or dots
 
 
@@ -857,3 +858,24 @@ def test_the_hotel_text_tool_sends_one_message_by_code(conn, who):
     received_hotels(conn, who)
     assert "error" in tools.hotel_text_for_client(9)
     assert tools.hotel_text_for_client(2)["sent_to_the_person"] and len(tools.verbatim) == 1 and "🏨 Caro" in tools.verbatim[0]["body"]
+
+
+# --- flight-only: the cheapest, the most comfortable and the best, in one message ---
+
+def test_a_flight_search_is_answered_with_the_cheapest_the_most_comfortable_and_the_best_and_the_fares_follow_its_numbers(conn, who):
+    tenant, person, _ = who
+    one_stop = option_of(4000.0, {**reference_leg("MEX", "CUN", "20:05", "23:38"), "stops": "1 Escala"}, reference_leg("CUN", "MEX", "10:34", "11:56"))
+    late_direct = option_of(5000.0, reference_leg("MEX", "CUN", "20:05", "23:38"), reference_leg("CUN", "MEX", "10:34", "11:56"))
+    good_hours = option_of(9000.0, reference_leg("MEX", "CUN", "08:00", "10:30", "Viva"), reference_leg("CUN", "MEX", "14:00", "15:20", "Viva"))
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico"))
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [good_hours, one_stop, late_direct]})
+    messages = outbox(conn, tenant, person)
+    assert len(messages) == 1
+    text = messages[0]
+    # penalties per person: the stop 750 + 400 of schedule, the late direct 400, the one with good hours 0. Adjusted for 2 adults: 6,300 / 5,800 / 9,000: the best is the late direct one.
+    assert "*1. La más barata*\nEs el menor precio.\n💰 $4,000 MXN en total\n✈️ Aeroméxico, 1 escala" in text or "*1. La más barata*\nEs el menor precio.\n💰 $4,000 MXN en total\n✈️ Aeroméxico, ida con 1 escala, vuelta directa" in text
+    assert "*2. La más cómoda*\nLa de menos molestias: vuelo directo, llegas temprano, regresas a buena hora y sale y regresa al mismo aeropuerto.\n💰 $9,000 MXN en total\n✈️ Viva, vuelo directo" in text
+    assert "*3. La mejor opción*\nEl mejor equilibrio entre precio y comodidad: vuelo directo y sale y regresa al mismo aeropuerto.\n💰 $5,000 MXN en total" in text
+    assert "·" not in text and "→" not in text and text.rstrip().endswith("Los boletos de avión no son reembolsables.") and "Dime el número" not in text
+    prices = [portal_quotes.fares_request(conn, tenant, person, n)[0]["faresFor"]["price_total"] for n in (1, 2, 3)]
+    assert prices == [4000.0, 9000.0, 5000.0] and portal_quotes.fares_request(conn, tenant, person, 4) == (None, "bad_option")   # the numbers of THAT message
