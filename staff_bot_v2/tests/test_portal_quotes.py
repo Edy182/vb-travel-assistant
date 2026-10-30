@@ -153,16 +153,14 @@ def test_a_result_is_stored_once_and_written_to_the_persons_whatsapp(conn, who):
     job_id, token = portal_quotes.create_job(conn, tenant, person, request)
     assert portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel("Caro", 30000), hotel("Barato", 5000)], "flight": []}) == {"status": "received"}
     rows = outbox(conn, tenant, person)
-    assert len(rows) == 2 and rows[0][0] == number and rows[0][1] == "text" and [r[3] for r in rows] == [f"portal_quote:{job_id}:0", f"portal_quote:{job_id}:1"]
+    assert len(rows) == 1 and rows[0][0] == number and rows[0][1] == "text" and [r[3] for r in rows] == [f"portal_quote:{job_id}:0"]       # ONE message: the text for the client comes when they pick a hotel
     text = rows[0][2]["body"]
     assert text.index("Barato") < text.index("Caro") and "Total $5,000 MXN (impuestos incluidos)" in text and "12 al 17 de noviembre de 2026" in text and "*1. Barato*" in text
-    assert "Tu comisión $1,905 MXN (38 %)" in text and "Abajo va la copia para tu cliente, sin tu comisión." in text      # the person's own message
-    client = rows[1][2]["body"]
-    assert client.startswith("Hola, estas son las opciones de hotel para Cancún") and "*1. Barato*" in client and "comisión" not in client.lower()   # the copy to forward never shows it
+    assert "Tu comisión $1,905 MXN (38 %)" in text and "Dime cuál hotel y te mando el texto para tu cliente." in text and "Abajo va la copia" not in text
     assert job_status(conn, job_id) == ("received", True)
     with pytest.raises(PortalQuoteError) as again:                    # the same token cannot post twice
         portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
-    assert again.value.status == 409 and len(outbox(conn, tenant, person)) == 2
+    assert again.value.status == 409 and len(outbox(conn, tenant, person)) == 1
 
 
 def test_a_wrong_token_or_a_missing_job_is_the_same_404_and_changes_nothing(conn, who):
@@ -261,7 +259,7 @@ def test_the_route_takes_the_bearer_token_and_answers_without_cors_headers(conn,
     reply = site.post(job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
     assert reply.status_code == 200 and reply.get_json() == {"status": "received"} and "Access-Control-Allow-Origin" not in reply.headers
     assert site.post(job_id, token, {"ok": True, "hotels": [hotel()]}).status_code == 409
-    assert len(outbox(conn, tenant, person)) == 2
+    assert len(outbox(conn, tenant, person)) == 1
 
 
 def test_the_route_refuses_a_body_that_is_not_json_or_too_large(conn, who):
@@ -276,14 +274,13 @@ def test_the_route_refuses_a_body_that_is_not_json_or_too_large(conn, who):
 
 # --- the messages: one for the person (with the commission), one to forward to the client (without it) ---
 
-def test_the_persons_message_shows_the_commission_and_the_forward_copy_never_does():
+def test_the_persons_message_shows_the_commission_and_it_is_the_only_message():
     result = portal_quotes.clean_result({"ok": True, "hotels": [hotel("Uno", 20000.0, commission_amount=3200.0, stars=5, free_cancellation=False), hotel("Dos", 30000.0, commission_amount=0.0, board="")], "flight": []})
-    agent, client = portal_quotes.render_messages(request_for(), result)
+    (agent,) = portal_quotes.render_messages(request_for(), result)
     assert agent.startswith("*Opciones de hotel en Cancún*\n12 al 17 de noviembre de 2026 · 5 noches · 2 adultos")
     assert "*1. Uno*\n⭐⭐⭐⭐⭐ · Todo Incluido\n💰 Total $20,000 MXN (impuestos incluidos)\n🧾 Tu comisión $3,200 MXN (16 %)" in agent
     assert "*2. Dos*\n⭐⭐⭐⭐ · Cancelación gratis\n💰 Total $30,000 MXN" in agent and agent.count("Tu comisión") == 1                 # no commission line when the portal gave none
-    assert "★" not in agent + client
-    assert "*1. Uno*" in client and "*2. Dos*" in client and "comisión" not in client.lower() and "Filtros" not in client and client.rstrip().endswith("Precio vigente hoy; se confirma al reservar.")
+    assert "★" not in agent and agent.rstrip().endswith("Precio vigente hoy; se confirma al reservar.") and "Abajo va la copia" not in agent
 
 
 def test_a_package_commission_is_per_person_like_its_price_and_a_search_with_no_match_has_nothing_to_forward():
@@ -300,10 +297,9 @@ def test_dates_are_written_as_one_range_when_the_month_is_the_same():
     assert portal_quotes._date_range("2026-12-28", "2027-01-03") == "28 de diciembre de 2026 al 3 de enero de 2027"
 
 
-def test_refining_gives_the_two_messages_and_the_note_goes_in_the_persons_own(conn, who):
+def test_refining_gives_one_message_and_the_note_goes_at_its_end(conn, who):
     tenant, person, _ = who
     job_id, token = portal_quotes.create_job(conn, tenant, person, portal_quotes.clean_request(ASK, today=TODAY))
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel("Cinco", 9000.0, stars=5), hotel("Tres", 5000.0, stars=3)], "flight": []})
     text, _ = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
-    mine, client = text.split(portal_quotes.MESSAGE_BREAK)
-    assert "Tu comisión" in mine and "Cinco" in mine and "Tres" not in mine and "comisión" not in client.lower() and client.startswith("Hola")
+    assert portal_quotes.MESSAGE_BREAK not in text and "Tu comisión" in text and "Cinco" in text and "Tres" not in text

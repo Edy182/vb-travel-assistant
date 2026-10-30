@@ -616,20 +616,14 @@ def _date_range(check_in: str, check_out: str) -> str:
 
 
 def render_messages(request: dict, result: dict) -> list[str]:
-    """The answer as the messages the person gets. A package search: ONE message with three finished packages (`portal_packages`); the text for the client comes when they pick one. A hotel-only search: one for THEM
-    (with the commission of each option) and one to forward to the client (the same options without it, so a forward by mistake never shows the commission). The rest: one."""
+    """The answer as the messages the person gets: ONE, always (Edgar, 2026-10-29: two at once was too much to read). A package search: the three finished packages (`portal_packages`), or the full list when they cannot
+    be made. A hotel-only search: the list with the commission of each option. The text for the client (without the commission) comes when they pick one: `portal_packages.package_for_client` and `hotel_for_client`."""
     if result["ok"] and request["mode"] == "packages":
         from staff_bot_v2 import portal_packages
         picks = portal_packages.curate(request, result)
         if picks:
             return [portal_packages.render_curated(request, result, picks)]
-    agent = render_result(request, result)
-    if not result["ok"] or request["mode"] == "flights":
-        return [agent]
-    client = _render_hotel_search(request, result, for_agent=False)
-    if not client:   # nothing met the filters: there is nothing to forward
-        return [agent]
-    return [agent + "\n\n👇 Abajo va la copia para tu cliente, sin tu comisión.", client]
+    return [render_result(request, result)]
 
 
 def _with_note(request: dict, result: dict, note: str) -> str:
@@ -713,6 +707,8 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
                 lines += ["", f"*Vuelo {i}: {fmt.header(option['legs'])}*", change] + fmt.flight_lines(option["legs"], request["checkIn"], request["checkOut"], origin=origin)
             if for_agent:
                 lines += ["", "Dime \"el hotel 2 con el vuelo 1\" y te doy el total ya sumado."]
+    if for_agent and request["mode"] == "hotels":
+        lines += ["", "Dime cuál hotel y te mando el texto para tu cliente."]
     lines += ["", "Precio vigente hoy; se confirma al reservar."]
     return "\n".join(lines)
 
