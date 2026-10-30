@@ -370,3 +370,11 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 **What changed.** `package_text_for_client` and `choose_package_combo` (a hotel + a flight of the full list) send the text for the client and, right after it, a SECOND message with the one-tap link that makes HotelDO create its own quotation of exactly that pick (`_send_quote_link`; for a combination `portal_packages.combo_quote_request` carries the hotel, the flight and the total that the text said). Two messages on purpose: the first stays forwardable as it is, with no link in it. A franchise that has not set its HotelDO address, or a person with five open links, still gets the text and nothing else (no error shown: they got what they asked for). `hoteldo_quote_link` stays for asking it by name; one link per turn.
 
 **Tests:** the three cases above and the combination (server); real model, only the cases the change touches (`combo_*`, `package_text_for_client`, `show_all_options`, `hoteldo_quote_*`): 14/14 over two runs.
+
+## A link works for six hours and says when it has expired (2026-10-30)
+
+**What Edgar saw.** He tapped a link from the day before: the extension read the portal and the answer never came to WhatsApp. The server had refused it (the job lives 30 minutes, `410`), and the extension only said «No pude mandarlos a Voyage», after searching the portal for nothing.
+
+**What changed.** `JOB_TTL` is 6 hours (the link is single-use and the prices are read when it is tapped, so waiting costs nothing; the result is still fresh for 6 hours after it arrives). The link carries `exp` (seconds since 1970) in its fragment; the extension (0.9.7) checks it before doing anything and says «Este enlace venció. Pídele uno nuevo a Voyage.» without touching the portal; an older link without `exp` works as before. If the link expires while the search runs, the server's `410` is told as «El enlace venció mientras buscaba y Voyage no recibió el resultado» with the result still on the screen. Tests: the server (5 h answered, 7 h refused, `exp` in the link), node (`exp` accepted or refused), and the real extension against the fake portal (both messages).
+
+**Not done:** a short link (the payload and the token travel in the fragment so no server sees them; a shortener of our own would store them and the page would fetch them: proposed, not built).
