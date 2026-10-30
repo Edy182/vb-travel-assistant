@@ -142,5 +142,10 @@ def with_exact_commission(raw: dict, request: dict, read, *, rounds: int = 2) ->
         if not pending:
             break
         for name in pending:
-            exact[name] = dict(read(name) or {})
+            got = dict(read(name) or {})
+            reference = got.pop("reference_total", None)
+            row = next((r for r in raw.get("results") or [] if r.get("hotel_name") == name), {})
+            if reference and got.get("commission_amount") and row.get("price_total"):   # the amount is for the rate that was opened: the ranked option may be another rate of the hotel, so the share of the price is kept
+                got["commission_amount"] = round(got["commission_amount"] / reference * row["price_total"], 2)
+            exact[name] = got
     return hotels_result(merged(), request), exact

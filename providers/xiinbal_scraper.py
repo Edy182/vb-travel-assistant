@@ -2665,6 +2665,54 @@ def _extract_results(page, max_results=5):
     return results
 
 
+XIINBAL_COMMISSION_JS = r"""() => {
+    const money = (text) => { const m = /([\d,]+(?:\.\d+)?)\s*MXN/.exec(text || ''); return m ? parseFloat(m[1].replace(/,/g, '')) : null; };
+    const label = Array.from(document.querySelectorAll('label, span, div')).find(e => /^Comisi[oó]n base$/.test((e.textContent || '').trim()));
+    let box = label;
+    for (let i = 0; i < 6 && box && !box.querySelector('input'); i++) box = box.parentElement;
+    const input = box ? box.querySelector('input') : null;
+    const total = /([\d,]+(?:\.\d+)?)\s*MXN\s*Precio total/i.exec(document.body.textContent.replace(/\s+/g, ' '));
+    return { commission: input ? money(input.value) : null, total: total ? parseFloat(total[1].replace(/,/g, '')) : null };
+}"""
+
+
+def _xiinbal_read_commission(page, hotel_name):
+    """The exact «Comisión base» of a hotel of the results list (read from the live portal on 2026-10-30): «Ver opciones» opens its page in a new tab, «Elegir» of its first rate leads to the summary, and the summary's «Datos de
+    agencia» has the amount (a section that is in the DOM when it is folded). Nothing is confirmed or paid: the summary's «Confirmar» is never pressed. `{"commission_amount": a, "reference_total": t}`: the amount is the
+    commission for the whole trip of THAT rate, `t` the summary's total price for it (the caller scales it to the price of the option it ranks), or None."""
+    name = hotel_name.replace('"', '\\"')
+    card = page.locator(f'[data-hotelname="{name}"]').filter(has_text="Ver opciones").first
+    detail = None
+    try:
+        href = card.locator("a", has_text="Ver opciones").first.get_attribute("href", timeout=15000)   # opened in a tab of its own: the list page is left as it is (a click opens it in the same tab or in a new one, depending on the list)
+        if not href:
+            return None
+        detail = page.context.new_page()
+        detail.goto(page.url if href.startswith("#") else __import__("urllib.parse", fromlist=["urljoin"]).urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
+        try:
+            detail.wait_for_url("**/available/**", timeout=45000)   # the hotel's page first shows a «waiting» page and then the rates
+        except Exception:
+            pass
+        _dismiss_modals(detail)   # the cookies dialog of a new tab covers the rates (the scraper's own helper removes it)
+        detail.locator("a:text-is('Elegir')").first.click(timeout=30000)   # JSF command links have no href: they are not «links» for the role locator
+        detail.wait_for_url("**/summary.xhtml**", timeout=30000)
+        for _ in range(10):
+            got = detail.evaluate(XIINBAL_COMMISSION_JS)
+            if got.get("commission") and got.get("total"):
+                return {"commission_amount": got["commission"], "reference_total": got["total"]}
+            time.sleep(1.5)
+        return None
+    except Exception as e:
+        print(f"[Xiinbal]   commission of {hotel_name[:30]} not read: {e}", flush=True)
+        return None
+    finally:
+        if detail is not None:
+            try:
+                detail.close()
+            except Exception:
+                pass
+
+
 def _post_filter(results, quote_request):
     """Post-extraction filter for star/meal when portal filters fail or are unreliable."""
     categoria = (quote_request.get("categoria_hotel") or "").lower()
@@ -2716,7 +2764,7 @@ def _calculate_nights(fecha_ida, fecha_vuelta):
         return 0
 
 
-def search_xiinbal(quote_request, max_results=5):
+def search_xiinbal(quote_request, max_results=5, read_exact=None):
     """Main entry point — login, search, extract, return.
 
     When XIINBAL_USE_AGENT=1, delegates to the Claude Computer Use
@@ -3144,8 +3192,17 @@ def search_xiinbal(quote_request, max_results=5):
                     "all_flight_options": default_flights,
                     "cheapest_combo": {},
                     "flight_included": used_flights,
+                    "free_cancellation": bool(h.get("free_cancellation")),
+                    "rating": h.get("rating", ""),
                     "option_id": f"xiinbal_{i}",
                 })
+
+            if read_exact and all_results:
+                # The exact commission of the hotels that came out in the three options (provider_results.with_exact_commission): the list page is still open and each hotel is read in a page of its own.
+                try:
+                    all_results = read_exact(all_results, lambda name: _xiinbal_read_commission(page, name)) or all_results
+                except Exception as e:
+                    print(f"[Xiinbal] Reading the exact commissions failed: {e}", flush=True)
 
         except Exception as e:
             print(f"[Xiinbal] Error: {e}", flush=True)

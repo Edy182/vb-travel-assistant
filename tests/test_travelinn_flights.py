@@ -159,3 +159,25 @@ def test_a_hotels_commission_is_read_in_the_page_its_book_now_button_opens_and_t
     assert ba._tinn_read_commission(page, "All Ritmo") == {"commission_pct": 17.0}
     assert page.url == "https://test.invalid/lista" and len(context.pages) == 1                      # the hotel's tab was closed
     assert ba._tinn_read_commission(page, "No Existe") is None
+
+
+def test_xiinbals_commission_is_read_in_the_summary_its_first_rate_leads_to_and_scaled_to_the_ranked_price(browser, monkeypatch):
+    from providers import xiinbal_scraper as xs
+    from staff_bot_v2 import provider_results as pr
+    monkeypatch.setattr(xs.time, "sleep", lambda s: None)
+    summary = ("<html><body><p>Resumen de tu viaje 3,971 MXN Precio total</p><div><label>Comisión base</label><input value='595.61 MXN' readonly></div>"
+               "<div><label>Comisión de gestión</label><input value='0.0'></div></body></html>")
+    pages = {"/lista": '<html><body><div data-hotelname="Hotel Santa Maria"><a href="/hotel/available/1">Ver opciones</a></div><div data-hotelname="Jardín Cancún"><a href="/hotel/2">Ver opciones</a></div></body></html>',
+             "/hotel/available/1": "<html><body><a href='/summary.xhtml?tripId=3'>Elegir</a><a href='/summary.xhtml?tripId=4'>Elegir</a></body></html>", "/summary.xhtml": summary}
+    context = browser.new_context()
+    context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=pages.get(route.request.url.split("test.invalid", 1)[1].split("?")[0], "<html><body>?</body></html>")))
+    page = context.new_page()
+    page.goto("https://test.invalid/lista")
+    got = xs._xiinbal_read_commission(page, "Hotel Santa Maria")
+    assert got == {"commission_amount": 595.61, "reference_total": 3971.0} and len(context.pages) == 1 and page.url == "https://test.invalid/lista"
+    assert xs._xiinbal_read_commission(page, "No Existe") is None
+    # the ranked option is another rate of the hotel (a higher price): the SHARE of the price is kept
+    request = __import__("staff_bot_v2.tests.test_provider_results", fromlist=["x"]).request_for("hotels")
+    raw = {"results": [{"supplier": "Xiinbal", "hotel_name": "Hotel Santa Maria", "stars": 3, "price_total": 4500.0, "price_currency": "MXN"}]}
+    result, exact = pr.with_exact_commission(raw, request, lambda name: dict(got))
+    assert exact["Hotel Santa Maria"] == {"commission_amount": round(595.61 / 3971 * 4500, 2)} and result["hotels"][0]["commission_amount"] == exact["Hotel Santa Maria"]["commission_amount"]
