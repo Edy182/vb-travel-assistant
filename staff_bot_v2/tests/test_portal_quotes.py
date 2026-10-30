@@ -155,8 +155,9 @@ def test_a_result_is_stored_once_and_written_to_the_persons_whatsapp(conn, who):
     rows = outbox(conn, tenant, person)
     assert len(rows) == 1 and rows[0][0] == number and rows[0][1] == "text" and [r[3] for r in rows] == [f"portal_quote:{job_id}:0"]       # ONE message: the text for the client comes when they pick a hotel
     text = rows[0][2]["body"]
-    assert text.index("Barato") < text.index("Caro") and "Total $5,000 MXN (impuestos incluidos)" in text and "12 al 17 de noviembre de 2026" in text and "*1. Barato*" in text
-    assert "Tu comisión $1,905 MXN (38 %)" in text and "Dime cuál hotel y te mando el texto para tu cliente." in text and "Abajo va la copia" not in text
+    assert "*1. La más barata y la mejor opción y la que más te deja*" in text and "💰 $5,000 MXN en total (impuestos incluidos)" in text and "12 al 17 de noviembre de 2026" in text
+    assert "Caro" not in text                                                                        # one hotel wins all three labels (same commission): it is shown once
+    assert "🧾 Tu comisión $1,905 MXN (38 %)" in text and "Dime cuál hotel y te mando el texto para tu cliente." in text and "Abajo va la copia" not in text
     assert job_status(conn, job_id) == ("received", True)
     with pytest.raises(PortalQuoteError) as again:                    # the same token cannot post twice
         portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
@@ -275,12 +276,15 @@ def test_the_route_refuses_a_body_that_is_not_json_or_too_large(conn, who):
 # --- the messages: one for the person (with the commission), one to forward to the client (without it) ---
 
 def test_the_persons_message_shows_the_commission_and_it_is_the_only_message():
-    result = portal_quotes.clean_result({"ok": True, "hotels": [hotel("Uno", 20000.0, commission_amount=3200.0, stars=5, free_cancellation=False), hotel("Dos", 30000.0, commission_amount=0.0, board="")], "flight": []})
+    result = portal_quotes.clean_result({"ok": True, "hotels": [hotel("Uno", 20000.0, commission_amount=1000.0, stars=5, free_cancellation=False), hotel("Dos", 20300.0, commission_amount=0.0, rating="9.0"),
+                                                               hotel("Tres", 30000.0, commission_amount=5000.0, board="", free_cancellation=False)], "flight": []})
     (agent,) = portal_quotes.render_messages(request_for(), result)
-    assert agent.startswith("*Opciones de hotel en Cancún*\n12 al 17 de noviembre de 2026 · 5 noches · 2 adultos")
-    assert "*1. Uno*\n⭐⭐⭐⭐⭐ · Todo Incluido\n💰 Total $20,000 MXN (impuestos incluidos)\n🧾 Tu comisión $3,200 MXN (16 %)" in agent
-    assert "*2. Dos*\n⭐⭐⭐⭐ · Cancelación gratis\n💰 Total $30,000 MXN" in agent and agent.count("Tu comisión") == 1                 # no commission line when the portal gave none
-    assert "★" not in agent and agent.rstrip().endswith("Precio vigente hoy; se confirma al reservar.") and "Abajo va la copia" not in agent
+    assert agent.startswith("*Hoteles en Cancún*\n12 al 17 de noviembre de 2026 (5 noches, 2 adultos)")
+    assert "*1. La más barata*\nEs la de menor precio.\n💰 $20,000 MXN en total (impuestos incluidos)\n🏨 Uno, 5 estrellas, todo incluido\n🧾 Tu comisión $1,000 MXN (5 %)" in agent
+    assert "*2. La mejor opción*\nEl mejor equilibrio entre precio y calidad: cancelación gratis y calificación 9.0.\n💰 $20,300 MXN en total (impuestos incluidos)\n🏨 Dos, 4 estrellas, todo incluido\nCalificación 9.0 y cancelación gratis" in agent
+    assert "*3. La que más te deja*\nEs la que deja más comisión.\n💰 $30,000 MXN en total (impuestos incluidos)\n🏨 Tres, 4 estrellas\n🧾 Tu comisión $5,000 MXN (17 %)" in agent
+    assert agent.count("Tu comisión") == 2                                                          # no commission line when the portal gave none (Dos)
+    assert "★" not in agent and "·" not in agent and agent.rstrip().endswith("Precio vigente hoy; se confirma al reservar.") and "Abajo va la copia" not in agent
 
 
 def test_a_package_commission_is_per_person_like_its_price_and_a_search_with_no_match_has_nothing_to_forward():

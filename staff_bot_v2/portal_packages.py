@@ -185,6 +185,63 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     return picks
 
 
+def curate_hotels(request: dict, result: dict) -> list[dict] | None:
+    """A HOTEL-ONLY search is answered like the packages (Edgar, 2026-10-29): up to three hotels, the cheapest, the best and the one that leaves the most commission (one that wins several is shown once with every label).
+    The prices are the stay's total for the whole party; «best» is the same heuristic as the packages' (price plus pesos per person for no free cancellation, less a bonus for the rating). None when nothing meets the filters."""
+    if request.get("mode") != "hotels" or not result.get("ok") or not result.get("hotels"):
+        return None
+    filters = request.get("filters") or {}
+    hotels = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else list(result["hotels"])
+    party = request["adults"] + len(request["childAges"])
+    candidates = [{"hotel": h, "total": h["price_client"], "adjusted": h["price_client"] + party * _hotel_penalty(h), "commission": h["commission_amount"]} for h in hotels if h["price_basis"] == "stay_total"]
+    if not candidates:
+        return None
+    rank = lambda c, *keys: (*[c[k] for k in keys], c["hotel"]["hotel_name"])   # noqa: E731  (the hotel's name breaks every tie the same way)
+    winners = [("cheapest", min(candidates, key=lambda c: rank(c, "total", "adjusted"))), ("best", min(candidates, key=lambda c: rank(c, "adjusted", "total")))]
+    top_commission = max(c["commission"] for c in candidates)
+    if top_commission > 0:
+        winners.append(("commission", min((c for c in candidates if c["commission"] == top_commission), key=lambda c: rank(c, "adjusted", "total"))))
+    picks: list[dict] = []
+    for label, candidate in winners:
+        same = next((p for p in picks if p["hotel"]["hotel_name"] == candidate["hotel"]["hotel_name"]), None)
+        if same:
+            same["labels"].append(label)
+        else:
+            picks.append({**candidate, "labels": [label]})
+    for pick in picks:
+        pick["reasons"] = [_hotel_reason(label, pick) for label in pick["labels"]]
+    return picks
+
+
+def _hotel_reason(label: str, pick: dict) -> str:
+    if label == "cheapest":
+        return "Es la de menor precio."
+    if label == "commission":
+        return "Es la que deja más comisión."
+    hotel = pick["hotel"]
+    facts = (["cancelación gratis"] if hotel["free_cancellation"] else []) + ([f"calificación {hotel['rating']:.1f}"] if hotel.get("rating") is not None and hotel["rating"] > RATING_FLOOR else [])
+    return "El mejor equilibrio entre precio y calidad" + (f": {_list_words(facts)}." if facts else ".")
+
+
+def render_curated_hotels(request: dict, result: dict, picks: list[dict]) -> str:
+    """The person's own message for a hotel-only search: the hotels with their reason, their total and what each leaves them, and how to go on."""
+    nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
+    lines = [f"*Hoteles en {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
+    filters = request.get("filters") or {}
+    if filters:
+        met, notes = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))
+        counted = f" De {len(result['hotels'])} opciones, {len(met)} cumplen." if len(met) != len(result["hotels"]) else ""   # when the portal already applied them, every option met them
+        lines += [f"Filtros: {pq.describe_filters(filters)}.{counted}"] + notes
+    for i, pick in enumerate(picks, start=1):
+        hotel = pick["hotel"]
+        taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
+        lines += ["", f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {pq._money(pick['total'], hotel['price_currency'])} en total{taxes}"] + _hotel_lines(hotel)
+        if pick["commission"] > 0:
+            lines.append(f"🧾 Tu comisión {pq._money(pick['commission'], hotel['price_currency'])} ({round(pick['commission'] / pick['total'] * 100)} %)")
+    lines += ["", "Dime cuál hotel y te mando el texto para tu cliente. Si prefieres ver todos los hoteles, pídemelo.", "", "Precio vigente hoy; se confirma al reservar."]
+    return "\n".join(lines)
+
+
 def _relaxed_note(request: dict) -> str:
     flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
     asked = pq.describe_flight_filters(flight_filters) if flight_filters else f"salir de {fmt.asked_airports(request)[1]} y regresar a esa ciudad"
@@ -298,15 +355,17 @@ def quote_request(conn, tenant_id: int, person_id: int, number: int, *, now: dat
             "portal_query": request.get("portal_query") or {}, "quote": quote}, None
 
 
-def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, now: datetime | None = None) -> tuple[str | None, str | None]:
-    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message (the numbers that message gave: cheapest first, after the filters). `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
+def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[str | None, str | None]:
+    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message: of its three hotels (cheapest, best, most commission), or, with `from_full_list`, of the full list of five (cheapest first, after the
+    filters) that `show_all_options` sends. `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
     found = _latest(conn, tenant_id, person_id, ("hotels",), now)
     if found is None:
         return None, "no_search"
     request, result = found
     filters = request.get("filters") or {}
     candidates = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else result["hotels"]
-    shown = sorted(candidates, key=lambda h: h["price_client"])[:pq.OPTIONS_SHOWN]
+    picks = None if from_full_list else curate_hotels(request, result)
+    shown = [p["hotel"] for p in picks] if picks else sorted(candidates, key=lambda h: h["price_client"])[:pq.OPTIONS_SHOWN]
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(shown):
         return None, "bad_hotel"
     hotel = shown[number - 1]

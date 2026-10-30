@@ -635,6 +635,11 @@ def render_messages(request: dict, result: dict) -> list[str]:
         picks = portal_packages.curate(request, result)
         if picks:
             return [portal_packages.render_curated(request, result, picks)]
+    if result["ok"] and request["mode"] == "hotels":
+        from staff_bot_v2 import portal_packages
+        picks = portal_packages.curate_hotels(request, result)
+        if picks:
+            return [portal_packages.render_curated_hotels(request, result, picks)]
     if result["ok"] and request["mode"] == "quote":
         return [render_quote(request, result)]
     if result["ok"] and request["mode"] == "flights" and not request.get("faresFor"):
@@ -742,8 +747,8 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
                 lines += ["", f"*Vuelo {i}: {fmt.header(option['legs'])}*", change] + fmt.flight_lines(option["legs"], request["checkIn"], request["checkOut"], origin=origin)
             if for_agent:
                 lines += ["", "Dime \"el hotel 2 con el vuelo 1\" y te doy el total ya sumado."]
-    if for_agent and request["mode"] == "hotels":
-        lines += ["", "Dime cuál hotel y te mando el texto para tu cliente."]
+    if for_agent and request["mode"] == "hotels":   # the FULL list of a hotel-only search (the answer itself is the three of `portal_packages.curate_hotels`): its numbers are its own
+        lines += ["", "Dime el número del hotel de esta lista y te mando el texto para tu cliente."]
     lines += ["", "Precio vigente hoy; se confirma al reservar."]
     return "\n".join(lines)
 
