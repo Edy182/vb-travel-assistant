@@ -105,3 +105,28 @@ def test_a_round_trip_is_an_outbound_flight_plus_one_of_its_returns_priced_for_t
     assert first["flight_only"] is True and first["supplier"] == "Travel Inn" and first["flight_details"][0]["airline"] == "Volaris" and first["flight_details"][0]["departure_time"] == "19:55"
     assert [f["name"] for f in first["fares"]] == ["Zero", "Basica", "Plus"] and options[2]["flight_details"][1]["days_later"] == 1
     assert ba._tinn_flight_only(build(browser), 2, True)[0]["price_approximate"] is True
+
+
+# --- the commission tier of a Travel Inn hotel card and what Xiinbal's card says about cancellation and rating (read from the live portals on 2026-10-30) ---
+
+def hotel_card_html(name, extra=""):
+    tooltip = f'<span class="tt" hidden>Platinum Este hotel te da {extra} extra de comisión.</span>' if extra else ""
+    return (f'<article class="hotelCard" id="hotel_1"><a class="hotelCard__name-link">{name}</a>{tooltip}<div class="hotelCard__price--value"><span class="hotelCard__price--amount">$ 1,410</span></div>'
+            f'<div class="hotelCard__price--total"><span class="hotelCard__price--amount">$ 7,051</span></div></article>')
+
+
+def test_the_commission_of_a_travelinn_card_is_the_base_plus_the_extra_its_tooltip_promises(browser):
+    page = browser.new_page()
+    page.set_content("<body>" + hotel_card_html("Riu Dunamar") + hotel_card_html("All Ritmo", "+2%") + hotel_card_html("Krystal", "+3%") + "</body>")
+    cards = page.query_selector_all("article.hotelCard")
+    assert [ba._scrape_hotel_card(c, 5)["commission_pct"] for c in cards] == [15, 17, 18]
+
+
+def test_a_xiinbal_card_says_whether_it_cancels_free_and_its_guest_score(browser):
+    from providers import xiinbal_scraper as xs
+    page = browser.new_page()
+    page.set_content('<body><div data-hotelname="Jardín" data-hotel-category="2" data-hotel-totalprice="3,450 MXN"><span class="c-rating__score">7,6</span><span>Cancelacion gratuita</span></div>'
+                     '<div data-hotelname="Chi" data-hotel-category="2" data-hotel-totalprice="3,900 MXN"><span class="c-rating__score">6,2</span><span>Reembolsos con descuento</span></div></body>')
+    out = {r["hotel_name"]: r for r in xs._extract_results(page)}
+    assert out["Jardín"]["free_cancellation"] is True and out["Jardín"]["rating"] == "7.6"
+    assert out["Chi"]["free_cancellation"] is False and out["Chi"]["rating"] == "6.2"

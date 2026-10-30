@@ -2497,6 +2497,9 @@ Return ONLY a JSON array. Example:
         return []
 
 
+TRAVELINN_BASE_COMMISSION_PCT = 15   # of the hotel's price, taxes included; measured on three hotels of the live portal (15, 17 and 18 %)
+
+
 def _scrape_hotel_card(card, nights):
     """Extract hotel info from a PriceAgencies .hotel-item card."""
     hotel = {}
@@ -2606,6 +2609,12 @@ def _scrape_hotel_card(card, nights):
     highlights_el = card.query_selector('.hotelCard__highlights, [class*="card-highlights"], [class*="card-label"]')
     if highlights_el:
         hotel["highlights"] = highlights_el.inner_text().strip()
+
+    # Commission tier (read from the live portal on 2026-10-30): a card says «Este hotel te da +2% extra de comisión» (in a tooltip: it is in the DOM, not in the visible text) when the hotel pays
+    # more than the base 15 %, which is what every other hotel pays; the commission is that percentage of the price (the same for every room and meal plan of the hotel).
+    import re as _re
+    extra = _re.search(r"\+\s*(\d+)\s*%\s*extra de comisi", card.text_content() or "", _re.I)
+    hotel["commission_pct"] = TRAVELINN_BASE_COMMISSION_PCT + (int(extra.group(1)) if extra else 0)
 
     # Fill computed fields
     ppn = hotel.get("price_per_night", 0)

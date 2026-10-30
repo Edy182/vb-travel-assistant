@@ -2620,6 +2620,10 @@ def _extract_results(page, max_results=5):
             const roomEl = card.querySelector('[class*=room-type], [class*=roomType], [class*=room_type]');
             const roomType = roomEl ? roomEl.textContent.trim() : '';
 
+            // Read from the live portal on 2026-10-30: a green «Cancelacion gratuita» badge, and the guests' score in `.c-rating__score` («7,6»).
+            const ratingEl = card.querySelector('.c-rating__score');
+            const rating = ratingEl ? (ratingEl.textContent || '').trim().replace(',', '.') : '';
+
             results.push({
                 hotel_name: name,
                 stars: stars,
@@ -2629,6 +2633,8 @@ def _extract_results(page, max_results=5):
                 price_delta: isDelta,
                 price_currency: currency,
                 room_type: roomType,
+                free_cancellation: /cancelaci[oó]n gratuita/i.test(card.innerText || ''),
+                rating: rating,
             });
         });
 

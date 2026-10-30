@@ -362,3 +362,20 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 **The numbers.** `hotel_text_for_client(hotel, from_full_list=False)`: a number is read against the three of the message the person got, or against the full list when the last list they received is that one (the model passes `from_full_list`; the full list's closing line names itself so the model can tell). Real-model cases: `hotel_text_for_client` and `hotel_text_from_full_list` 6/6 each over three runs.
 
 **Not changed / declared.** The hotel-only «best» has no flight to weigh and no measured rating weight; a hotel priced per person (a package card) never enters it; a hotel result in dollars shows its dollars.
+
+## Travel Inn and Xiinbal in the same answer as HotelDO (2026-10-30, phase 2 of Edgar's plan)
+
+**Order Edgar set:** (1) revive packages and flights of both legacy scrapers, (2) make their answers the same as HotelDO's (the three options), (3) the bot sorts and shows the three portals when asked for a simultaneous search and gets four modes (only HotelDO, only Travel Inn, only Xiinbal, all three). Phases 1 and 2 are here; phase 3 and the infrastructure that runs the scrapers for the bot (a service with a browser, the franchises' credentials, the e-mail code of Travel Inn through WhatsApp) are NOT built.
+
+**Phase 1, measured on the live portals (Cancún, 12-17 Dec 2026, 2 adults, from Ciudad de México, model disabled so nothing is invented):** Xiinbal hotel and package work (19 hotels with the flight in 70 s; the package's flight alternatives are read but not kept); Travel Inn hotel and package work (5 hotels with their flight in 55-148 s); Travel Inn flight-only was read by a screenshot and a model and gave 0 without it, so it is now read from the DOM (`browser_agent._tinn_flight_only`: the 48 outbound flights, the returns of the cheapest four and of the cheapest that arrives by 14:00, 204 round trips in 84 s). Xiinbal has no flight-only mode in its scraper (it was never routed there) and the franchise does not need it.
+
+**Phase 2: `staff_bot_v2/provider_results.py`** turns a scraper's dictionary into what `portal_quotes.clean_result` gives for HotelDO, so `curate`, `curate_hotels`, `portal_flights.curate` and their renderers work unchanged (tested on real answers saved as fixtures). A flight search keeps the ten round trips that can win any of the three labels. 
+
+**The commission, verified live (this was the open question for «la que más te deja»):**
+- Travel Inn: 15 % of the hotel's price, plus the «+N % extra de comisión» of the hotels whose card says it (Riu Dunamar 15 %, All Ritmo 17 %, Krystal Cancún 18 %; the same in four rates of Krystal with different rooms and meal plans). A flight pays 0 %. Paying in installments lowers it by 3.5 % (3-6 months) or 5 % (9-18) of the public rate; the bot quotes the single payment. The exact amount is on `/reservar/detalles-reservacion` (a block that is in the DOM but not visible) and, for a package, on `/reservar/paquete/review`.
+- Xiinbal: «Comisión base» in the «Datos de agencia» of the summary: 15 % of the total in hotel-only (two hotels); in a package it varies (8.36 % and 12.03 % seen, on the hotel part) and is only known after choosing the option. The adapter does not estimate it (0) until a reader hands over the amount.
+- Travel Inn's PACKAGE cards carry no tier label (checked on 8 cards): the adapter uses the base 15 % there, which understates a Platinum or Elite hotel until the exact amount of the finalists is read.
+
+**Changes to the scrapers (declared, small):** Travel Inn's card reader adds `commission_pct` (base 15 + the card's extra); Xiinbal's card reader adds `free_cancellation` and `rating`. Both with tests (`tests/test_travelinn_flights.py`).
+
+**Not done / limits:** the exact commission of the three finalists is not read yet; Xiinbal package flight alternatives are not kept (so no flight-difference lines for it); Travel Inn package alternatives do not exist in its reader; the first hotel's flight is taken as the package's flight for all; a children's price is taken as the party average like HotelDO's.
