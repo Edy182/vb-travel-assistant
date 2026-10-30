@@ -9,6 +9,7 @@ import re
 
 SIGNED_DIR = pathlib.Path(__file__).resolve().parent / "extension_signed"
 XPI_NAME = re.compile(r"voyage-assistant-\d+\.\d+\.\d+\.xpi")
+CHROME_ZIP = re.compile(r"voyage-assistant-\d+\.\d+\.\d+-chrome\.zip")   # the Chrome build (Manifest V3), unsigned: to try it in a browser that takes Chrome extensions from a file (Orion on iOS); the Chrome Web Store signs its own copy
 
 
 def read(name: str) -> tuple[bytes, str] | None:
@@ -17,6 +18,8 @@ def read(name: str) -> tuple[bytes, str] | None:
         path, mime = SIGNED_DIR / name, "application/json"
     elif XPI_NAME.fullmatch(name):
         path, mime = SIGNED_DIR / name, "application/x-xpinstall"
+    elif CHROME_ZIP.fullmatch(name):
+        path, mime = SIGNED_DIR / name, "application/zip"
     else:
         return None
     return (path.read_bytes(), mime) if path.is_file() else None
