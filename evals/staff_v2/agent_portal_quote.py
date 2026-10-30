@@ -57,10 +57,12 @@ CREATES += [
     ("package_airport_is_a_flight_filter", "cotízame un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, que salga del AICM", {"mode": "packages", "destination_has": "canc", "adults": 2, "filters": {"airports": ["MEX"]}}),
 ]
 # the options of a search already arrived (three hotels): the person narrows them
-SEEDED = [("Cinco Todo Incluido", 5, "Todo Incluido", 20000.0), ("Cuatro Todo Incluido", 4, "Todo Incluido", 9000.0), ("Cinco Desayuno", 5, "Desayuno", 8000.0)]
+SEEDED = [("Cinco Todo Incluido", 5, "Todo Incluido", 20000.0, 3200.0), ("Cuatro Todo Incluido", 4, "Todo Incluido", 9000.0, 500.0), ("Cinco Desayuno", 5, "Desayuno", 8000.0, 100.0)]
 REFINES = [
-    # a hotel-only list is in the conversation (1 Cinco Desayuno 8,000 / 2 Cuatro Todo Incluido 9,000 / 3 Cinco Todo Incluido 20,000): the text for the client of one of them, and nothing else
-    ("hotel_text_for_client", "mándame el texto para mi cliente del hotel 2", ["Cuatro Todo Incluido", "Hola, esta es la opción de hotel"], ["Cinco Desayuno", "Cinco Todo Incluido", "comisión"]),
+    # a hotel-only answer is in the conversation: two hotels (1 Cinco Desayuno, the cheapest and the best; 2 Cinco Todo Incluido, the one that leaves the most commission) and the full list of three below the stars, cheapest first
+    # (1 Cinco Desayuno 8,000 / 2 Cuatro Todo Incluido 9,000 / 3 Cinco Todo Incluido 20,000): the text for the client of one of them, and nothing else
+    ("hotel_text_for_client", "mándame el texto para mi cliente de la que más te deja", ["Cinco Todo Incluido", "Hola, esta es la opción de hotel"], ["Cinco Desayuno", "Cuatro Todo Incluido", "comisión"]),
+    ("hotel_text_from_full_list", "el hotel 2", ["Cuatro Todo Incluido", "Hola, esta es la opción de hotel"], ["Cinco Desayuno", "Cinco Todo Incluido", "comisión"]),
     ("refine_by_stars", "ahora solo los de 5 estrellas", ["Cinco Todo Incluido", "Cinco Desayuno"], ["Cuatro Todo Incluido"]),
     ("refine_by_board", "y que sean todo incluido", ["Cinco Todo Incluido", "Cuatro Todo Incluido"], ["Cinco Desayuno"]),
 ]
@@ -103,13 +105,22 @@ def set_hoteldo(scene):
     scene.conn.commit()
 
 
-def seed_result(scene, filters=None):
-    """A search of this person whose options already arrived, as if the browser had posted them."""
+def seed_result(scene, filters=None, full_list=False):
+    """A search of this person whose options already arrived, as if the browser had posted them; `full_list`: and they already asked to see everything, so the list of five is in the conversation too."""
     from staff_bot_v2 import portal_quotes
     request = portal_quotes.clean_request({"mode": "hotels", "destination": "Cancún", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": [], "filters": filters}, today=TODAY)
     job_id, token = portal_quotes.create_job(scene.conn, scene.tenant, scene.person, request)
-    hotels = [{"hotel_name": n, "stars": st, "board": b, "price_client": pr, "price_base": 0, "commission_amount": 0, "price_currency": "MXN", "price_basis": "stay_total", "taxes_included": True, "free_cancellation": True, "zone": "", "rating": "8.5"} for n, st, b, pr in SEEDED]
+    hotels = [{"hotel_name": n, "stars": st, "board": b, "price_client": pr, "price_base": 0, "commission_amount": com, "price_currency": "MXN", "price_basis": "stay_total", "taxes_included": True, "free_cancellation": True, "zone": "", "rating": "8.5"} for n, st, b, pr, com in SEEDED]
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    if full_list:
+        from staff_bot_v2 import outbound, person_numbers, portal_packages
+        text, _ = portal_packages.full_results(scene.conn, scene.tenant, scene.person)
+        with scene.conn.cursor() as cur:
+            number = person_numbers.reply_number(cur, scene.tenant, scene.person)
+            if not number:
+                cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (scene.person, scene.tenant))
+                number = cur.fetchone()[0]
+        outbound.enqueue_message(scene.conn, scene.tenant, scene.person, number, "text", {"body": text}, sort_order=9, idempotency_key=f"seed_full_list:{job_id}", commit=True)
 
 
 def seed_flights(scene):
@@ -168,7 +179,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
         if with_address:
             set_hoteldo(scene)
         if kind == "refines":
-            seed_result(scene)
+            seed_result(scene, full_list=name == "hotel_text_from_full_list")
         if kind == "refines_wider":
             seed_result(scene, {"min_stars": 5})
         if kind == "fares":

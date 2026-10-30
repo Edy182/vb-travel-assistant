@@ -352,3 +352,13 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 - The rate is chosen by kind and price, not by an id the portal does not give: if two rates of the same kind and board differ in something the card does not show, the cheapest is taken.
 - The walk is limited to the hotels of the first page of the portal's list (about 20, the same ones the search read), and to the flights the picker shows (10).
 - Extension 0.9.6 (needs signing: `python browser_assistant/sign_firefox.py`, Edgar's credentials) — the link only works with the new version.
+
+## Hotel-only: the cheapest, the best and the one that leaves the most commission (2026-10-29, Gisela's search «Yucatán, solo desayuno» came back as a list of five)
+
+**What Edgar saw.** A hotel-only search was answered with a list of five hotels, not with the three top choices the packages and the flight-only searches give. It had been agreed for every search; the hotel-only message was the one left behind (a gap of mine, not of the design).
+
+**What changed.** `portal_packages.curate_hotels` gives up to three hotels: the cheapest, the best (the packages' heuristic: price plus 300 pesos per person for no free cancellation, less 250 per rating point above 8.0 — the author's unmeasured pesos, for Gisela to tune) and the one that leaves the most commission; one that wins several is shown once with every label (so a search whose three winners are the same hotel shows one). The message is the packages' format (`🏨` line, `💰` total for the stay, `🧾 Tu comisión` with the percentage), with the filters line and, when the portal did not apply them all, «De N opciones, M cumplen». «Si prefieres ver todos los hoteles, pídemelo» sends the old list of five (`show_all_options`), which now says its numbers are its own.
+
+**The numbers.** `hotel_text_for_client(hotel, from_full_list=False)`: a number is read against the three of the message the person got, or against the full list when the last list they received is that one (the model passes `from_full_list`; the full list's closing line names itself so the model can tell). Real-model cases: `hotel_text_for_client` and `hotel_text_from_full_list` 6/6 each over three runs.
+
+**Not changed / declared.** The hotel-only «best» has no flight to weigh and no measured rating weight; a hotel priced per person (a package card) never enters it; a hotel result in dollars shows its dollars.

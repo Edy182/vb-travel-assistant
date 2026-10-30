@@ -163,9 +163,9 @@ def test_the_latest_result_can_be_filtered_again_without_searching(conn, who):
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5, price=9000.0), card("Tres", stars=3, price=5000.0)], "flight": []})
     text, _ = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
-    assert "Cinco" in text and "Tres" not in text and "De 2 opciones, 1 cumplen" in text
+    assert "Cinco" in text and "Tres" not in text.replace("Tres estrellas", "") and "De 2 opciones, 1 cumplen" in text
     both, _ = portal_quotes.refine_latest(conn, tenant, person, {})                                             # the filters REPLACE the earlier ones: none shows everything
-    assert "Cinco" in both and "Tres" in both and "Filtros" not in both
+    assert "🏨 Tres" in both and "Filtros" not in both                                                           # no commission anywhere and one hotel is both the cheapest and the best: only it is shown
     assert portal_quotes.refine_latest(conn, tenant, person, {}, now=datetime.now(timezone.utc) + timedelta(hours=7)) == (None, None)   # too old: the prices have moved
 
 
@@ -976,3 +976,29 @@ def test_where_the_walk_stopped_is_told_in_the_persons_words(conn, who):
         before = len(outbox(conn, tenant, person))
         assert portal_quotes.receive_result(conn, job_id, token, {"ok": False, "reason": reason})["status"] == "failed"
         assert said in outbox(conn, tenant, person)[before]
+
+
+# --- hotel-only: the cheapest, the best and the one that leaves the most commission (Edgar, 2026-10-29) ---
+
+def test_the_text_for_the_client_follows_the_numbers_of_the_message_the_person_got_the_three_or_the_full_list(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0},
+              {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}, {**card("Otro", stars=4, price=12000.0), "commission_amount": 1000.0}]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    picks = portal_packages.curate_hotels(request_for(), result_of(*hotels))
+    assert [(p["hotel"]["hotel_name"], p["labels"]) for p in picks] == [("Barato", ["cheapest"]), ("Medio", ["best"]), ("Caro", ["commission"])]
+    assert "🏨 Medio" in portal_packages.hotel_for_client(conn, tenant, person, 2)[0]                                   # the three: 2 is the best
+    assert portal_packages.hotel_for_client(conn, tenant, person, 4) == (None, "bad_hotel")                          # there are only three in that message
+    assert "🏨 Medio" in portal_packages.hotel_for_client(conn, tenant, person, 2, from_full_list=True)[0]            # the full list is cheapest first: 1 Barato, 2 Medio, 3 Otro, 4 Caro
+    assert "🏨 Caro" in portal_packages.hotel_for_client(conn, tenant, person, 4, from_full_list=True)[0] and "🏨 Otro" in portal_packages.hotel_for_client(conn, tenant, person, 3, from_full_list=True)[0]
+    full = portal_packages.full_results(conn, tenant, person)[0]
+    assert full.startswith("*Opciones de hotel en Cancún*") and "Dime el número del hotel de esta lista y te mando el texto para tu cliente." in full       # the full list says that its numbers are its own
+    tools = tools_for(conn, who)
+    assert tools.hotel_text_for_client(4, from_full_list=True)["sent_to_the_person"] and "🏨 Caro" in tools.verbatim[0]["body"]
+    assert "error" in tools_for(conn, who).hotel_text_for_client(4)
+
+
+def test_a_hotel_search_with_no_hotel_that_meets_the_filters_is_not_curated():
+    request = request_for(filters={"min_stars": 5})
+    assert portal_packages.curate_hotels(request, result_of(card("Cuatro"))) is None and portal_packages.curate_hotels(package_request(), result_of(card("Cuatro"))) is None
