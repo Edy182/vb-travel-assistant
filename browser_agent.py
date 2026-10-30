@@ -2421,11 +2421,17 @@ def _tinn_read_commission(page, hotel_name):
     """The exact commission of a hotel of the results list: its page opens in a new tab, «Reservar ahora» of its first rate leads to the reservation details (read on 2026-10-30; nothing is paid or confirmed there: the
     next step, «Continuar reservación», is never pressed), and the commission block, which is in the DOM but not visible, gives the percentage. The same for every rate of the hotel. `{"commission_pct": p}` or None."""
     link = None
+    package_href = None
     for card in page.query_selector_all("article.hotelCard, .hotel-item"):
         name = card.query_selector(".hotelCard__name-link .ds-link__content, .hotelCard__name-link, .hotNam a, .hotNam, h2 a")
         if name and name.inner_text().strip() == hotel_name:
             link = next((a for a in card.query_selector_all("a, button") if (a.inner_text() or "").strip().lower() == "ver hotel"), None)
+            if link is None:   # a package's card: «Elegir» leads to the package's rooms (same address in the same tab: it is opened in a tab of its own)
+                anchor = card.query_selector("a[href^='/paquete/']")
+                package_href = anchor.get_attribute("href") if anchor else None
             break
+    if package_href:
+        return _tinn_read_package_commission(page, package_href, hotel_name)
     if link is None:
         return None
     detail = None
@@ -2451,6 +2457,33 @@ def _tinn_read_commission(page, hotel_name):
                 detail.close()
             except Exception:
                 pass
+
+
+def _tinn_read_package_commission(page, href, hotel_name):
+    """The commission of a PACKAGE's hotel: the package's rooms open in a tab of their own, «Reservar» of the first leads to `/reservar/paquete/review`, and its «Sección Agencia» (open by default; Edgar showed it on 2026-10-30)
+    has the block «Revisa el pago de comisiones» with the hotel's row (the flight's is 0 %). «Continuar reservación», the next step, is never pressed. `{"commission_pct": p}` or None."""
+    from urllib.parse import urljoin
+    detail = page.context.new_page()
+    try:
+        detail.goto(urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
+        detail.get_by_text("Reservar", exact=True).first.click(timeout=30000)
+        detail.wait_for_url("**/reservar/paquete/review**", timeout=40000)
+        for _ in range(10):
+            # The block is rendered by a custom element, <wc-commission>, INSIDE its shadow root: the page's text content does not have it (found on 2026-10-30, after the readers that looked at the text found nothing).
+            text = detail.evaluate(r"() => { const h = document.querySelector('wc-commission'); return h && h.shadowRoot ? h.shadowRoot.textContent.replace(/\s+/g, ' ') : ''; }")
+            pct = _tinn_commission_pct(text)
+            if pct is not None:
+                return {"commission_pct": pct}
+            time.sleep(2)
+        return None
+    except Exception as e:
+        print(f"[TravelInn]   package commission of {hotel_name[:30]} not read: {e}")
+        return None
+    finally:
+        try:
+            detail.close()
+        except Exception:
+            pass
 
 
 def _tinn_back_to_outbound(page, results_url):

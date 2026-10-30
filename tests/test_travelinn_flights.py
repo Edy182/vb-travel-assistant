@@ -181,3 +181,19 @@ def test_xiinbals_commission_is_read_in_the_summary_its_first_rate_leads_to_and_
     raw = {"results": [{"supplier": "Xiinbal", "hotel_name": "Hotel Santa Maria", "stars": 3, "price_total": 4500.0, "price_currency": "MXN"}]}
     result, exact = pr.with_exact_commission(raw, request, lambda name: dict(got))
     assert exact["Hotel Santa Maria"] == {"commission_amount": round(595.61 / 3971 * 4500, 2)} and result["hotels"][0]["commission_amount"] == exact["Hotel Santa Maria"]["commission_amount"]
+
+
+def test_a_packages_commission_is_read_inside_the_shadow_root_of_its_commission_component(browser, monkeypatch):
+    monkeypatch.setattr(ba.time, "sleep", lambda s: None)
+    review = ("<html><body><details open><summary>Sección Agencia</summary><wc-commission></wc-commission></details><script>"
+              "const root = document.querySelector('wc-commission').attachShadow({mode: 'open'});"
+              "root.innerHTML = '<p>Revisa el pago de comisiones</p><table><tr><td>Hotel Estándar</td><td>(15.00%) $2,700.00</td></tr><tr><td>Vuelo</td><td>(0.00%) $0.00</td></tr></table>';"
+              "</script></body></html>")
+    pages = {"/paquetes/resultados": '<html><body><div class="hotel-item"><span class="hotNam">Riu Dunamar</span><a href="/paquete/riu-dunamar/detalle/habitaciones">Elegir</a></div></body></html>',
+             "/paquete/riu-dunamar/detalle/habitaciones": "<html><body><a href=\"/reservar/paquete/review\">Reservar</a></body></html>", "/reservar/paquete/review": review}
+    context = browser.new_context()
+    context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=pages.get(route.request.url.split("test.invalid", 1)[1].split("?")[0], "<html><body>?</body></html>")))
+    page = context.new_page()
+    page.goto("https://test.invalid/paquetes/resultados")
+    assert ba._tinn_read_commission(page, "Riu Dunamar") == {"commission_pct": 15.0}               # the page's text content has nothing: the block is in the shadow root
+    assert len(context.pages) == 1 and ba._tinn_read_commission(page, "No Existe") is None
