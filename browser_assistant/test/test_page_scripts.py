@@ -426,7 +426,7 @@ def test_the_hotel_of_the_package_is_opened_by_its_name_and_a_hotel_that_is_not_
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
     assert _step(page) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
-    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found"} and _pressed(page) == []
+    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas"} and _pressed(page) == []
 
 
 def _rate(final, cancel, mark):
@@ -615,3 +615,24 @@ def test_a_fare_other_than_the_one_the_price_was_said_for_stops_the_walk_before_
     assert _step(page, FLIGHT_ONLY) == {"ok": False, "reason": "quote_fare_mismatch"} and _pressed(page) == ["open-aero"]
     page = _flight_page(browser, _fares_dialog(total="3,990"))                         # the dialog's total is not the one said
     assert _step(page, FLIGHT_ONLY) == {"ok": False, "reason": "quote_fare_mismatch"} and _pressed(page) == ["open-aero"]
+
+
+LAZY_LIST = RESULT_CARDS + """<div id="more"></div>
+<script>
+let loaded = false;
+window.addEventListener("scroll", () => {
+  if (loaded) return;
+  loaded = true;
+  setTimeout(() => { document.querySelector("#more").innerHTML = '<div class="accommodation-cluster"><h2 class="accommodation-name">Urban Hotel</h2><span class="main-value">4,602</span><button data-mark="detail-urban">Ver detalle</button></div>'; }, 100);
+});
+document.body.style.minHeight = "4000px";
+</script>"""
+
+
+def test_a_hotel_that_the_list_loads_only_after_scrolling_is_found_and_a_missing_one_says_how_many_cards_were_seen(browser):
+    page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
+    assert _step(page, {**HOTEL_ONLY, "hotel": "Urban Hotel"}) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-urban"]
+    page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
+    out = _step(page, {**HOTEL_ONLY, "hotel": "Hotel Que No Esta"})
+    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"] == "vi 3 tarjetas" and _pressed(page) == []
+

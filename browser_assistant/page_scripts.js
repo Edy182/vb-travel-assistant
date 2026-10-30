@@ -468,9 +468,21 @@
       const cards = () => Array.from(document.querySelectorAll(".accommodation-cluster, .results-cluster-container"));
       if (!(await until(() => cards().some((c) => (c.querySelector(".main-value, .tertiary-price") || {}).textContent)))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
-      const card = cards().find((c) => L.sameHotel(text(c.querySelector("[class*=accommodation-name]") || {}), quote.hotel));
+      // The list may load only some of its cards at first (on a phone, 2026-10-30: «No encontré ese hotel» for the 21st of a price-sorted list, which a desktop shows whole). Like a person, scroll down until the hotel
+      // is there or the list stops growing (two rounds without a new card); what was seen goes in the failure, so the cause is read from it next time.
+      const find = () => cards().find((c) => L.sameHotel(text(c.querySelector("[class*=accommodation-name]") || {}), quote.hotel));
+      let card = find();
+      let seen = cards().length;
+      let still = 0;
+      for (let round = 0; !card && round < 12 && still < 2; round++) {
+        window.scrollTo(0, document.documentElement.scrollHeight);
+        await new Promise((r) => setTimeout(r, 900));
+        card = find();
+        still = cards().length === seen ? still + 1 : 0;
+        seen = cards().length;
+      }
       const button = card && buttonsLabeled("Ver detalle", card)[0];
-      if (!button) return { ok: false, reason: "quote_hotel_not_found" };
+      if (!button) return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas` };
       press(button, "Ver detalle");
       return { ok: true, step: "hotel" };
     }
