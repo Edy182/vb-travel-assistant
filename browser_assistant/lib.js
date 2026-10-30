@@ -354,6 +354,10 @@
       if (flightQuery === null) return null;
       if (Object.keys(flightQuery).length) request.flightQuery = flightQuery;
     }
+    if (raw.exp !== undefined) {   // the moment the link stops working (seconds since 1970); a malformed one refuses the link
+      if (!Number.isInteger(raw.exp) || raw.exp < 1000000000 || raw.exp > 4000000000) return null;
+      request.exp = raw.exp;
+    }
     if (raw.job !== undefined || raw.token !== undefined || raw.callback !== undefined) {
       // A link from Voyage: where to post the result and the single-use secret that allows it. All three or the link is refused.
       if (!Number.isInteger(raw.job) || raw.job < 1 || typeof raw.token !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(raw.token) || !allowedCallback(raw.callback, raw.job)) return null;

@@ -383,3 +383,11 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 **Tests:** the server (the job of a hotel, picking a hotel, the tool with a hotel or a package, the agent's data in both kinds of job), node (the click list, a hotel-only link without a flight or a city, the agent's data survives only if well formed), the page scripts (every step, the insurance card by title, typing into an empty form but never over a value) and the real extension against the fake portal (the whole hotel-only walk). Real model: `hoteldo_quote_*`, `hotel_quote_*`, `hotel_text_*`, `package_text_for_client`: all passed over two runs.
 
 **Not run on the live portal:** «Generar» with the typed data (it would put a quotation in the agency's account; the dialog and its empty fields were read, nothing was typed). Extension 0.9.8, to be signed. **Flight-only** (Edgar: «es el mismo camino») is not built: its HotelDO path is different (fares dialog) and was not explored yet.
+
+## A link works for six hours and says when it has expired (2026-10-30)
+
+**What Edgar saw.** He tapped a link from the day before: the extension read the portal and the answer never came to WhatsApp. The server had refused it (the job lives 30 minutes, `410`), and the extension only said «No pude mandarlos a Voyage», after searching the portal for nothing.
+
+**What changed.** `JOB_TTL` is 6 hours (the link is single-use and the prices are read when it is tapped, so waiting costs nothing; the result is still fresh for 6 hours after it arrives). The link carries `exp` (seconds since 1970) in its fragment; the extension (0.9.7) checks it before doing anything and says «Este enlace venció. Pídele uno nuevo a Voyage.» without touching the portal; an older link without `exp` works as before. If the link expires while the search runs, the server's `410` is told as «El enlace venció mientras buscaba y Voyage no recibió el resultado» with the result still on the screen. Tests: the server (5 h answered, 7 h refused, `exp` in the link), node (`exp` accepted or refused), and the real extension against the fake portal (both messages).
+
+**Not done:** a short link (the payload and the token travel in the fragment so no server sees them; a shortener of our own would store them and the page would fetch them: proposed, not built).

@@ -27,6 +27,10 @@
       O.status("El enlace de búsqueda no es válido. Pide uno nuevo a Voyage.", true);
       return;
     }
+    if (request.exp && Date.now() / 1000 > request.exp) {   // Voyage would refuse the answer: nothing is searched in the portal for it
+      O.status("Este enlace venció. Pídele uno nuevo a Voyage.", true);
+      return;
+    }
     job = { request, at: Date.now(), stage: "new", attempts: 0 };
     await ext.storage.local.set({ job });
   }
@@ -44,15 +48,17 @@
     if (!request.post) return null;
     try {
       const reply = await ext.runtime.sendMessage({ type: "post-result", url: request.post.url, token: request.post.token, payload });
-      return reply && reply.ok ? "sent" : "refused";
+      return reply && reply.ok ? "sent" : reply && reply.status === 410 ? "expired" : "refused";
     } catch (e) {
       return "failed";
     }
   }
+  const EXPIRED = "El enlace venció mientras buscaba y Voyage no recibió el resultado: pídele uno nuevo.";
+  const notSent = (sent, text) => (sent === "expired" ? EXPIRED : text);
   const fail = async (text, reason) => {
     await ext.storage.local.remove("job");
     const sent = await report({ ok: false, reason: reason || "error" });
-    O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : ""), true);
+    O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : sent === "expired" ? " " + EXPIRED : ""), true);
   };
   const expect = L.resultsPathPattern(request.mode, !!(request.quote && request.quote.hotelOnly));
   const onResults = () => new RegExp(expect).test(location.pathname);
@@ -97,7 +103,7 @@
         const total = job.portalTotal;
         await ext.storage.local.remove("job");
         const sent = await report({ ok: true, quote_url: out.quote_url, total });
-        O.quote({ url: out.quote_url, total, expected: request.quote.total, currency: request.quote.currency }, sent === "sent" ? "Se la mandé a Voyage: te llega por WhatsApp." : sent ? "No pude mandarla a Voyage; copia el enlace de aquí." : "");
+        O.quote({ url: out.quote_url, total, expected: request.quote.total, currency: request.quote.currency }, sent === "sent" ? "Se la mandé a Voyage: te llega por WhatsApp." : notSent(sent, "No pude mandarla a Voyage; copia el enlace de aquí."));
         return;
       }
       O.status(QUOTE_WORDS[out.step] || "Siguiendo…");
@@ -137,12 +143,12 @@
         return;
       }
       const sentFares = await report({ ok: true, hotels: [], flight: [], fares: fares.fares });
-      O.fares({ request, fares: fares.fares }, sentFares === "sent" ? "Las mandé a Voyage: te llegan por WhatsApp." : sentFares ? "No pude mandarlas a Voyage." : "");
+      O.fares({ request, fares: fares.fares }, sentFares === "sent" ? "Las mandé a Voyage: te llegan por WhatsApp." : notSent(sentFares, "No pude mandarlas a Voyage."));
       return;
     }
     if (request.mode === "flights") {
       const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
-      O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : sentFlights ? "No pude mandarlos a Voyage." : "");
+      O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sentFlights, "No pude mandarlos a Voyage."));
       return;
     }
     const hotels = out.hotels.slice().sort((a, b) => a.price_client - b.price_client);
@@ -153,7 +159,7 @@
       hotels,
       flight: out.flight || [],
       flight_debug: out.flight_debug,
-    }, sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : sent ? "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí." : "");
+    }, sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."));
   }
 
   async function startSearch() {
@@ -188,7 +194,7 @@
     O.results({
       request: { ...request, destinationShown: job.destinationShown || request.destination },
       url: location.pathname, hotels: partial.hotels, flight: partial.flight, flight_debug: partial.flight_debug,
-    }, [sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : sent ? "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí." : "", note || ""].filter(Boolean).join(" "));
+    }, [sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."), note || ""].filter(Boolean).join(" "));
   }
 
   async function readPicker() {
