@@ -142,7 +142,8 @@ def test_the_link_carries_the_search_the_job_and_where_to_answer_in_its_fragment
     encoded = link.split("#v=")[1]
     payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
     shown = {k: v for k, v in request.items() if k != "portal_query"}   # what the browser needs: the search, and the portal's own parameters under `query`
-    assert payload == {**shown, "query": {"sorting": ["total_price_ascending"]}, "job": job_id, "token": token, "callback": f"{BASE}/api/portal-quotes/{job_id}/results"}
+    assert payload == {**shown, "query": {"sorting": ["total_price_ascending"]}, "job": job_id, "token": token, "callback": f"{BASE}/api/portal-quotes/{job_id}/results", "exp": payload["exp"]}
+    assert payload["exp"] > 1_700_000_000                                                       # the moment it stops working (checked against the clock in its own test)
 
 
 # --- the result ---
@@ -174,12 +175,24 @@ def test_a_wrong_token_or_a_missing_job_is_the_same_404_and_changes_nothing(conn
     assert job_status(conn, job_id) == ("link_sent", False) and outbox(conn, tenant, person) == []
 
 
-def test_a_search_past_its_thirty_minutes_is_refused_and_marked_expired(conn, who):
+def test_a_search_past_its_six_hours_is_refused_and_marked_expired_but_one_of_five_hours_is_answered(conn, who):
     tenant, person, _ = who
-    job_id, token = portal_quotes.create_job(conn, tenant, person, portal_quotes.clean_request(ASK, today=TODAY), now=datetime.now(timezone.utc) - timedelta(minutes=45))
+    recent_id, recent_token = portal_quotes.create_job(conn, tenant, person, portal_quotes.clean_request(ASK, today=TODAY), now=datetime.now(timezone.utc) - timedelta(hours=5))
+    assert portal_quotes.receive_result(conn, recent_id, recent_token, {"ok": True, "hotels": [hotel()], "flight": []}) == {"status": "received"}
+    job_id, token = portal_quotes.create_job(conn, tenant, person, portal_quotes.clean_request(ASK, today=TODAY), now=datetime.now(timezone.utc) - timedelta(hours=7))
     with pytest.raises(PortalQuoteError) as error:
         portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
-    assert error.value.status == 410 and job_status(conn, job_id) == ("expired", False) and outbox(conn, tenant, person) == []
+    assert error.value.status == 410 and job_status(conn, job_id) == ("expired", False) and len(outbox(conn, tenant, person)) == 1   # only the five-hour one was answered
+
+
+def test_the_link_carries_the_moment_it_stops_working():
+    import base64
+    import json
+    request = portal_quotes.clean_request(ASK, today=TODAY)
+    now = datetime(2026, 10, 30, 12, 0, tzinfo=timezone.utc)
+    encoded = portal_quotes.build_link("ag.e-agencias.com", 7, "t" * 30, request, "https://bot.example.test", now=now).split("#v=")[1]
+    payload = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+    assert payload["exp"] == int((now + timedelta(hours=6)).timestamp()) and payload["job"] == 7
 
 
 def test_a_failure_reported_by_the_browser_is_told_to_the_person_in_words(conn, who):

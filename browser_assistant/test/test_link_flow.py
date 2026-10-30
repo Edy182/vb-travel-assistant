@@ -353,3 +353,20 @@ def test_a_quotation_whose_hotel_is_not_on_the_page_stops_at_once_and_says_so_to
     wait_posted(page, state, 60000)
     assert state["posted"] and state["posted"][0]["body"] == {"ok": False, "reason": "quote_hotel_not_found"}, (overlay_text(page), state["visited"][-6:])
     assert not any(v.startswith("/trip/accommodations/detail/") for v in state["visited"])
+
+
+def test_an_expired_link_says_so_and_reads_nothing_from_the_portal(world):
+    ctx, state = world
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "job": 7, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/7/results", "exp": 1700000000}))
+    wait_overlay(page, "Este enlace venció")
+    assert not any(v.startswith("/accommodations/") or "/suggestions" in v for v in state["visited"]) and state["posted"] == []   # nothing was searched and nothing was posted
+
+
+def test_a_link_that_expires_while_it_searches_says_the_answer_did_not_arrive(world):
+    ctx, state = world
+    state["post_status"] = 410
+    page = ctx.new_page()
+    page.goto(voyage_link())
+    wait_overlay(page, "El enlace venció mientras buscaba")
+    assert "Hotel Prueba" in overlay_text(page)                                                      # what it read is still on the screen

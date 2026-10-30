@@ -362,3 +362,11 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 **The numbers.** `hotel_text_for_client(hotel, from_full_list=False)`: a number is read against the three of the message the person got, or against the full list when the last list they received is that one (the model passes `from_full_list`; the full list's closing line names itself so the model can tell). Real-model cases: `hotel_text_for_client` and `hotel_text_from_full_list` 6/6 each over three runs.
 
 **Not changed / declared.** The hotel-only «best» has no flight to weigh and no measured rating weight; a hotel priced per person (a package card) never enters it; a hotel result in dollars shows its dollars.
+
+## A link works for six hours and says when it has expired (2026-10-30)
+
+**What Edgar saw.** He tapped a link from the day before: the extension read the portal and the answer never came to WhatsApp. The server had refused it (the job lives 30 minutes, `410`), and the extension only said «No pude mandarlos a Voyage», after searching the portal for nothing.
+
+**What changed.** `JOB_TTL` is 6 hours (the link is single-use and the prices are read when it is tapped, so waiting costs nothing; the result is still fresh for 6 hours after it arrives). The link carries `exp` (seconds since 1970) in its fragment; the extension (0.9.7) checks it before doing anything and says «Este enlace venció. Pídele uno nuevo a Voyage.» without touching the portal; an older link without `exp` works as before. If the link expires while the search runs, the server's `410` is told as «El enlace venció mientras buscaba y Voyage no recibió el resultado» with the result still on the screen. Tests: the server (5 h answered, 7 h refused, `exp` in the link), node (`exp` accepted or refused), and the real extension against the fake portal (both messages).
+
+**Not done:** a short link (the payload and the token travel in the fragment so no server sees them; a shortener of our own would store them and the page would fetch them: proposed, not built).
