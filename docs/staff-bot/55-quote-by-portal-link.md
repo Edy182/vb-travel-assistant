@@ -363,6 +363,14 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Not changed / declared.** The hotel-only «best» has no flight to weigh and no measured rating weight; a hotel priced per person (a package card) never enters it; a hotel result in dollars shows its dollars.
 
+## Picking a package also brings HotelDO's quotation link (2026-10-30, Edgar: «si solo escogió, el texto para el cliente y además el enlace de HotelDO»)
+
+**What Gisela saw.** She picked a package and got the text for her client but not HotelDO's quotation: the link only came when she asked for it by name («la cotización de HotelDO del 2»).
+
+**What changed.** `package_text_for_client` and `choose_package_combo` (a hotel + a flight of the full list) send the text for the client and, right after it, a SECOND message with the one-tap link that makes HotelDO create its own quotation of exactly that pick (`_send_quote_link`; for a combination `portal_packages.combo_quote_request` carries the hotel, the flight and the total that the text said). Two messages on purpose: the first stays forwardable as it is, with no link in it. A franchise that has not set its HotelDO address, or a person with five open links, still gets the text and nothing else (no error shown: they got what they asked for). `hoteldo_quote_link` stays for asking it by name; one link per turn.
+
+**Tests:** the three cases above and the combination (server); real model, only the cases the change touches (`combo_*`, `package_text_for_client`, `show_all_options`, `hoteldo_quote_*`): 14/14 over two runs.
+
 ## A link works for six hours and says when it has expired (2026-10-30)
 
 **What Edgar saw.** He tapped a link from the day before: the extension read the portal and the answer never came to WhatsApp. The server had refused it (the job lives 30 minutes, `410`), and the extension only said «No pude mandarlos a Voyage», after searching the portal for nothing.
