@@ -659,7 +659,10 @@ def test_a_package_that_wins_several_labels_is_shown_once_and_filters_apply_to_b
     assert "*1. La más barata y la mejor opción y la que más te deja*" in portal_quotes.render_messages(request, one)[0]
     narrowed = portal_packages.curate(package_request(filters={"min_stars": 3, "max_stops": 0}), portal_quotes.clean_result(package_payload()))
     assert {p["hotel"]["hotel_name"] for p in narrowed} == {"Medio", "Caro"}                          # Barato (2 stars) is out; both flights are direct
-    assert portal_packages.curate(package_request(filters={"airlines": ["Iberia"]}), portal_quotes.clean_result(package_payload())) is None   # no flight meets it: the full list says so
+    relaxed = portal_packages.curate(package_request(filters={"airlines": ["Iberia"]}), portal_quotes.clean_result(package_payload()))
+    assert relaxed and all(p["relaxed"] for p in relaxed)                                        # no flight meets it: the three packages anyway, with the flights that exist, and the message says so
+    text = portal_quotes.render_messages(package_request(filters={"airlines": ["Iberia"]}), portal_quotes.clean_result(package_payload()))
+    assert len(text) == 1 and "⚠️ Ningún vuelo del portal cumple lo que pediste (aerolínea: Iberia): estos paquetes usan los vuelos que sí hay." in text[0] and "*1. La más barata*" in text[0]
 
 
 def test_a_package_priced_in_dollars_or_not_per_person_is_not_curated():
@@ -768,7 +771,8 @@ def test_a_package_flight_that_comes_back_to_toluca_is_not_offered_when_they_ask
     assert plan["shift"] == 300.0 and [round(d) for _, d in plan["others"]] == [600]
     assert [pick["total"] for pick in portal_packages.curate(request, result)] == [10300.0]                    # the three packages only use flights of the city
     nothing = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": toluca, "flight_options": [option_of(10000.0, *toluca)], "base_hotel": "Uno"})
-    assert portal_packages.curate(request, nothing) is None and "⚠️ Ningún vuelo del portal sale de Ciudad de Mexico y regresa a Ciudad de Mexico" in portal_quotes.render_result(request, nothing)
+    assert all(p["relaxed"] for p in portal_packages.curate(request, nothing)) and "⚠️ Ningún vuelo del portal sale de Ciudad de Mexico y regresa a Ciudad de Mexico" in portal_quotes.render_result(request, nothing)
+    assert "⚠️ Ningún vuelo del portal cumple lo que pediste (salir de Ciudad de Mexico y regresar a esa ciudad)" in portal_quotes.render_messages(request, nothing)[0]
 
 
 def test_a_flight_only_search_for_mexico_city_hides_the_flights_of_toluca_and_says_when_only_those_exist():
@@ -825,3 +829,31 @@ def test_the_luggage_a_leg_says_it_lacks_fails_the_filter_and_a_leg_that_does_no
     assert portal_quotes.apply_flight_filters([said_no, unknown, has], {"baggage": "carry_on"}) == [unknown, has]
     assert portal_quotes.apply_flight_filters([said_no, unknown, has], {"baggage": "checked"}) == [unknown]
     assert portal_format.baggage_kinds([]) is None and portal_format.baggage_kinds(["Incluye una mochila o bolsa", "No incluye equipaje de mano"]) == {"backpack"}
+
+
+# --- one message, always; the text for the client of ONE hotel when they pick it ---
+
+def received_hotels(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [{**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}, {**card("Barato", stars=3, price=5000.0, cancel=False, board="Desayuno"), "commission_amount": 800.0}], "flight": []})
+
+
+def test_a_hotel_search_is_answered_with_one_message_and_the_text_for_the_client_comes_for_the_hotel_they_pick(conn, who):
+    tenant, person, _ = who
+    assert portal_packages.hotel_for_client(conn, tenant, person, 1) == (None, "no_search")
+    received_hotels(conn, who)
+    assert len(outbox(conn, tenant, person)) == 1 and "Tu comisión" in outbox(conn, tenant, person)[0]
+    text, problem = portal_packages.hotel_for_client(conn, tenant, person, 2)                 # cheapest first: 1 Barato, 2 Caro
+    assert problem is None and text.startswith("Hola, esta es la opción de hotel para Cancún\n12 al 17 de noviembre de 2026 (5 noches, 2 adultos)\n\n🏨 Caro, 5 estrellas, todo incluido")
+    assert "💰 $20,000 MXN en total (impuestos incluidos)" in text and "comisión" not in text.lower() and "Tu comisión" not in text and "sin cancelación" not in text
+    assert "Esta tarifa de hotel no tiene cancelación gratis." in portal_packages.hotel_for_client(conn, tenant, person, 1)[0]
+    assert portal_packages.hotel_for_client(conn, tenant, person, 3) == (None, "bad_hotel") and portal_packages.hotel_for_client(conn, tenant, person, 0) == (None, "bad_hotel")
+
+
+def test_the_hotel_text_tool_sends_one_message_by_code(conn, who):
+    tools = tools_for(conn, who)
+    assert "error" in tools.hotel_text_for_client(1)                                           # nothing received yet
+    received_hotels(conn, who)
+    assert "error" in tools.hotel_text_for_client(9)
+    assert tools.hotel_text_for_client(2)["sent_to_the_person"] and len(tools.verbatim) == 1 and "🏨 Caro" in tools.verbatim[0]["body"]

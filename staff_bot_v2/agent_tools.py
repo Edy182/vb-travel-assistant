@@ -121,6 +121,8 @@ TOOLS = [
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
     {"name": "package_text_for_client", "description": "The person received the answer of a PACKAGE search: three packages (hotel + flight) numbered 1 to 3 («la más barata», «la mejor opción», «la que más te deja»). They pick one («el 2», «mándame el de la mejor», «el de la comisión») or ask for the text to send their client. The code writes the text for the client (without the commission) and sends it to them. package = the number of the package in the message, from 1. Not for hotel-only or flight-only results.",
      "input_schema": {"type": "object", "properties": {"package": {"type": "integer", "description": "the number of the package in the message the person received, from 1"}}, "required": ["package"]}},
+    {"name": "hotel_text_for_client", "description": "The person received the options of a HOTEL-ONLY search (hotels numbered 1 to 5, with the commission of each) and picks one («el 2», «mándame el del Mucuy»), or asks for the text to send their client. The code writes the text for the client (without the commission) and sends it to them. hotel = the number of the hotel in the message, from 1. Not for package or flight-only results.",
+     "input_schema": {"type": "object", "properties": {"hotel": {"type": "integer", "description": "the number of the hotel in the message the person received, from 1"}}, "required": ["hotel"]}},
     {"name": "show_all_options", "description": "The person received the three packages of a PACKAGE search (or the options of a hotel-only search) and now wants to SEE EVERYTHING: every hotel with its commission and the alternative flights, numbered («muéstrame todos los hoteles», «¿qué otros vuelos hay?», «quiero ver más opciones»). The code sends the full list by itself. Not for narrowing the options (that is refine_portal_quote).",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "choose_package_combo", "description": "The person received the FULL list of a package search (the one show_all_options sends) with its hotels numbered 1 to 5 and, below them, «Otros vuelos» numbered 1 to 4, and picks a combination by those numbers: «el hotel 2 con el vuelo 3», «el hotel 3» (with the flight the hotel prices already include: no flight number). The code adds the hotel and the flight difference and sends the text for their client. Not for the three packages of the first message (that is package_text_for_client), and not for hotel-only or flight-only results.",
@@ -347,6 +349,16 @@ class AgentTools:
         """The text for the client of one of the three packages the person received (document 55). The model only names the number."""
         from staff_bot_v2 import portal_packages
         text, problem = portal_packages.package_for_client(self.conn, self.tenant, self.person, package)
+        if text is None:
+            return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
+        self._say_as_is(text)
+        self.changed = True
+        return {"sent_to_the_person": True, "note": "the person receives the text for their client by themselves, built by code: write NOTHING more"}
+
+    def hotel_text_for_client(self, hotel: int) -> dict:
+        """The text for the client of one of the hotels of the last hotel-only search the person received (document 55). The model only names the number."""
+        from staff_bot_v2 import portal_packages
+        text, problem = portal_packages.hotel_for_client(self.conn, self.tenant, self.person, hotel)
         if text is None:
             return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
         self._say_as_is(text)

@@ -36,6 +36,7 @@ LABELS = {"cheapest": "La más barata", "best": "La mejor opción", "commission"
 NO_PACKAGE_REASONS = {
     "no_search": "there is no package or hotel search of this person with results from the last 6 hours: they have to ask for one (request_portal_quote)",
     "bad_package": "that number is not one of the packages they received: ask which one they mean",
+    "bad_hotel": "that number is not one of the hotels they received: ask which one they mean",
     "not_available": "that search has no packages to choose from (it has no hotels that meet the filters or no flight): tell them what the message said",
 }
 
@@ -101,16 +102,17 @@ def _no_flight(request: dict, flight_filters: dict) -> str:
     return f"⚠️ Ningún vuelo del portal sale de {label} y regresa a {label}: revisa los vuelos en el portal."
 
 
-def _inputs(request: dict, result: dict) -> tuple[list[dict], list[tuple[list[dict], float]]]:
-    """The hotels that meet the hotel filters and the flights that meet the flight ones, each flight with its price difference against the reference flight (0 for the reference itself)."""
+def _inputs(request: dict, result: dict, relax: bool = False) -> tuple[list[dict], list[tuple[list[dict], float]]]:
+    """The hotels that meet the hotel filters and the flights that meet the flight ones, each flight with its price difference against the reference flight (0 for the reference itself).
+    `relax`: ignore the flight filters and the airports rule (when no flight meets them, so that the person still gets the packages, with the flights that exist)."""
     adults, minors = request["adults"], len(request["childAges"])
     filters = request.get("filters") or {}
     hotel_filters = {k: v for k, v in filters.items() if k not in pq.FLIGHT_FILTER_KEYS}
-    flight_filters = {k: v for k, v in filters.items() if k in pq.FLIGHT_FILTER_KEYS}
+    flight_filters = {} if relax else {k: v for k, v in filters.items() if k in pq.FLIGHT_FILTER_KEYS}
     hotels = pq.apply_filters(result["hotels"], hotel_filters, adults=adults, minors=minors)[0] if hotel_filters else list(result["hotels"])
     reference, options = result.get("flight") or [], result.get("flight_options") or []
     base = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
-    acceptable = _acceptable(request)   # only flights that leave from the asked city and come back to it
+    acceptable = None if relax else _acceptable(request)   # only flights that leave from the asked city and come back to it
     if options and base is not None:   # every alternative is measured against the reference flight's total, which is among them
         offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else options
         flights = [(o["legs"], o["price_total"] - base) for o in offered if acceptable is None or acceptable(o["legs"])]
@@ -152,6 +154,10 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     if request.get("mode") != "packages" or not result.get("ok") or not result.get("hotels"):
         return None
     hotels, flights = _inputs(request, result)
+    relaxed = False
+    if hotels and not flights:   # no flight meets what they asked (or the airports rule): the three packages are still the answer, with the flights that exist, and the message says it
+        hotels, flights = _inputs(request, result, relax=True)
+        relaxed = bool(flights)
     if not hotels or not flights or any(h["price_basis"] != "per_person" or h["price_currency"] != "MXN" for h in hotels):
         return None
     party = request["adults"] + len(request["childAges"])
@@ -175,7 +181,14 @@ def curate(request: dict, result: dict) -> list[dict] | None:
             picks.append({**candidate, "labels": [label]})
     for pick in picks:
         pick["reasons"] = [_reason(label, pick) for label in pick["labels"]]
+        pick["relaxed"] = relaxed
     return picks
+
+
+def _relaxed_note(request: dict) -> str:
+    flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
+    asked = pq.describe_flight_filters(flight_filters) if flight_filters else f"salir de {fmt.asked_airports(request)[1]} y regresar a esa ciudad"
+    return f"⚠️ Ningún vuelo del portal cumple lo que pediste ({asked}): estos paquetes usan los vuelos que sí hay."
 
 
 def _list_words(items: list[str]) -> str:
@@ -227,6 +240,8 @@ def render_curated(request: dict, result: dict, picks: list[dict]) -> str:
     lines = [f"*Paquetes para {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
     if request.get("filters"):
         lines.append(f"Filtros: {pq.describe_all_filters(request['filters'])}.")
+    if picks and picks[0].get("relaxed"):
+        lines.append(_relaxed_note(request))
     for i, pick in enumerate(picks, start=1):
         lines += ["", f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
         if pick["commission"] > 0:
@@ -262,6 +277,28 @@ def package_for_client(conn, tenant_id: int, person_id: int, number: int, *, now
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(picks):
         return None, "bad_package"
     return render_client_copy(request, result, picks[number - 1]), None
+
+
+def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, now: datetime | None = None) -> tuple[str | None, str | None]:
+    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message (the numbers that message gave: cheapest first, after the filters). `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
+    found = _latest(conn, tenant_id, person_id, ("hotels",), now)
+    if found is None:
+        return None, "no_search"
+    request, result = found
+    filters = request.get("filters") or {}
+    candidates = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else result["hotels"]
+    shown = sorted(candidates, key=lambda h: h["price_client"])[:pq.OPTIONS_SHOWN]
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(shown):
+        return None, "bad_hotel"
+    hotel = shown[number - 1]
+    nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
+    taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
+    lines = [f"Hola, esta es la opción de hotel para {request['destination']}", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})", ""]
+    lines += _hotel_lines(hotel) + [f"💰 {pq._money(hotel['price_client'], hotel['price_currency'])} en total{taxes}", ""]
+    notes = ["Precio vigente hoy; se confirma al reservar."]
+    if not hotel["free_cancellation"]:
+        notes.append("Esta tarifa de hotel no tiene cancelación gratis.")
+    return "\n".join(lines + [" ".join(notes)]), None
 
 
 def full_results(conn, tenant_id: int, person_id: int, *, now: datetime | None = None) -> tuple[str | None, str | None]:

@@ -59,6 +59,8 @@ CREATES += [
 # the options of a search already arrived (three hotels): the person narrows them
 SEEDED = [("Cinco Todo Incluido", 5, "Todo Incluido", 20000.0), ("Cuatro Todo Incluido", 4, "Todo Incluido", 9000.0), ("Cinco Desayuno", 5, "Desayuno", 8000.0)]
 REFINES = [
+    # a hotel-only list is in the conversation (1 Cinco Desayuno 8,000 / 2 Cuatro Todo Incluido 9,000 / 3 Cinco Todo Incluido 20,000): the text for the client of one of them, and nothing else
+    ("hotel_text_for_client", "mándame el texto para mi cliente del hotel 2", ["Cuatro Todo Incluido", "Hola, esta es la opción de hotel"], ["Cinco Desayuno", "Cinco Todo Incluido", "comisión"]),
     ("refine_by_stars", "ahora solo los de 5 estrellas", ["Cinco Todo Incluido", "Cinco Desayuno"], ["Cuatro Todo Incluido"]),
     ("refine_by_board", "y que sean todo incluido", ["Cinco Todo Incluido", "Cuatro Todo Incluido"], ["Cinco Desayuno"]),
 ]
