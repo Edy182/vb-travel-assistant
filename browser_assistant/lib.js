@@ -195,15 +195,16 @@
       return flightResultsUrl(portal, origin.iata, destination.iata, request.checkIn, request.checkOut, request.adults, request.childAges);
     }
     const occ = occupancy(request.adults, request.childAges);
-    const base = request.mode === "packages" || request.mode === "quote"
+    const hotelOnlyQuote = request.mode === "quote" && !!(request.quote && request.quote.hotelOnly);
+    const base = (request.mode === "packages" || request.mode === "quote") && !hotelOnlyQuote
       ? packageResultsUrl(portal, origin.code, destination.code, request.checkIn, request.checkOut, occ)
       : hotelResultsUrl(portal, destination.code, request.checkIn, request.checkOut, occ);
     return base + queryString(request.query);
   }
 
   // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
-  function resultsPathPattern(mode) {
-    return mode === "packages" || mode === "quote" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
+  function resultsPathPattern(mode, hotelOnly) {
+    return hotelOnly && mode === "quote" ? "^/accommodations/results/" : mode === "packages" || mode === "quote" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
   }
 
   // ---- HotelDO's own quotation (document 55, «Generar cotización»): the clicks that take ONE package to the button that makes it, and nothing else.
@@ -211,10 +212,12 @@
   // (it only OPENS the checkout form: the purchase is the «Comprar» of that form) -> «Generar cotización» -> «Generar». The list below is closed: a label is pressed only on the page it belongs to, and
   // nothing is ever pressed inside the checkout but the two that make a quotation (the form's own «Comprar» is the purchase and is on no list).
   const CLICKS = [
-    { label: "Ver detalle", path: /^\/trip\/accommodations\/results\// },
-    { label: "Seleccionar", path: /^\/trip\/accommodations\/detail\// },
+    { label: "Ver detalle", path: /^\/(trip\/)?accommodations\/results\// },   // a package's results live under /trip/, a hotel-only search's do not
+    { label: "Seleccionar", path: /^\/(trip\/)?accommodations\/detail\// },
     { label: "Siguiente", path: /^\/trip\/flight\// },
-    { label: "Comprar", path: /^\/trips\/xs\// },
+    { label: "Comprar", path: /^\/trips\/xs\// },   // a package's summary
+    { label: "Siguiente", path: /^\/trips\/xs\// },   // a hotel-only summary, and its insurance step (where «Seleccionar» is only ever pressed on «Sin asistencia»: the code checks it)
+    { label: "Seleccionar", path: /^\/trips\/xs\/insurances\// },
     { label: "Generar cotización", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
     { label: "Generar", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
   ];
@@ -259,14 +262,24 @@
   function cleanQuote(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const hotel = clean(raw.hotel, 120);
-    if (hotel.length < 2 || !Array.isArray(raw.legs) || raw.legs.length < 1 || raw.legs.length > 2) return null;
+    const hotelOnly = raw.hotelOnly === true;   // a hotel without a flight: no legs
+    if (hotel.length < 2 || !Array.isArray(raw.legs) || raw.legs.length > 2 || (hotelOnly ? raw.legs.length !== 0 : raw.legs.length < 1)) return null;
     if (typeof raw.total !== "number" || !(raw.total > 0) || raw.total > 10000000 || (raw.currency !== "MXN" && raw.currency !== "USD")) return null;
     const legs = [];
     for (const l of raw.legs) {
       if (!l || typeof l !== "object" || !/^[A-Z]{3}$/.test(l.from) || !/^[A-Z]{3}$/.test(l.to) || !/^\d{2}:\d{2}$/.test(l.depart) || !/^\d{2}:\d{2}$/.test(l.arrive)) return null;
       legs.push({ from: l.from, to: l.to, depart: l.depart, arrive: l.arrive, airline: clean(l.airline, 40) });
     }
-    return { hotel, legs, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency };
+    // The agent's OWN data for HotelDO's quotation form, typed by the extension in the agent's own browser (Edgar, 2026-10-30); only what is well formed, the rest is left out.
+    const agent = {};
+    if (raw.agent && typeof raw.agent === "object" && !Array.isArray(raw.agent)) {
+      const name = clean(raw.agent.name, 80);
+      if (name.length >= 2) agent.name = name;
+      if (typeof raw.agent.phone === "string" && /^\d{10}$/.test(raw.agent.phone)) agent.phone = raw.agent.phone;
+      const email = clean(raw.agent.email, 120);
+      if (/^[^\s@<>]{1,60}@[^\s@<>]{1,60}\.[^\s@<>]{2,20}$/.test(email)) agent.email = email;
+    }
+    return { hotel, legs, hotelOnly, agent, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency };
   }
 
   // A search can travel in a link's fragment ("#v=<base64url JSON>"): the fragment is never sent to the portal.
@@ -315,7 +328,8 @@
     const origin = clean(raw.origin, 60);
     const adults = raw.adults;
     const childAges = Array.isArray(raw.childAges) ? raw.childAges : [];
-    if (!mode || destination.length < 2 || (mode !== "hotels" && origin.length < 2)) return null;
+    const hotelOnlyQuote = mode === "quote" && !!raw.quote && raw.quote.hotelOnly === true;
+    if (!mode || destination.length < 2 || (mode !== "hotels" && !hotelOnlyQuote && origin.length < 2)) return null;
     if (!isIsoDate(raw.checkIn) || !isIsoDate(raw.checkOut) || raw.checkOut <= raw.checkIn || nightsBetween(raw.checkIn, raw.checkOut) > 60) return null;
     if (!Number.isInteger(adults) || adults < 1 || adults > 8) return null;
     if (childAges.length > 6 || !childAges.every((a) => Number.isInteger(a) && a >= 0 && a <= 17)) return null;
@@ -339,6 +353,10 @@
       const flightQuery = mode === "packages" ? cleanFlightQuery(raw.flightQuery) : null;
       if (flightQuery === null) return null;
       if (Object.keys(flightQuery).length) request.flightQuery = flightQuery;
+    }
+    if (raw.exp !== undefined) {   // the moment the link stops working (seconds since 1970); a malformed one refuses the link
+      if (!Number.isInteger(raw.exp) || raw.exp < 1000000000 || raw.exp > 4000000000) return null;
+      request.exp = raw.exp;
     }
     if (raw.job !== undefined || raw.token !== undefined || raw.callback !== undefined) {
       // A link from Voyage: where to post the result and the single-use secret that allows it. All three or the link is refused.

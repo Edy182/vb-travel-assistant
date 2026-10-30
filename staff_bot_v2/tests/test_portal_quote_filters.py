@@ -1002,3 +1002,119 @@ def test_the_text_for_the_client_follows_the_numbers_of_the_message_the_person_g
 def test_a_hotel_search_with_no_hotel_that_meets_the_filters_is_not_curated():
     request = request_for(filters={"min_stars": 5})
     assert portal_packages.curate_hotels(request, result_of(card("Cuatro"))) is None and portal_packages.curate_hotels(package_request(), result_of(card("Cuatro"))) is None
+
+
+# --- whoever picks a package also gets HotelDO's own quotation link (Edgar, 2026-10-30) ---
+
+def test_picking_a_package_gives_the_text_for_the_client_and_then_the_link_of_hoteldos_quotation(conn, who):
+    tenant, person, _ = who
+    received_package(conn, who)
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    out = tools.package_text_for_client(2)
+    assert out["sent_to_the_person"] and "and then the link" in out["note"]
+    bodies = [m["body"] for m in tools.verbatim]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "#v=" not in bodies[0]     # the first message stays forwardable: no link in it
+    assert bodies[1].startswith("Y para la cotización de HotelDO de este paquete") and f"{BASE}/abrir/{HOST}#v=" in bodies[1] and "no compra nada" in bodies[1]
+    with conn.cursor() as cur:
+        cur.execute("SELECT request->'quote'->>'hotel' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
+        assert cur.fetchone()[0] == "Medio"                                                          # the package they picked
+
+
+def test_a_franchise_without_its_hoteldo_address_still_gets_the_text_and_is_not_bothered_with_the_missing_link(conn, who):
+    received_package(conn, who)
+    tools = tools_for(conn, who)
+    out = tools.package_text_for_client(2)
+    assert out["sent_to_the_person"] and "and then the link" not in out["note"] and len(tools.verbatim) == 1
+
+
+def test_asking_for_the_quotation_by_name_after_the_text_does_not_send_a_second_link_in_the_same_turn(conn, who):
+    tenant, _, _ = who
+    received_package(conn, who)
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    tools.package_text_for_client(1)
+    assert "error" in tools.hoteldo_quote_link(1) and len(tools.verbatim) == 2
+
+
+def test_a_hotel_and_flight_combination_of_the_full_list_also_brings_the_link_of_that_exact_combination(conn, who):
+    tenant, person, _ = who
+    received_package(conn, who)
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    out = tools.choose_package_combo(2, 1)                                                           # the hotel 2 with the Viva flight, the way the full list numbers them
+    assert out["sent_to_the_person"] and "and then the link" in out["note"]
+    bodies = [m["body"] for m in tools.verbatim]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "#v=" in bodies[1]
+    with conn.cursor() as cur:
+        cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
+        quote = cur.fetchone()[0]
+    assert quote["hotel"] == "Medio" and quote["total"] == 10862.0 and quote["legs"][0]["airline"] == "Viva"          # the total and the flight said in the text
+
+
+# --- HotelDO's own quotation of a HOTEL-ONLY pick, and the agent's own data in the job (Edgar, 2026-10-30) ---
+
+def _whatsapp_of(conn, tenant, person):
+    with conn.cursor() as cur:
+        cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person, tenant))
+        return cur.fetchone()[0]
+
+
+def _hotel_only_received(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0}, {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+
+
+def test_the_quotation_job_of_a_hotel_names_the_hotel_has_no_flight_and_says_it_is_hotel_only(conn, who):
+    tenant, person, _ = who
+    _hotel_only_received(conn, who)
+    request, problem = portal_packages.hotel_quote_request(conn, tenant, person, 2)                 # the three: 1 Barato (cheapest), 2 Medio (best), 3 Caro (commission)
+    assert problem is None and request["mode"] == "quote" and request["origin"] == ""
+    assert request["quote"] == {"hotel": "Medio", "legs": [], "hotelOnly": True, "freeCancellation": True, "total": 9000.0, "currency": "MXN"}
+    assert portal_packages.hotel_quote_request(conn, tenant, person, 4) == (None, "bad_hotel") and portal_packages.hotel_quote_request(conn, tenant, person, 0) == (None, "bad_hotel")
+    full, _ = portal_packages.hotel_quote_request(conn, tenant, person, 2, from_full_list=True)       # the full list is cheapest first: 1 Barato, 2 Medio, 3 Caro
+    assert full["quote"]["hotel"] == "Medio"
+    assert portal_packages.hotel_quote_request(conn, tenant, person, 3, from_full_list=True)[0]["quote"]["hotel"] == "Caro"
+
+
+def test_picking_a_hotel_gives_the_text_and_then_the_link_of_its_quotation_and_the_job_carries_the_agents_own_data(conn, who):
+    tenant, person, _ = who
+    number = _whatsapp_of(conn, tenant, person)
+    _hotel_only_received(conn, who)
+    with conn.cursor() as cur:
+        cur.execute("UPDATE vendedores SET nombre = %s, email = %s WHERE id = %s AND tenant_id = %s", ("Edgar Duarte", "edgar@example.test", person, tenant))
+    conn.commit()
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    out = tools.hotel_text_for_client(2)
+    assert out["sent_to_the_person"] and "and then the link" in out["note"]
+    bodies = [m["body"] for m in tools.verbatim]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de hotel") and "#v=" not in bodies[0] and bodies[1].startswith("Y para la cotización de HotelDO de este hotel") and f"{BASE}/abrir/{HOST}#v=" in bodies[1]
+    with conn.cursor() as cur:
+        cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
+        quote = cur.fetchone()[0]
+    assert quote["hotel"] == "Medio" and quote["hotelOnly"] is True and quote["agent"] == {"name": "Edgar Duarte", "phone": number[-10:], "email": "edgar@example.test"}
+
+
+def test_the_quotation_tool_takes_a_hotel_or_a_package_and_says_which_when_neither_is_given(conn, who):
+    tenant, _, _ = who
+    _hotel_only_received(conn, who)
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    assert "error" in tools.hoteldo_quote_link() and tools.verbatim == []
+    assert tools.hoteldo_quote_link(hotel=3)["sent_to_the_person"] and "este hotel" in tools.verbatim[0]["body"]
+    assert "error" in tools_for(conn, who).hoteldo_quote_link(hotel=9)
+
+
+def test_a_package_job_also_carries_the_agents_own_data(conn, who):
+    tenant, person, _ = who
+    number = _whatsapp_of(conn, tenant, person)
+    received_package(conn, who)
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools_for(conn, who).hoteldo_quote_link(package=2)
+    with conn.cursor() as cur:
+        cur.execute("SELECT request->'quote'->'agent' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
+        agent = cur.fetchone()[0]
+    assert agent["phone"] == number[-10:] and agent.get("name")                                    # the same final step for both: the dialog is filled with the agent's own data

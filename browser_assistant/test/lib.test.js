@@ -85,7 +85,7 @@ test("only the buttons of the walk are pressed, each on its own page, and never 
   assert.ok(!ok("Comprar", "/trip/flight/PR1") && !ok("Comprar", "/trip/accommodations/detail/PR1"));
   assert.ok(!ok("Siguiente", "/checkout/PRabc123/form") && !ok("Seleccionar", "/trips/xs/PR1"));
   assert.ok(!ok("Pagar", "/checkout/PRabc123/form") && !ok("Generar cotización", "/checkout/PRabc123/form/payment") && !ok("Generar", undefined));
-  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Comprar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
+  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Comprar", "Siguiente", "Seleccionar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
 });
 
 test("the quotation's address is the checkout's id on the agency's own portal, and nothing else", () => {
@@ -113,4 +113,41 @@ test("the hotel is told apart ignoring accents and case, the flight by airports 
 
 test("the portal's total agrees with Voyage's within rounding and not beyond", () => {
   assert.ok(L.totalsAgree(37902, 37902) && L.totalsAgree(37930, 37902) && !L.totalsAgree(39000, 37902) && !L.totalsAgree(undefined, 37902) && !L.totalsAgree(37902, 0));
+});
+
+
+// ---- hotel-only quotation and the agent's own data
+
+const HOTEL_ONLY_QUOTE = { hotel: "Urban Hotel", legs: [], hotelOnly: true, freeCancellation: true, total: 4602, currency: "MXN", agent: { name: "Edgar Duarte", phone: "5512345678", email: "edgar@example.test" } };
+
+test("the buttons of a hotel-only trip are pressed on their own pages: the insurance step only for its choice, and the purchase still never", () => {
+  const ok = (label, path) => L.clickAllowed(label, path);
+  assert.ok(ok("Ver detalle", "/accommodations/results/CIT_1569/2026-12-12/2026-12-17/2") && ok("Seleccionar", "/accommodations/detail/265543/2026-12-12/2026-12-17/2"));
+  assert.ok(ok("Siguiente", "/trips/xs/PR1") && ok("Siguiente", "/trips/xs/insurances/PR1") && ok("Seleccionar", "/trips/xs/insurances/PR1"));
+  assert.ok(!ok("Seleccionar", "/trips/xs/PR1") && !ok("Siguiente", "/checkout/PRabc123/form") && !ok("Comprar", "/checkout/PRabc123/form"));
+});
+
+test("a hotel-only quotation link carries no flight and no departure city, and its search is the hotel list", () => {
+  const request = L.parseJobFragment(L.encodeJobFragment({ mode: "quote", destination: "Yucatán", origin: "", checkIn: "2026-12-17", checkOut: "2026-12-20", adults: 2, childAges: [], query: {}, quote: HOTEL_ONLY_QUOTE }).slice(3));
+  assert.deepStrictEqual(request.quote, HOTEL_ONLY_QUOTE);
+  assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { code: "CIT_1569" }, null), "https://ag1.e-agencias.com/accommodations/results/CIT_1569/2026-12-17/2026-12-20/2?from=SB2&facet=city&reSearch=true");
+  assert.strictEqual(L.resultsPathPattern("quote", true), "^/accommodations/results/");
+  assert.strictEqual(L.resultsPathPattern("quote", false), "^/trip/");
+});
+
+test("a package quotation still needs its flight and its departure city, and a hotel-only one cannot carry a flight", () => {
+  const enc = (o) => L.parseJobFragment(L.encodeJobFragment(o).slice(3));
+  const base = { mode: "quote", destination: "Cancún", checkIn: "2026-12-12", checkOut: "2026-12-17", adults: 2, childAges: [], query: {} };
+  const leg = { from: "MEX", to: "CUN", depart: "18:55", arrive: "22:31", airline: "Aeroméxico" };
+  assert.strictEqual(enc({ ...base, origin: "", quote: { ...HOTEL_ONLY_QUOTE, hotelOnly: false } }), null);                              // no flight and not hotel-only: refused
+  assert.strictEqual(enc({ ...base, origin: "Ciudad de Mexico", quote: { ...HOTEL_ONLY_QUOTE, hotelOnly: false, legs: [leg] } }).quote.hotelOnly, false);
+  assert.strictEqual(enc({ ...base, origin: "", quote: { ...HOTEL_ONLY_QUOTE, legs: [leg] } }), null);                                    // hotel-only with a flight: refused
+});
+
+test("only a well-formed name, phone and e-mail of the agent survive, and nothing else of that object", () => {
+  const clean = (agent) => L.cleanQuote({ ...HOTEL_ONLY_QUOTE, agent }).agent;
+  assert.deepStrictEqual(clean({ name: "Edgar Duarte", phone: "5512345678", email: "edgar@example.test", password: "x" }), { name: "Edgar Duarte", phone: "5512345678", email: "edgar@example.test" });
+  assert.deepStrictEqual(clean({ name: "E", phone: "55-1234", email: "not an email" }), {});
+  assert.deepStrictEqual(clean("x"), {});
+  assert.deepStrictEqual(L.cleanQuote({ ...HOTEL_ONLY_QUOTE, agent: undefined }).agent, {});
 });

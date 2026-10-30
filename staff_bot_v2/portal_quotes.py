@@ -29,7 +29,7 @@ from psycopg.types.json import Jsonb
 from staff_bot_v2 import outbound, person_numbers, wording
 from staff_bot_v2 import portal_format as fmt
 
-JOB_TTL = timedelta(minutes=30)
+JOB_TTL = timedelta(hours=6)   # a link works for six hours (Edgar, 2026-10-30: a yesterday's link read the portal and the answer never came): it is single-use and the prices are read when it is tapped, so the wait costs nothing
 MAX_OPEN_JOBS = 5            # per person: more is a loop or an abuse, not a use
 MAX_NIGHTS = 60
 MAX_HOTELS = 50              # the result keeps this many cards; the message shows OPTIONS_SHOWN
@@ -428,9 +428,10 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
     return job_id, token
 
 
-def build_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
-    """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server)."""
-    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query", "portal_host")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+def build_link(host: str, job_id: int, token: str, request: dict, base_url: str, *, now: datetime | None = None) -> str:
+    """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server), and so does the moment it stops working (`exp`, seconds since 1970): the extension
+    says it expired and reads nothing, instead of searching the portal for an answer the server will refuse."""
+    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query", "portal_host")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "exp": int(((now or datetime.now(timezone.utc)) + JOB_TTL).timestamp()), "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
     if request.get("flight_query"):
         payload["flightQuery"] = request["flight_query"]
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")

@@ -336,9 +336,17 @@ def package_for_client(conn, tenant_id: int, person_id: int, number: int, *, now
     return render_client_copy(request, result, picks[number - 1]), None
 
 
+def _quote_job(request: dict, pick: dict) -> dict:
+    """The job that makes HotelDO's own quotation of `pick` (a hotel, the flight and the total that were said), for the trip of `request`. Mode `quote`: it never answers a search, so the latest-search lookups skip it."""
+    legs = [{"from": leg["from"], "to": leg["to"], "depart": leg["depart"], "arrive": leg["arrive"], "airline": leg.get("airline", "")} for leg in pick["legs"]]
+    quote = {"hotel": pick["hotel"]["hotel_name"], "legs": legs, "freeCancellation": pick["hotel"]["free_cancellation"], "total": float(pick["total"]), "currency": pick["hotel"]["price_currency"]}
+    return {"mode": "quote", "destination": request["destination"], "origin": request["origin"], "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
+            "portal_query": request.get("portal_query") or {}, "quote": quote}
+
+
 def quote_request(conn, tenant_id: int, person_id: int, number: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
     """The job that makes HotelDO's own quotation of package `number` of the last package search's message (document 55): the same trip, plus WHICH hotel, flight and rate, and the total Voyage said for it.
-    `(request, None)` or `(None, reason)` (no_search, not_available, bad_package). Mode `quote`: it never answers a search, so the latest-search lookups skip it."""
+    `(request, None)` or `(None, reason)` (no_search, not_available, bad_package)."""
     found = _latest(conn, tenant_id, person_id, ("packages",), now)
     if found is None:
         return None, "no_search"
@@ -348,27 +356,36 @@ def quote_request(conn, tenant_id: int, person_id: int, number: int, *, now: dat
         return None, "not_available"
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(picks):
         return None, "bad_package"
-    pick = picks[number - 1]
-    legs = [{"from": leg["from"], "to": leg["to"], "depart": leg["depart"], "arrive": leg["arrive"], "airline": leg.get("airline", "")} for leg in pick["legs"]]
-    quote = {"hotel": pick["hotel"]["hotel_name"], "legs": legs, "freeCancellation": pick["hotel"]["free_cancellation"], "total": float(pick["total"]), "currency": pick["hotel"]["price_currency"]}
-    return {"mode": "quote", "destination": request["destination"], "origin": request["origin"], "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
-            "portal_query": request.get("portal_query") or {}, "quote": quote}, None
+    return _quote_job(request, picks[number - 1]), None
 
 
-def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[str | None, str | None]:
-    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message: of its three hotels (cheapest, best, most commission), or, with `from_full_list`, of the full list of five (cheapest first, after the
-    filters) that `show_all_options` sends. `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
+def combo_quote_request(conn, tenant_id: int, person_id: int, hotel: int, flight: int | None = None, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The same for a hotel and a flight chosen by the numbers of the FULL list (what `package_combo` writes the text for). `(request, None)` or `(None, reason)` (the reasons of `package_combo`)."""
+    request, _result, pick, problem = _combo_pick(conn, tenant_id, person_id, hotel, flight, now)
+    return (None, problem) if pick is None else (_quote_job(request, pick), None)
+
+
+def _hotel_pick(conn, tenant_id: int, person_id: int, number: int, from_full_list: bool, now: datetime | None):
+    """The trip, and the hotel `number` of the last HOTEL-ONLY search's message: of its three hotels (cheapest, best, most commission), or, with `from_full_list`, of the full list of five (cheapest first, after the filters)
+    that `show_all_options` sends. `(request, hotel, None)` or `(None, None, reason)` (no_search, bad_hotel)."""
     found = _latest(conn, tenant_id, person_id, ("hotels",), now)
     if found is None:
-        return None, "no_search"
+        return None, None, "no_search"
     request, result = found
     filters = request.get("filters") or {}
     candidates = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else result["hotels"]
     picks = None if from_full_list else curate_hotels(request, result)
     shown = [p["hotel"] for p in picks] if picks else sorted(candidates, key=lambda h: h["price_client"])[:pq.OPTIONS_SHOWN]
     if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(shown):
-        return None, "bad_hotel"
-    hotel = shown[number - 1]
+        return None, None, "bad_hotel"
+    return request, shown[number - 1], None
+
+
+def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[str | None, str | None]:
+    """The text for the client of hotel `number` of the last HOTEL-ONLY search's message (see `_hotel_pick` for the numbers). `(text, None)` or `(None, reason)` (no_search, bad_hotel)."""
+    request, hotel, problem = _hotel_pick(conn, tenant_id, person_id, number, from_full_list, now)
+    if hotel is None:
+        return None, problem
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
     lines = [f"Hola, esta es la opción de hotel para {request['destination']}", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})", ""]
@@ -377,6 +394,17 @@ def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_
     if not hotel["free_cancellation"]:
         notes.append("Esta tarifa de hotel no tiene cancelación gratis.")
     return "\n".join(lines + [" ".join(notes)]), None
+
+
+def hotel_quote_request(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The job that makes HotelDO's own quotation of a HOTEL-ONLY pick (no flight: `hotelOnly`, no legs): the same trip, the hotel, whether its card had free cancellation and the total that was said.
+    `(request, None)` or `(None, reason)` (no_search, bad_hotel)."""
+    request, hotel, problem = _hotel_pick(conn, tenant_id, person_id, number, from_full_list, now)
+    if hotel is None:
+        return None, problem
+    quote = {"hotel": hotel["hotel_name"], "legs": [], "hotelOnly": True, "freeCancellation": hotel["free_cancellation"], "total": float(hotel["price_client"]), "currency": hotel["price_currency"]}
+    return {"mode": "quote", "destination": request["destination"], "origin": "", "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
+            "portal_query": request.get("portal_query") or {}, "quote": quote}, None
 
 
 def full_results(conn, tenant_id: int, person_id: int, *, now: datetime | None = None) -> tuple[str | None, str | None]:
@@ -392,9 +420,16 @@ def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int 
     """The text for the client of ONE hotel and ONE of the «Otros vuelos» of the FULL list the person received, by the numbers that list gave them (no flight number: the flight the prices already include). `([text], None)` or `(None, reason)`.
     The price is the hotel's price per person times the party plus the chosen flight's difference against the reference flight (the way the packages above are priced; checked on the live portal).
     Reasons: no_search, bad_hotel, bad_flight, no_reference."""
+    request, result, pick, problem = _combo_pick(conn, tenant_id, person_id, hotel, flight, now)
+    return (None, problem) if pick is None else ([render_client_copy(request, result, pick)], None)
+
+
+def _combo_pick(conn, tenant_id: int, person_id: int, hotel: int, flight: int | None, now: datetime | None):
+    """The trip, its result and the pick (hotel, flight, total) of ONE hotel and ONE of the «Otros vuelos» of the FULL list, by the numbers that list gave the person (no flight number: the flight the prices already include).
+    The price is the hotel's price per person times the party plus the chosen flight's difference against the reference flight (checked on the live portal). `(request, result, pick, None)` or `(None, None, None, reason)`: no_search, bad_hotel, bad_flight, no_reference."""
     found = _latest(conn, tenant_id, person_id, ("packages",), now)
     if found is None:
-        return None, "no_search"
+        return None, None, None, "no_search"
     request, result = found
     adults, minors = request["adults"], len(request["childAges"])
     all_filters = request.get("filters") or {}
@@ -403,17 +438,17 @@ def package_combo(conn, tenant_id: int, person_id: int, hotel: int, flight: int 
     candidates = pq.apply_filters(result["hotels"], hotel_filters, adults=adults, minors=minors)[0] if hotel_filters else result["hotels"]
     shown = sorted(candidates, key=lambda h: h["price_client"])[:pq.OPTIONS_SHOWN]
     if isinstance(hotel, bool) or not isinstance(hotel, int) or not 1 <= hotel <= len(shown):
-        return None, "bad_hotel"
+        return None, None, None, "bad_hotel"
     chosen_hotel = shown[hotel - 1]
     plan = flight_plan(request, result)   # the same flights, in the same order, as the «Otros vuelos» of the full list
     delta, legs = plan["shift"], plan["legs"]   # no flight number: the flight the prices include
     if flight is not None:
         if not plan["measurable"]:
-            return None, "no_reference"   # the reference flight is not among the options read: there is nothing to measure the difference against
+            return None, None, None, "no_reference"   # the reference flight is not among the options read: there is nothing to measure the difference against
         if isinstance(flight, bool) or not isinstance(flight, int) or not 1 <= flight <= len(plan["others"]):
-            return None, "bad_flight"
+            return None, None, None, "bad_flight"
         option, _ = plan["others"][flight - 1]
         delta, legs = option["price_total"] - plan["ref_total"], option["legs"]
     party = adults + minors
     pick = {"hotel": chosen_hotel, "legs": legs, "total": round(chosen_hotel["price_client"] * party) + delta}
-    return [render_client_copy(request, result, pick)], None
+    return request, result, pick, None

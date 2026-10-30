@@ -77,6 +77,8 @@ COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 1", "$10,86
           ("package_text_for_client", "mándame el texto para mi cliente del paquete 2", "$10,556 en total"), ("show_all_options", "muéstrame todos los hoteles y los vuelos", "*1. Barato*")]
 # the same three packages: HotelDO's OWN quotation of one of them is a link (a quote job of mode «quote» naming package 2's hotel and total), and the text for the client is not
 QUOTES = [("hoteldo_quote_of_package_two", "mándame la cotización de HotelDO del paquete 2"), ("hoteldo_quote_link_by_best", "quiero el enlace de HotelDO de la mejor opción")]
+# a hotel-only answer is in the conversation (the three: 1 Cinco Desayuno, 2 Cinco Todo Incluido): «el enlace de la cotización» of a hotel is HotelDO's quotation of THAT hotel (Edgar, 2026-10-30: the bot asked «¿de cuál operación?» instead)
+HOTEL_QUOTES = [("hoteldo_quote_of_hotel_two", "dame el enlace de la cotización de HotelDO del hotel 2", "Cinco Todo Incluido"), ("hotel_quote_link_plain_words", "dame el enlace de la cotización del segundo", "Cinco Todo Incluido")]
 WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
 ASKS = [   # name, message, what the answer must ask for (any of the words)
     ("asks_for_the_dates", "busca precios en HotelDO para Cancún", "fecha"),
@@ -178,7 +180,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
         scene = CR.build(conn, tmp, meter, key)
         if with_address:
             set_hoteldo(scene)
-        if kind == "refines":
+        if kind == "refines" or kind == "hotel_quote":
             seed_result(scene, full_list=name == "hotel_text_from_full_list")
         if kind == "refines_wider":
             seed_result(scene, {"min_stars": 5})
@@ -208,6 +210,14 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"faresFor={made[1].get('faresFor')!r} (wanted the option priced {want})")
             if "#v=" not in say(outcome):
                 problems.append("no link in what the person received")
+        elif kind == "hotel_quote":
+            quotes = [m for m in made if m.get("mode") == "quote"]
+            if len(quotes) != 1 or len(made) != 2:
+                problems.append(f"{len(made)} jobs, {len(quotes)} of them quotations (wanted the seeded search and ONE quotation link)")
+            elif quotes[0]["quote"]["hotel"] != want or not quotes[0]["quote"].get("hotelOnly"):
+                problems.append(f"the quotation is not the hotel-only {want}: {quotes[0]['quote']}")
+            if "#v=" not in say(outcome) or "operación" in say(outcome).lower():
+                problems.append("no link in what the person received, or it asked which operation")
         elif kind == "quote":
             quotes = [m for m in made if m.get("mode") == "quote"]
             if len(quotes) != 1 or len(made) != 2:
@@ -217,8 +227,11 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             if "#v=" not in say(outcome) or "Hola, esta es la opción" in say(outcome):
                 problems.append("no link in what the person received, or it sent the text for the client instead")
         elif kind == "combo":
-            if len(made) != 1:
-                problems.append(f"{len(made)} jobs (wanted only the seeded one: a combination searches nothing)")
+            wanted = 1 if name == "show_all_options" else 2   # picking a package or a combination also sends HotelDO's quotation link: one job of mode «quote» besides the seeded search; the full list sends nothing
+            if len(made) != wanted or (wanted == 2 and not any(m.get("mode") == "quote" for m in made)):
+                problems.append(f"{len(made)} jobs (wanted {wanted}: a pick searches nothing and adds only the quotation link)")
+            if wanted == 2 and "#v=" not in say(outcome):
+                problems.append("the link of HotelDO's quotation did not come after the text")
             if want not in say(outcome):
                 problems.append(f"the combination message lacks {want!r}")
         elif kind == "refines_wider":
@@ -231,8 +244,9 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
         elif kind == "refines":
             kept, dropped = want
             heard = say(outcome)
-            if len(made) != 1:
-                problems.append(f"{len(made)} jobs (wanted only the seeded one: refining searches nothing)")
+            wanted = 2 if name.startswith("hotel_text") else 1   # picking a hotel also sends HotelDO's quotation link (a job of mode «quote»); refining searches nothing
+            if len(made) != wanted:
+                problems.append(f"{len(made)} jobs (wanted {wanted}: the seeded one{' and the quotation link' if wanted == 2 else ''}; refining searches nothing)")
             problems += [f"missing {name}" for name in kept if name not in heard] + [f"should not show {name}" for name in dropped if name in heard]
         else:
             if made:
@@ -264,7 +278,7 @@ def main():
     atexit.register(lambda: spend_guard.record(meter["spent"]))
     adapter = MeteredAgent(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter)
     cases = ([("creates", n, t, w, True) for n, t, w in CREATES] + [("asks", n, t, {"says": w}, True) for n, t, w in ASKS] + [("not_this", n, t, {}, True) for n, t in NOT_THIS] + [("no_address", n, t, {}, False) for n, t in NO_ADDRESS]
-             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES] + [("combo", n, t, price, True) for n, t, price in COMBOS] + [("quote", n, t, None, True) for n, t in QUOTES])
+             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES] + [("combo", n, t, price, True) for n, t, price in COMBOS] + [("quote", n, t, None, True) for n, t in QUOTES] + [("hotel_quote", n, t, want, True) for n, t, want in HOTEL_QUOTES])
     tally = Counter()
     for kind, name, text, want, with_address in cases:
         if args.only and not any(part in name for part in args.only.split(",")):

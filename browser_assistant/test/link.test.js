@@ -154,7 +154,7 @@ const QUOTE_LINK = { ...GOOD, mode: "quote", childAges: [], query: { stars: ["5"
 test("a quotation link round-trips and keeps the hotel, the flight, the rate kind and the total", () => {
   const request = L.parseJobFragment(token(QUOTE_LINK));
   assert.strictEqual(request.mode, "quote");
-  assert.deepStrictEqual(request.quote, QUOTE);
+  assert.deepStrictEqual(request.quote, { ...QUOTE, hotelOnly: false, agent: {} });
   assert.deepStrictEqual(request.query, { stars: ["5"] });
   assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { code: "CIT_1569" }, { code: "CIT_4474" }), "https://ag1.e-agencias.com/trip/start/FH/CIT_4474/CIT_1569/2026-11-12/2026-11-17/CIT_1569/2026-11-12/2026-11-17/2?from=PSB&nw=true&reSearch=true&stars=5");   // a package search first
   assert.strictEqual(L.resultsPathPattern("quote"), "^/trip/");
@@ -167,4 +167,15 @@ test("a quotation link without its package, with a malformed one, or on another 
   }
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, quote: QUOTE })), null);                                  // a hotel search cannot carry one
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, mode: "packages", quote: QUOTE })), null);
+});
+
+// ---- the moment a link stops working
+
+test("a link keeps its expiry and refuses a malformed one", () => {
+  const exp = 1793000000;
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, exp })).exp, exp);
+  assert.strictEqual(L.parseJobFragment(token(GOOD)).exp, undefined);                                  // an older link has none
+  for (const bad of ["soon", 1.5, 12, -1, 9999999999999]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...GOOD, exp: bad })), null, String(bad));
+  }
 });

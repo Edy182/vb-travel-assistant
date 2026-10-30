@@ -502,3 +502,62 @@ def test_the_form_page_offers_nothing_else_to_press_not_even_when_only_the_purch
 def test_any_other_page_is_not_walked(browser):
     page = _page_at(browser, "/mis-reservas", "<button>Comprar</button>")
     assert _step(page) == {"ok": False, "reason": "wrong_page", "url": "/mis-reservas"} and _pressed(page) == []
+
+
+# --- a hotel-only trip, and the agent's own data typed into the quotation form ---
+
+HOTEL_ONLY = {**QUOTE, "legs": [], "hotelOnly": True, "total": 31219, "agent": {"name": "Edgar Duarte", "phone": "5512345678", "email": "edgar@example.test"}}
+
+
+def test_a_hotel_only_list_and_rates_are_walked_on_their_own_addresses(browser):
+    page = _page_at(browser, "/accommodations/results/CIT_1569/2026-12-12/2026-12-17/2", RESULT_CARDS)
+    assert _step(page, {**HOTEL_ONLY, "hotel": "Grand Park Royal Cancún"}) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
+    rates = _rate(20665, True, "free-20665") + _rate(18851, False, "plain-18851")
+    page = _page_at(browser, "/accommodations/detail/265543/2026-12-12/2026-12-17/2", rates)
+    assert _step(page, HOTEL_ONLY)["rate"] == 18851 and _pressed(page) == ["plain-18851"]
+
+
+def test_the_hotel_only_summary_is_left_by_its_next_button_and_reads_the_total_with_its_own_words(browser):
+    page = _page_at(browser, "/trips/xs/PR1", "<p>Precio final para 2 personas MXN$ 31,219</p><button>Siguiente</button>")
+    assert _step(page, HOTEL_ONLY) == {"ok": True, "step": "summary", "total": 31219} and _pressed(page) == ["Siguiente"]
+    page = _page_at(browser, "/trips/xs/PR1", "<p>Precio final para 2 personas MXN$ 31,219</p><button>Comprar</button>")
+    assert _step(page, HOTEL_ONLY) == {"ok": False, "reason": "quote_stuck"} and _pressed(page) == []      # a hotel-only trip never presses «Comprar»
+
+
+INSURANCE = """
+<div id="free"><h3>Sin asistencia</h3><p>MXN$ 0</p><button data-mark="no-insurance">Seleccionar</button><p>¿Vas a viajar sin cobertura?</p></div>
+<div id="paid"><h3>Platino Nacional</h3><p>Por día, por persona MXN$ 37</p><button data-mark="PAID-INSURANCE">Seleccionar</button></div>
+<button data-mark="next">Siguiente</button>
+"""
+
+
+def test_the_insurance_step_chooses_only_the_card_that_says_without_assistance_and_then_goes_on(browser):
+    page = _page_at(browser, "/trips/xs/insurances/PR1", INSURANCE)
+    assert _step(page, HOTEL_ONLY) == {"ok": True, "step": "insurance"} and _pressed(page) == ["no-insurance", "next"]       # never the paid one
+    swapped = INSURANCE.replace('<div id="free">', '<div id="x">').replace("Sin asistencia", "Asistencia basica")
+    page = _page_at(browser, "/trips/xs/insurances/PR1", swapped)
+    assert _step(page, HOTEL_ONLY) == {"ok": False, "reason": "quote_stuck"} and _pressed(page) == []                        # no card that says it: nothing is pressed
+
+
+EMPTY_FORM = """
+<button data-mark="open" onclick="document.getElementById('m').hidden = false">Generar cotización</button>
+<button data-mark="PURCHASE">Comprar</button>
+<div id="m" hidden><input type="text" placeholder="Ingresa nombre y apellido del cliente"><input type="text" placeholder="Ingresa el telefono del cliente"><input type="text" placeholder="Ingresa las direcciones de email separadas por coma">
+  <button data-mark="generate" onclick="window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); document.getElementById('m').remove()">Generar</button></div>
+"""
+
+
+def test_an_empty_quotation_form_gets_the_agents_own_name_phone_and_email_and_nothing_else(browser):
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", EMPTY_FORM)
+    out = _step(page, HOTEL_ONLY)
+    assert out["ok"] is True and out["done"] is True and _pressed(page) == ["open", "generate"] and "PURCHASE" not in _pressed(page)
+    assert page.evaluate("window.__typed") == ["Edgar Duarte", "5512345678", "edgar@example.test"]
+
+
+def test_a_field_that_already_has_a_value_is_not_overwritten_and_a_missing_datum_stops_the_walk(browser):
+    filled = EMPTY_FORM.replace('placeholder="Ingresa nombre y apellido del cliente"', 'placeholder="Ingresa nombre y apellido del cliente" value="Ya escrito"')
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", filled)
+    assert _step(page, HOTEL_ONLY)["ok"] is True and page.evaluate("window.__typed")[0] == "Ya escrito"
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", EMPTY_FORM)
+    no_phone = {**HOTEL_ONLY, "agent": {"name": "Edgar Duarte", "email": "edgar@example.test"}}
+    assert _step(page, no_phone) == {"ok": False, "reason": "quote_form_empty"} and _pressed(page) == ["open"]                # the phone is not in the link: nothing is invented, «Generar» is not pressed
