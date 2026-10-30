@@ -76,7 +76,7 @@ def _day(value) -> date | None:
 # (in a package they belong to the flight of each combination, which the list cards do not show) and BEING ON THE BEACH: the portal says it with a code in its data («PDBEACH», «Propiedad directamente en la playa»), not on the card;
 # the card's own text misses most beachfront hotels (checked 2026-10-28: «Secrets Playa Blanca», «Le Blanc», «St. Regis» and «Moon Palace» have the code and a card that says only «Costa Mujeres», «Plaza» or «Cerca de la playa»). It comes back when the browser reads that data (document 55).
 FLIGHT_FILTER_KEYS = ("max_stops", "airlines", "airports", "baggage")   # the filters of a FLIGHT-ONLY search (the sidebar of the portal's flight page)
-FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation", "pay_in_installments", *FLIGHT_FILTER_KEYS)
+FILTER_KEYS = ("min_stars", "all_inclusive", "meal_plan", "max_total", "min_rating", "free_cancellation", "pay_in_installments", *FLIGHT_FILTER_KEYS)
 MAX_FLIGHTS = 10                   # the portal shows ten options per page of a flight search
 FILTERS_NOT_FOR_FLIGHTS = "Esos filtros son de hotel y no aplican a una búsqueda de solo vuelo."
 FLIGHT_FILTERS_NOT_HERE = "No puedo filtrar por escalas, aerolínea, aeropuerto ni equipaje en una búsqueda de solo hotel: revísalo en el portal."
@@ -88,6 +88,9 @@ RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtere
 # of the first 21. Only these four parameters and only these values are ever sent: the link is built here and the extension refuses anything else.
 PORTAL_STARS = ("2", "3", "4", "5")
 PORTAL_MEAL_PLANS = ("A", "B", "H", "M")      # A all inclusive, B breakfast, H lodging only, M half board (the portal's own labels)
+# The portal's «Alimentación» filter has five options (read on the live portal, 2026-10-29): All inclusive, Desayuno, Pensión completa, Media pensión, Sólo hospedaje. The person's key -> the portal's code. Full board has no code
+# here: it was never read from the address bar, so it stays with `apply_filters`. A hotel with no meal plan shows nothing on its card (it is «sólo hospedaje»).
+MEAL_PLANS = {"breakfast": "B", "half_board": "M", "room_only": "H", "full_board": None}
 PORTAL_RATING = (6, 7, 8, 9)                  # «6 o más» ... «9 o más»
 PORTAL_INSTALLMENTS = "prepaid_installments"  # «pagar a meses»: read from the address bar on 2026-10-28; it CHANGES the price (the same hotel went from $20,560 to $21,788, about 6 % more: the financed price)
 NO_INSTALLMENTS_IN_PACKAGES = "No puedo filtrar por pagar a meses en paquetes: revísalo en el portal."   # the parameter was only tried on the hotel-only route
@@ -125,6 +128,8 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
         query["stars"] = [s for s in PORTAL_STARS if int(s) >= stars]
     if filters.get("all_inclusive"):
         query["meal_plans"] = ["A"]
+    elif MEAL_PLANS.get(filters.get("meal_plan")):
+        query["meal_plans"] = [MEAL_PLANS[filters["meal_plan"]]]
     rating = filters.get("min_rating")
     if rating is not None:
         floor = [r for r in PORTAL_RATING if r <= rating]
@@ -182,6 +187,12 @@ def clean_filters(raw) -> dict:
     for switch in ("all_inclusive", "free_cancellation", "pay_in_installments"):
         if raw.get(switch) is True:
             out[switch] = True
+    if raw.get("meal_plan") is not None:
+        if raw["meal_plan"] not in MEAL_PLANS:
+            raise PortalQuoteError("El plan de alimentos debe ser desayuno, media pensión, pensión completa o solo hospedaje (todo incluido es otro filtro).")
+        if out.get("all_inclusive"):
+            raise PortalQuoteError("Elige un solo plan de alimentos: todo incluido, desayuno, media pensión, pensión completa o solo hospedaje.")
+        out["meal_plan"] = raw["meal_plan"]
     if raw.get("max_total") is not None:
         budget = _plain_number(raw["max_total"], 1, 10_000_000)
         if budget is None:
@@ -235,6 +246,8 @@ def describe_filters(filters: dict) -> str:
         parts.append("5 estrellas" if filters["min_stars"] == 5 else f"{filters['min_stars']} estrellas o más")
     if filters.get("all_inclusive"):
         parts.append("todo incluido")
+    if filters.get("meal_plan"):
+        parts.append({"breakfast": "solo desayuno", "half_board": "media pensión", "full_board": "pensión completa", "room_only": "sin alimentos (solo hospedaje)"}[filters["meal_plan"]])
     if "max_total" in filters:
         parts.append(f"hasta ${round(filters['max_total']):,} en total")
     if "min_rating" in filters:
@@ -296,6 +309,18 @@ def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
     return [o for o in options if meets(o)]
 
 
+def _board_is(board: str, plan: str) -> bool:
+    """Is this card's meal plan the one asked for? The card's wording, as the extension normalises it («Desayuno», «Media Pension», «Pension Completa»); a hotel with no meal plan shows nothing (or says so)."""
+    plain = _plain(board)
+    if plan == "breakfast":
+        return plain.startswith("desayuno")
+    if plan == "half_board":
+        return "media pension" in plain
+    if plan == "full_board":
+        return "pension completa" in plain
+    return plain == "" or any(word in plain for word in ("hospedaje", "alojamiento", "sin comidas", "sin alimentos", "solo habitacion"))
+
+
 def apply_filters(hotels: list[dict], filters: dict, *, adults: int, minors: int) -> tuple[list[dict], list[str]]:
     """The cards that meet EVERY filter, and notes for what could not be applied. The budget is for the whole party: a hotel-only price already is; a package price is per person, so it is multiplied by everybody
     who travels (with minors the portal's price per person is the party's average, so adults + minors times it is the party's total: checked on the live portal on 2026-10-29)."""
@@ -304,6 +329,8 @@ def apply_filters(hotels: list[dict], filters: dict, *, adults: int, minors: int
 
     def meets(h: dict) -> bool:
         if "min_stars" in filters and h["stars"] < filters["min_stars"]:
+            return False
+        if filters.get("meal_plan") and not _board_is(h["board"], filters["meal_plan"]):
             return False
         if filters.get("all_inclusive") and h["board"] != "Todo Incluido":   # «Todo Incluido (opcional)» is an upgrade, not what is quoted
             return False
