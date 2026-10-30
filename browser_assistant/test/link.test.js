@@ -168,3 +168,14 @@ test("a quotation link without its package, with a malformed one, or on another 
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, quote: QUOTE })), null);                                  // a hotel search cannot carry one
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, mode: "packages", quote: QUOTE })), null);
 });
+
+// ---- the moment a link stops working
+
+test("a link keeps its expiry and refuses a malformed one", () => {
+  const exp = 1793000000;
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, exp })).exp, exp);
+  assert.strictEqual(L.parseJobFragment(token(GOOD)).exp, undefined);                                  // an older link has none
+  for (const bad of ["soon", 1.5, 12, -1, 9999999999999]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...GOOD, exp: bad })), null, String(bad));
+  }
+});
