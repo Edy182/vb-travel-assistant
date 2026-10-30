@@ -217,8 +217,11 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             if "#v=" not in say(outcome) or "Hola, esta es la opción" in say(outcome):
                 problems.append("no link in what the person received, or it sent the text for the client instead")
         elif kind == "combo":
-            if len(made) != 1:
-                problems.append(f"{len(made)} jobs (wanted only the seeded one: a combination searches nothing)")
+            wanted = 1 if name == "show_all_options" else 2   # picking a package or a combination also sends HotelDO's quotation link: one job of mode «quote» besides the seeded search; the full list sends nothing
+            if len(made) != wanted or (wanted == 2 and not any(m.get("mode") == "quote" for m in made)):
+                problems.append(f"{len(made)} jobs (wanted {wanted}: a pick searches nothing and adds only the quotation link)")
+            if wanted == 2 and "#v=" not in say(outcome):
+                problems.append("the link of HotelDO's quotation did not come after the text")
             if want not in say(outcome):
                 problems.append(f"the combination message lacks {want!r}")
         elif kind == "refines_wider":
