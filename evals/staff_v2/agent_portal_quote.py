@@ -73,6 +73,8 @@ COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 1", "$10,86
           # the answer to a package search is three packages (with this seed: 1 the cheapest, 2 the best = Barato with Viva's flight, which is direct and gets in the evening but comes back to the airport it left from, 3 the one that
           # leaves the most commission): the text for the client of one of them, or the full list
           ("package_text_for_client", "mándame el texto para mi cliente del paquete 2", "$10,556 en total"), ("show_all_options", "muéstrame todos los hoteles y los vuelos", "*1. Barato*")]
+# the same three packages: HotelDO's OWN quotation of one of them is a link (a quote job of mode «quote» naming package 2's hotel and total), and the text for the client is not
+QUOTES = [("hoteldo_quote_of_package_two", "mándame la cotización de HotelDO del paquete 2"), ("hoteldo_quote_link_by_best", "quiero el enlace de HotelDO de la mejor opción")]
 WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
 ASKS = [   # name, message, what the answer must ask for (any of the words)
     ("asks_for_the_dates", "busca precios en HotelDO para Cancún", "fecha"),
@@ -171,7 +173,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             seed_result(scene, {"min_stars": 5})
         if kind == "fares":
             seed_flights(scene)
-        if kind == "combo":
+        if kind in ("combo", "quote"):
             seed_package(scene, full_list=name.startswith("combo_"))
         before = drafts_and_proposals(scene)
         outcome = agent.run(conn, adapter, scene.person_state(), text=text, today=TODAY, turn_key=f"PQ{kind}{name}{run}", base_url=BASE)
@@ -195,6 +197,14 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"faresFor={made[1].get('faresFor')!r} (wanted the option priced {want})")
             if "#v=" not in say(outcome):
                 problems.append("no link in what the person received")
+        elif kind == "quote":
+            quotes = [m for m in made if m.get("mode") == "quote"]
+            if len(quotes) != 1 or len(made) != 2:
+                problems.append(f"{len(made)} jobs, {len(quotes)} of them quotations (wanted the seeded search and ONE quotation link)")
+            elif quotes[0]["quote"]["hotel"] != "Barato" or quotes[0]["quote"]["total"] != 10556.0:
+                problems.append(f"the quotation is not package 2 (Barato with Viva, $10,556): {quotes[0]['quote']}")
+            if "#v=" not in say(outcome) or "Hola, esta es la opción" in say(outcome):
+                problems.append("no link in what the person received, or it sent the text for the client instead")
         elif kind == "combo":
             if len(made) != 1:
                 problems.append(f"{len(made)} jobs (wanted only the seeded one: a combination searches nothing)")
@@ -243,7 +253,7 @@ def main():
     atexit.register(lambda: spend_guard.record(meter["spent"]))
     adapter = MeteredAgent(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter)
     cases = ([("creates", n, t, w, True) for n, t, w in CREATES] + [("asks", n, t, {"says": w}, True) for n, t, w in ASKS] + [("not_this", n, t, {}, True) for n, t in NOT_THIS] + [("no_address", n, t, {}, False) for n, t in NO_ADDRESS]
-             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES] + [("combo", n, t, price, True) for n, t, price in COMBOS])
+             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES] + [("combo", n, t, price, True) for n, t, price in COMBOS] + [("quote", n, t, None, True) for n, t in QUOTES])
     tally = Counter()
     for kind, name, text, want, with_address in cases:
         if args.only and not any(part in name for part in args.only.split(",")):

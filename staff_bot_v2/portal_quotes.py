@@ -44,7 +44,15 @@ FAILURES = {
     "wrong_page": "No pude llegar a la página de resultados de HotelDO. Vuelve a tocar el enlace.",
     "error": "No pude leer los resultados de HotelDO. Vuelve a tocar el enlace o pídeme otra búsqueda.",
     "fare_option_not_found": "No encontré ese vuelo en el portal (la lista puede haber cambiado) o no ofrece otras tarifas. Pídeme la búsqueda otra vez.",
+    # the walk to HotelDO's own quotation (document 55): where it stopped
+    "quote_hotel_not_found": "No encontré ese hotel en la lista del portal (cambió el orden o ya no está), así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
+    "quote_room_not_found": "No encontré la tarifa de ese hotel en el portal, así que no armé la cotización de HotelDO.",
+    "quote_flight_not_found": "No encontré ese vuelo entre las opciones del portal, así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
+    "quote_form_empty": "El formulario de cotización de HotelDO no trae tus datos de agente. Llénalo tú en el portal y toca Generar.",
+    "quote_not_created": "Toqué Generar pero HotelDO no mostró la cotización. Revisa «Mis cotizaciones» en el portal por si sí se creó.",
+    "quote_stuck": "El portal no avanzó como esperaba y detuve el recorrido. No se compró nada. Vuelve a tocar el enlace o hazla a mano en el portal.",
 }
+QUOTATION_URL = re.compile(r"https://([a-z0-9][a-z0-9-]*\.e-agencias\.com)/quotations/(PR[A-Za-z0-9]{10,80})")   # the public page HotelDO makes for a quotation (seen on 2026-10-29: the id of the checkout it came from)
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
 
@@ -422,7 +430,7 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
 
 def build_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
     """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server)."""
-    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query", "portal_host")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
     if request.get("flight_query"):
         payload["flightQuery"] = request["flight_query"]
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")
@@ -519,6 +527,12 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if raw.get("ok") is not True:
         reason = raw.get("reason")
         return {"ok": False, "reason": reason if reason in FAILURES else "error"}
+    if mode == "quote":   # the address of the quotation HotelDO made, and the total the portal showed for the trip
+        url = raw.get("quote_url")
+        if not isinstance(url, str) or not QUOTATION_URL.fullmatch(url):
+            raise PortalQuoteError("resultado inválido")
+        total = raw.get("total")
+        return {"ok": True, "hotels": [], "flight": [], "quote": {"url": url, "total": _number(total, 1, 10_000_000) if total is not None else None}}
     if mode == "flights" and raw.get("fares") is not None:   # the fares of ONE flight (document 55): the extension opened its fare dialog and read the cards
         return {"ok": True, "hotels": [], "flight": [], "flights": [], "fares": _fares(raw["fares"])}
     if mode == "flights":
@@ -621,12 +635,30 @@ def render_messages(request: dict, result: dict) -> list[str]:
         picks = portal_packages.curate(request, result)
         if picks:
             return [portal_packages.render_curated(request, result, picks)]
+    if result["ok"] and request["mode"] == "quote":
+        return [render_quote(request, result)]
     if result["ok"] and request["mode"] == "flights" and not request.get("faresFor"):
         from staff_bot_v2 import portal_flights
         picks = portal_flights.curate(request, result)
         if picks:
             return [portal_flights.render_curated(request, result, picks)]
     return [render_result(request, result)]
+
+
+def totals_agree(portal: float | None, expected: float) -> bool:
+    """The portal's total for the trip is what Voyage said (a few pesos of rounding): the same rule as the extension's `totalsAgree`."""
+    return portal is not None and expected > 0 and abs(portal - expected) <= max(50, expected * 0.01)
+
+
+def render_quote(request: dict, result: dict) -> str:
+    """The message with HotelDO's own quotation: its public address, and the total the portal showed against the one Voyage had said (a difference is said, never hidden)."""
+    quote, found = request["quote"], result["quote"]
+    lines = [f"✅ Cotización de HotelDO lista: {quote['hotel']}", _date_range(request["checkIn"], request["checkOut"]), "", found["url"], "", "Es la página pública de HotelDO: tu cliente la ve sin tu comisión."]
+    if found["total"] is not None:
+        lines.append(f"💰 Total en el portal: {_money(found['total'], quote.get('currency', 'MXN'))}")
+        if not totals_agree(found["total"], quote["total"]):
+            lines.append(f"⚠️ Mi mensaje decía {_money(quote['total'], quote.get('currency', 'MXN'))}: revisa la cotización antes de mandarla.")
+    return "\n".join(lines)
 
 
 def _with_note(request: dict, result: dict, note: str) -> str:
@@ -735,6 +767,8 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             raise PortalQuoteError("vencido", 410)
         try:
             result = clean_result(payload, request.get("mode", "hotels"))
+            if result["ok"] and request.get("mode") == "quote" and QUOTATION_URL.fullmatch(result["quote"]["url"]).group(1) != request.get("portal_host"):
+                raise PortalQuoteError("resultado inválido")   # a quotation of another portal is never forwarded: only the address the job was made for
         except PortalQuoteError:
             conn.rollback()
             raise

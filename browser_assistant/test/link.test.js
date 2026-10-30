@@ -145,3 +145,26 @@ test("only a flight-only link may ask for the fares of one flight, and only with
   }
   assert.strictEqual(L.parseJobFragment(token({ ...GOOD, faresFor })), null);                                      // a hotel link cannot
 });
+
+// ---- HotelDO's own quotation: the link carries ONE package to quote, and no other kind of link may
+
+const QUOTE = { hotel: "Grand Park Royal Cancún", legs: [{ from: "MEX", to: "CUN", depart: "18:55", arrive: "22:31", airline: "Aeroméxico" }, { from: "CUN", to: "MEX", depart: "06:01", arrive: "07:35", airline: "Aeroméxico" }], freeCancellation: false, total: 37902, currency: "MXN" };
+const QUOTE_LINK = { ...GOOD, mode: "quote", childAges: [], query: { stars: ["5"] }, quote: QUOTE };
+
+test("a quotation link round-trips and keeps the hotel, the flight, the rate kind and the total", () => {
+  const request = L.parseJobFragment(token(QUOTE_LINK));
+  assert.strictEqual(request.mode, "quote");
+  assert.deepStrictEqual(request.quote, QUOTE);
+  assert.deepStrictEqual(request.query, { stars: ["5"] });
+  assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { code: "CIT_1569" }, { code: "CIT_4474" }), "https://ag1.e-agencias.com/trip/start/FH/CIT_4474/CIT_1569/2026-11-12/2026-11-17/CIT_1569/2026-11-12/2026-11-17/2?from=PSB&nw=true&reSearch=true&stars=5");   // a package search first
+  assert.strictEqual(L.resultsPathPattern("quote"), "^/trip/");
+});
+
+test("a quotation link without its package, with a malformed one, or on another kind of link is refused", () => {
+  assert.strictEqual(L.parseJobFragment(token({ ...QUOTE_LINK, quote: undefined })), null);
+  for (const bad of [{ ...QUOTE, hotel: "" }, { ...QUOTE, legs: [] }, { ...QUOTE, legs: [{ ...QUOTE.legs[0], from: "mex" }] }, { ...QUOTE, legs: [{ ...QUOTE.legs[0], depart: "8pm" }] }, { ...QUOTE, total: 0 }, { ...QUOTE, total: "37902" }, { ...QUOTE, currency: "EUR" }, "x"]) {
+    assert.strictEqual(L.parseJobFragment(token({ ...QUOTE_LINK, quote: bad })), null, JSON.stringify(bad));
+  }
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, quote: QUOTE })), null);                                  // a hotel search cannot carry one
+  assert.strictEqual(L.parseJobFragment(token({ ...GOOD, mode: "packages", quote: QUOTE })), null);
+});

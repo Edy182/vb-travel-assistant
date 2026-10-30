@@ -195,7 +195,7 @@
       return flightResultsUrl(portal, origin.iata, destination.iata, request.checkIn, request.checkOut, request.adults, request.childAges);
     }
     const occ = occupancy(request.adults, request.childAges);
-    const base = request.mode === "packages"
+    const base = request.mode === "packages" || request.mode === "quote"
       ? packageResultsUrl(portal, origin.code, destination.code, request.checkIn, request.checkOut, occ)
       : hotelResultsUrl(portal, destination.code, request.checkIn, request.checkOut, occ);
     return base + queryString(request.query);
@@ -203,7 +203,70 @@
 
   // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
   function resultsPathPattern(mode) {
-    return mode === "packages" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
+    return mode === "packages" || mode === "quote" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
+  }
+
+  // ---- HotelDO's own quotation (document 55, «Generar cotización»): the clicks that take ONE package to the button that makes it, and nothing else.
+  // The extension walks the portal like a person: results -> «Ver detalle» of the hotel -> «Seleccionar» of its rate -> the flight picker -> «Siguiente» of the flight -> the trip summary -> «Comprar»
+  // (it only OPENS the checkout form: the purchase is the «Comprar» of that form) -> «Generar cotización» -> «Generar». The list below is closed: a label is pressed only on the page it belongs to, and
+  // nothing is ever pressed inside the checkout but the two that make a quotation (the form's own «Comprar» is the purchase and is on no list).
+  const CLICKS = [
+    { label: "Ver detalle", path: /^\/trip\/accommodations\/results\// },
+    { label: "Seleccionar", path: /^\/trip\/accommodations\/detail\// },
+    { label: "Siguiente", path: /^\/trip\/flight\// },
+    { label: "Comprar", path: /^\/trips\/xs\// },
+    { label: "Generar cotización", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
+    { label: "Generar", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
+  ];
+
+  function clickAllowed(label, pathname) {
+    return CLICKS.some((c) => c.label === label && c.path.test(pathname || ""));
+  }
+
+  // The public page HotelDO makes for a quotation has the id of the checkout it came from (seen on 2026-10-29: /checkout/<id>/form -> /quotations/<id>).
+  function quotationUrl(origin, pathname) {
+    const m = /^\/checkout\/([A-Za-z0-9]+)\/form$/.exec(pathname || "");
+    return m && /^https:\/\/[a-z0-9-]+\.e-agencias\.com$/.test(origin || "") ? `${origin}/quotations/${m[1]}` : null;
+  }
+
+  const norm = (text) => (text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const sameHotel = (a, b) => !!norm(a) && norm(a) === norm(b);
+
+  // The flight the person picked, told apart by airports and times (the airline's spelling varies between pages). Several matches: the one of the same airline first.
+  function legsMatch(optionLegs, wanted) {
+    return Array.isArray(optionLegs) && optionLegs.length === wanted.length && wanted.every((w, i) => optionLegs[i].from === w.from && optionLegs[i].to === w.to && optionLegs[i].depart === w.depart && optionLegs[i].arrive === w.arrive);
+  }
+
+  function pickFlight(options, wanted) {
+    const hits = options.filter((o) => legsMatch(o.legs, wanted));
+    return hits.find((o) => o.legs.every((l, i) => !wanted[i].airline || norm(l.airline).includes(norm(wanted[i].airline)) || norm(wanted[i].airline).includes(norm(l.airline)))) || hits[0] || null;
+  }
+
+  // The rates of a hotel's page, each with its «Final cliente» and whether it cancels free. The card of the results shows the CHEAPEST rate («Desde»): the same kind of rate is the one to select
+  // (free cancellation when the package says so; the cheapest of all when no rate of that kind exists).
+  function chooseRate(rates, wantFreeCancellation) {
+    const priced = rates.filter((r) => r.final > 0);
+    const kind = priced.filter((r) => r.cancel === !!wantFreeCancellation);
+    const pool = kind.length ? kind : priced;
+    return pool.reduce((best, r) => (!best || r.final < best.final ? r : best), null);
+  }
+
+  // What the portal's summary says the trip costs for the whole party against what Voyage said: close enough to call the same (a few pesos of rounding), or not.
+  function totalsAgree(portal, expected) {
+    return typeof portal === "number" && typeof expected === "number" && expected > 0 && Math.abs(portal - expected) <= Math.max(50, expected * 0.01);
+  }
+
+  function cleanQuote(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const hotel = clean(raw.hotel, 120);
+    if (hotel.length < 2 || !Array.isArray(raw.legs) || raw.legs.length < 1 || raw.legs.length > 2) return null;
+    if (typeof raw.total !== "number" || !(raw.total > 0) || raw.total > 10000000 || (raw.currency !== "MXN" && raw.currency !== "USD")) return null;
+    const legs = [];
+    for (const l of raw.legs) {
+      if (!l || typeof l !== "object" || !/^[A-Z]{3}$/.test(l.from) || !/^[A-Z]{3}$/.test(l.to) || !/^\d{2}:\d{2}$/.test(l.depart) || !/^\d{2}:\d{2}$/.test(l.arrive)) return null;
+      legs.push({ from: l.from, to: l.to, depart: l.depart, arrive: l.arrive, airline: clean(l.airline, 40) });
+    }
+    return { hotel, legs, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency };
   }
 
   // A search can travel in a link's fragment ("#v=<base64url JSON>"): the fragment is never sent to the portal.
@@ -247,7 +310,7 @@
       return null;
     }
     if (!raw || typeof raw !== "object") return null;
-    const mode = raw.mode === "packages" ? "packages" : raw.mode === "flights" ? "flights" : raw.mode === "hotels" ? "hotels" : null;
+    const mode = raw.mode === "packages" ? "packages" : raw.mode === "flights" ? "flights" : raw.mode === "hotels" ? "hotels" : raw.mode === "quote" ? "quote" : null;
     const destination = clean(raw.destination, 60);
     const origin = clean(raw.origin, 60);
     const adults = raw.adults;
@@ -265,6 +328,13 @@
       if (faresFor === null) return null;
       request.faresFor = faresFor;
     }
+    if (mode === "quote") {   // a quotation link carries the package to quote; no other kind carries it
+      const quote = cleanQuote(raw.quote);
+      if (quote === null) return null;
+      request.quote = quote;
+    } else if (raw.quote !== undefined) {
+      return null;
+    }
     if (raw.flightQuery !== undefined) {   // what to tick in the flight picker of a package; no other kind of search carries it
       const flightQuery = mode === "packages" ? cleanFlightQuery(raw.flightQuery) : null;
       if (flightQuery === null) return null;
@@ -278,7 +348,7 @@
     return request;
   }
 
-  const api = { CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

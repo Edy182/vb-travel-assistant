@@ -134,5 +134,21 @@
     body.append(list);
   }
 
-  root.VoyageOverlay = { status, results, flights, fares };
+  // The quotation HotelDO made: its public address (no commission in it), and the total the portal showed against the one Voyage had said.
+  function quote(run, note) {
+    ensure();
+    const body = shadow.querySelector(".body");
+    body.textContent = "";
+    const money = (n) => (typeof n === "number" ? L.formatMoney(Math.round(n), run.currency || "MXN") : "");
+    const differs = typeof run.total === "number" && typeof run.expected === "number" && !L.totalsAgree(run.total, run.expected);
+    const s = shadow.querySelector(".status");
+    s.textContent = "Cotización de HotelDO lista." + (run.total ? ` Total del portal: ${money(run.total)}.` : "") + (differs ? ` Ojo: Voyage había dicho ${money(run.expected)}.` : "") + (note ? " " + note : "");
+    s.className = "status" + (differs ? " error" : "");
+    const link = el("a", { href: run.url, target: "_blank", rel: "noopener", textContent: run.url });
+    const copy = el("button", { className: "act", type: "button", textContent: "Copiar enlace" });
+    copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(run.url); s.textContent = "Enlace copiado."; } catch (e) { s.textContent = "No pude copiar; selecciona el enlace y cópialo a mano."; } });
+    body.append(el("p", {}, [link]), el("div", { className: "row" }, [copy]));
+  }
+
+  root.VoyageOverlay = { status, results, flights, fares, quote };
 })(typeof globalThis !== "undefined" ? globalThis : this);

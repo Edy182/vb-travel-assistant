@@ -409,5 +409,109 @@
     };
   }
 
-  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probeFlights, probe };
+  // ---- HotelDO's own quotation (document 55). ONE step per page: each page the walk reaches calls `quoteStep`, which presses the single button that moves it on (the allow-list is `VoyageLib.CLICKS`:
+  // a label is pressed only on the page it belongs to) and says what it did; the portal loads the next page and the content script runs again there. Nothing is typed anywhere: the form's fields
+  // come filled with the agent's own data, and when they do not, the walk stops and says so.
+  // Read from the live portal on 2026-10-29 (the steps up to the trip summary; «Comprar», the form and «Generar» are from earlier readings of the agent's own checkout and are NOT yet run end to end).
+  async function quoteStep(quote, timeoutMs) {
+    const L = root.VoyageLib;
+    const limit = timeoutMs || 30000;
+    const path = location.pathname;
+    const visible = (e) => !!(e.offsetWidth || e.offsetHeight);
+    const text = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+    const until = async (test, ms) => {   // the first truthy answer of `test` (it may be async), or null when the time is up
+      const end = Date.now() + (ms || limit);
+      for (;;) {
+        const v = await test();
+        if (v) return v;
+        if (Date.now() > end) return null;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    };
+    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
+    const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
+    const press = (el, label) => {
+      if (!L.clickAllowed(label, location.pathname)) throw new Error(`pressing «${label}» is not allowed on ${location.pathname.slice(0, 40)}`);
+      el.click();
+    };
+    const buttonsLabeled = (label, scope) => Array.from((scope || document).querySelectorAll("button, a")).filter((e) => visible(e) && text(e) === label);
+    if (challenged()) return { ok: false, reason: "challenge" };
+
+    if (/^\/trip\/accommodations\/results\//.test(path)) {
+      stage("quote-hotel");
+      const cards = () => Array.from(document.querySelectorAll(".accommodation-cluster, .results-cluster-container"));
+      if (!(await until(() => cards().some((c) => (c.querySelector(".main-value, .tertiary-price") || {}).textContent)))) return { ok: false, reason: "no_results" };
+      await new Promise((r) => setTimeout(r, 700));
+      const card = cards().find((c) => L.sameHotel(text(c.querySelector("[class*=accommodation-name]") || {}), quote.hotel));
+      const button = card && buttonsLabeled("Ver detalle", card)[0];
+      if (!button) return { ok: false, reason: "quote_hotel_not_found" };
+      press(button, "Ver detalle");
+      return { ok: true, step: "hotel" };
+    }
+
+    if (/^\/trip\/accommodations\/detail\//.test(path)) {
+      stage("quote-rate");
+      const rates = () => buttonsLabeled("Seleccionar").map((button) => {
+        let up = button;
+        for (let i = 0; i < 8 && up.parentElement; i++) { up = up.parentElement; if (/Final cliente/.test(text(up)) && text(up).length < 900) break; }
+        const t = text(up);
+        const final = /Final cliente\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(t);
+        return { button, final: final ? parseInt(final[1].replace(/,/g, ""), 10) : 0, cancel: /cancelar gratis/i.test(t) };
+      });
+      if (!(await until(() => rates().length))) return { ok: false, reason: "quote_room_not_found" };
+      const rate = L.chooseRate(rates(), quote.freeCancellation);
+      if (!rate) return { ok: false, reason: "quote_room_not_found" };
+      press(rate.button, "Seleccionar");
+      return { ok: true, step: "rate", rate: rate.final };
+    }
+
+    if (/^\/trip\/flight\//.test(path)) {
+      stage("quote-flight");
+      const clusters = () => Array.from(document.querySelectorAll(".cluster-container"));
+      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
+      await new Promise((r) => setTimeout(r, 700));
+      const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option);
+      const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
+      const found = wanted && options.find((x) => x.option === wanted);
+      const next = found && found.cluster.querySelector("buy-button a");
+      if (!next || text(next) !== "Siguiente") return { ok: false, reason: "quote_flight_not_found" };
+      press(next, "Siguiente");
+      return { ok: true, step: "flight", total: wanted.price_total };
+    }
+
+    if (/^\/trips\/xs\//.test(path)) {
+      stage("quote-summary");
+      const total = () => { const m = /Final\s+\d+\s+personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; };
+      if (!(await until(() => total() && buttonsLabeled("Comprar").length))) return { ok: false, reason: "quote_stuck" };
+      const buy = buttonsLabeled("Comprar");
+      if (buy.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
+      const portalTotal = total();
+      press(buy[0], "Comprar");
+      return { ok: true, step: "summary", total: portalTotal };
+    }
+
+    if (/^\/checkout\/[A-Za-z0-9]+\/form$/.test(path)) {
+      stage("quote-form");
+      const open = await until(() => buttonsLabeled("Generar cotización")[0]);
+      if (!open) return { ok: false, reason: "quote_stuck" };
+      press(open, "Generar cotización");
+      const generate = await until(() => buttonsLabeled("Generar")[0], 8000);
+      if (!generate) return { ok: false, reason: "quote_stuck" };
+      let box = generate;
+      for (let i = 0; i < 8 && box.parentElement && box.querySelectorAll("input").length < 2; i++) box = box.parentElement;
+      const fields = Array.from(box.querySelectorAll("input")).filter((i) => visible(i) && !["checkbox", "radio", "hidden", "submit", "button"].includes(i.type));
+      if (fields.some((i) => !i.value.trim())) return { ok: false, reason: "quote_form_empty" };   // the agent's data is not there: nothing is typed for them
+      press(generate, "Generar");
+      stage("quote-created");
+      const url = L.quotationUrl(location.origin, path);
+      // The form's dialog goes away when the portal has made the quotation (and opens it in a new tab). The page is a single-page app that answers 200 for any address, so the fetch only proves the address
+      // is reachable by this session, not that the quotation exists: the dialog closing is the sign of it.
+      if (!(await until(() => !generate.isConnected || !visible(generate), 20000))) return { ok: false, reason: "quote_not_created" };
+      const reachable = await until(async () => { try { return (await fetch(url, { credentials: "same-origin" })).ok; } catch (e) { return false; } }, 10000);
+      return reachable ? { ok: true, step: "quote", done: true, quote_url: url } : { ok: false, reason: "quote_not_created" };
+    }
+    return { ok: false, reason: "wrong_page", url: path.slice(0, 60) };
+  }
+
+  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probeFlights, probe, quoteStep };
 })(typeof globalThis !== "undefined" ? globalThis : this);
