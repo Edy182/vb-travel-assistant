@@ -371,6 +371,19 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Tests:** the three cases above and the combination (server); real model, only the cases the change touches (`combo_*`, `package_text_for_client`, `show_all_options`, `hoteldo_quote_*`): 14/14 over two runs.
 
+## HotelDO's quotation of a hotel-only pick, and the agent's own data in its form (2026-10-30)
+
+**What Edgar saw.** A hotel-only pick (Urban Hotel) and «dame el enlace de la cotización»: the bot asked «¿de cuál operación?» (it read the phrase as the CRM's link of a registered operation) and found nothing. There was no HotelDO quotation for hotel-only at all (only for packages).
+
+**What changed.**
+- `hoteldo_quote_link(package | hotel, from_full_list)`: a hotel-only pick has its own job (`portal_packages.hotel_quote_request`: `hotelOnly`, no legs). Picking a hotel (`hotel_text_for_client`) now sends the text and, right after it, the link, like a package. The agent prompt says that «dame el enlace de la cotización» right after the options or the text of a package or a hotel is HotelDO's quotation of THAT option, never a registered operation.
+- **The walk of a hotel-only trip (read on the live portal, 2026-10-30):** the hotel list (`/accommodations/results/…`) → «Ver detalle» → the rates (`/accommodations/detail/…`) → «Seleccionar» of the cheapest rate of the kind the card showed → the summary (`/trips/xs/…`, «Precio final para 2 personas», button «Siguiente») → the insurance step (`/trips/xs/insurances/…`, which does not go on until one card is chosen: only the one titled «Sin asistencia», MXN$0, is ever pressed, found by its title and never by its position) → «Siguiente» → the form (`/checkout/<id>/form`) → «Generar cotización» → «Generar». The click list grew by exactly these (a test names them all); the form's own «Comprar» is still on no list.
+- **The form comes EMPTY** in a fresh checkout (what I had assumed filled was filled by Edgar's earlier typing). **Edgar chose that the extension types the agent's OWN data** (A): the job carries `quote.agent` (name, the last ten digits of their WhatsApp, e-mail: what the franchise's `vendedores` row has), the extension types them like a person would into a field that is EMPTY (never over a value), by the field's placeholder, and a field it has no datum for stops the walk (`quote_form_empty`). This applies to packages too (same final step). The data travels in the link's fragment (no server sees it), only to the agent's own browser.
+
+**Tests:** the server (the job of a hotel, picking a hotel, the tool with a hotel or a package, the agent's data in both kinds of job), node (the click list, a hotel-only link without a flight or a city, the agent's data survives only if well formed), the page scripts (every step, the insurance card by title, typing into an empty form but never over a value) and the real extension against the fake portal (the whole hotel-only walk). Real model: `hoteldo_quote_*`, `hotel_quote_*`, `hotel_text_*`, `package_text_for_client`: all passed over two runs.
+
+**Not run on the live portal:** «Generar» with the typed data (it would put a quotation in the agency's account; the dialog and its empty fields were read, nothing was typed). Extension 0.9.8, to be signed. **Flight-only** (Edgar: «es el mismo camino») is not built: its HotelDO path is different (fares dialog) and was not explored yet.
+
 ## A link works for six hours and says when it has expired (2026-10-30)
 
 **What Edgar saw.** He tapped a link from the day before: the extension read the portal and the answer never came to WhatsApp. The server had refused it (the job lives 30 minutes, `410`), and the extension only said «No pude mandarlos a Voyage», after searching the portal for nothing.

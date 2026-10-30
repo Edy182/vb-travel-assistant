@@ -60,7 +60,7 @@
     const sent = await report({ ok: false, reason: reason || "error" });
     O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : sent === "expired" ? " " + EXPIRED : ""), true);
   };
-  const expect = L.resultsPathPattern(request.mode);
+  const expect = L.resultsPathPattern(request.mode, !!(request.quote && request.quote.hotelOnly));
   const onResults = () => new RegExp(expect).test(location.pathname);
 
   // A quotation (document 55): after the search, the walk to HotelDO's own «Generar cotización». `quoteStep` presses ONE button per page (a closed list, `VoyageLib.CLICKS`); the portal then loads the next page,
@@ -168,7 +168,7 @@
     const destination = await P.resolveCity(request.destination, request.mode === "flights" ? "sbox-flights" : "sbox-hotels-facet");
     if (!destination.code) return fail(`El portal no reconoció el destino «${request.destination}». Detalle: ${destination.debug || ""}`, "error");
     let origin = null;
-    if (request.mode === "packages" || request.mode === "flights" || request.mode === "quote") {
+    if (request.mode === "packages" || request.mode === "flights" || (request.mode === "quote" && !request.quote.hotelOnly)) {
       origin = await P.resolveCity(request.origin, "sbox-flights");
       if (!origin.code) return fail(`El portal no reconoció la ciudad de salida «${request.origin}».`, "error");
       if (request.mode !== "flights" && String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
