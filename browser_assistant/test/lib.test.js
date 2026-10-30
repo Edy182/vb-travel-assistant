@@ -74,3 +74,43 @@ test("a leg without a stops label has no trailing comma", () => {
   const leg = { airline: "Aeroméxico", from: "CUN", depart: "10:34", stops: "", to: "NLU", arrive: "11:56", days_later: 0, baggage: [] };
   assert.deepStrictEqual(L.flightLines([leg]), ["Vuelo (referencia del portal):", "Vuelo: Aeroméxico CUN 10:34 → NLU 11:56"]);
 });
+
+// ---- HotelDO's own quotation: the closed list of clicks and the pure choices of the walk
+
+test("only the buttons of the walk are pressed, each on its own page, and never the purchase", () => {
+  const ok = (label, path) => L.clickAllowed(label, path);
+  assert.ok(ok("Ver detalle", "/trip/accommodations/results/PR1") && ok("Seleccionar", "/trip/accommodations/detail/PR1") && ok("Siguiente", "/trip/flight/PR1") && ok("Comprar", "/trips/xs/PR1"));
+  assert.ok(ok("Generar cotización", "/checkout/PRabc123/form") && ok("Generar", "/checkout/PRabc123/form"));
+  assert.ok(!ok("Comprar", "/checkout/PRabc123/form"));                       // the form's own «Comprar» is the purchase
+  assert.ok(!ok("Comprar", "/trip/flight/PR1") && !ok("Comprar", "/trip/accommodations/detail/PR1"));
+  assert.ok(!ok("Siguiente", "/checkout/PRabc123/form") && !ok("Seleccionar", "/trips/xs/PR1"));
+  assert.ok(!ok("Pagar", "/checkout/PRabc123/form") && !ok("Generar cotización", "/checkout/PRabc123/form/payment") && !ok("Generar", undefined));
+  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Comprar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
+});
+
+test("the quotation's address is the checkout's id on the agency's own portal, and nothing else", () => {
+  assert.strictEqual(L.quotationUrl("https://ag1.e-agencias.com", "/checkout/PRb77237f/form"), "https://ag1.e-agencias.com/quotations/PRb77237f");
+  assert.strictEqual(L.quotationUrl("https://evil.example.test", "/checkout/PRb77237f/form"), null);
+  assert.strictEqual(L.quotationUrl("https://ag1.e-agencias.com", "/trips/xs/PRb77237f"), null);
+});
+
+test("the hotel is told apart ignoring accents and case, the flight by airports and times, and the rate by kind and price", () => {
+  assert.ok(L.sameHotel("Grand Park Royal Cancún", " grand park royal  cancun ") && !L.sameHotel("Riu Ventura", "Riu Dunamar") && !L.sameHotel("", ""));
+  const leg = (from, to, depart, arrive, airline) => ({ from, to, depart, arrive, airline });
+  const aero = { price_total: 37902, legs: [leg("MEX", "CUN", "18:55", "22:31", "Aeroméxico"), leg("CUN", "MEX", "06:01", "07:35", "Aeroméxico")] };
+  const viva = { price_total: 38000, legs: [leg("MEX", "CUN", "18:55", "22:31", "Viva"), leg("CUN", "MEX", "06:01", "07:35", "Viva")] };
+  const other = { price_total: 40000, legs: [leg("NLU", "CUN", "13:30", "16:56", "Aeroméxico"), leg("CUN", "NLU", "07:01", "08:35", "Aeroméxico")] };
+  assert.strictEqual(L.pickFlight([other, viva, aero], aero.legs), aero);                                        // the same times: the airline decides
+  assert.strictEqual(L.pickFlight([other, viva], [leg("MEX", "CUN", "18:55", "22:31", "Aeromexico"), leg("CUN", "MEX", "06:01", "07:35", "Aeromexico")]), viva);   // none of that airline: still the flight at those times
+  assert.strictEqual(L.pickFlight([other], aero.legs), null);
+  assert.strictEqual(L.pickFlight([{ price_total: 1, legs: [aero.legs[0]] }], aero.legs), null);                  // a one-way is not a round trip
+  const rates = [{ final: 20665, cancel: true }, { final: 18851, cancel: false }, { final: 22050, cancel: true }, { final: 19001, cancel: false }];
+  assert.strictEqual(L.chooseRate(rates, false).final, 18851);                                                   // the cheapest of the kind the card showed
+  assert.strictEqual(L.chooseRate(rates, true).final, 20665);
+  assert.strictEqual(L.chooseRate([{ final: 5000, cancel: false }], true).final, 5000);                          // no rate of that kind: the cheapest of all
+  assert.strictEqual(L.chooseRate([{ final: 0, cancel: false }], false), null);
+});
+
+test("the portal's total agrees with Voyage's within rounding and not beyond", () => {
+  assert.ok(L.totalsAgree(37902, 37902) && L.totalsAgree(37930, 37902) && !L.totalsAgree(39000, 37902) && !L.totalsAgree(undefined, 37902) && !L.totalsAgree(37902, 0));
+});

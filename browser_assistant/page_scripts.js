@@ -184,17 +184,39 @@
   // One flight option of the flight page (also the package picker): its price and legs, from the selected row of each direction.
   function readFlightCluster(cluster) {
     const text = (el) => (el ? (el.textContent || "").trim() : "");
-    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]')));
+    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]') || cluster.querySelector('[data-sfa-id^="total-desglose"]')));
     if (!price) return null;
     const legs = [];
+    const ROW = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i;
     cluster.querySelectorAll(".sub-cluster").forEach((sub) => {
-      const body = (sub.innerText || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim(); // the page upper-cases the label: «IDA» would pass for an airport code
+      // The rendered text first (the page upper-cases the label «IDA», which would pass for an airport code, so it is dropped); if the layout hides part of it (a narrow window), the text content.
+      const clean = (t) => (t || "").replace(/\s+/g, " ").trim().replace(/^(IDA|REGRESO)\b/i, " ").trim();
+      let body = clean(sub.innerText);
+      let row = ROW.exec(body);   // the first row: the selected alternative
+      if (!row) {   // the text nodes joined by spaces (the text content alone glues neighbouring elements together: «CUNAeroméxico»)
+        const parts = [];
+        for (const walker = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT); walker.nextNode();) parts.push(walker.currentNode.nodeValue);
+        body = clean(parts.join(" "));
+        row = ROW.exec(body);
+      }
       const airports = (body.match(/\b[A-Z]{3}\b/g) || []).slice(0, 2);
-      const row = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i.exec(body);   // the first row: the selected alternative
+      if (!row) {
+        // The narrow («phone») layout writes a row as «NLU 13:30 Directo CUN 16:56 Duración: 2 h 26 m»: the arrival airport sits between the stops and the arrival time (seen at 560 px on the real
+        // portal). So: the first two times, the first stops label anywhere, and «+1» only when it follows the arrival time.
+        const times = body.match(/\b\d{2}:\d{2}\b/g) || [];
+        const stopsLabel = /\b(Directo|\d+\s+Escalas?)\b/i.exec(body);
+        if (times.length >= 2 && stopsLabel) {
+          const arrivalAt = body.indexOf(times[1], body.indexOf(times[0]) + 5);
+          const plus = /^\s*\+\s*(\d)/.exec(body.slice(arrivalAt + 5));
+          row = [null, times[0], stopsLabel[1], times[1], plus ? plus[1] : undefined];
+        }
+      }
       if (airports.length < 2 || !row) return;
       const icons = Array.from(sub.querySelectorAll(".baggage-icon")).slice(0, 3).map((i) => i.className || "");
       const has = (kind) => icons.some((c) => c.split(/\s+/).includes(kind + "-image") && c.includes("INCLUDED") && !c.includes("NOT"));   // by class token: "handbag-image" also contains "bag-image"
-      const baggage = [has("backpack") && "Mochila", has("handbag") && "Equipaje de mano", has("bag") && "Equipaje documentado"].filter(Boolean);
+      // No icons in the narrow layout: the same facts as sentences («Incluye una mochila o bolsa», «No incluye equipaje de mano»…).
+      const said = (re) => icons.length === 0 && re.test(body);
+      const baggage = [has("backpack") || said(/(?<!No )incluye una mochila/i) ? "Mochila" : "", has("handbag") || said(/(?<!No )incluye equipaje de mano/i) ? "Equipaje de mano" : "", has("bag") || said(/(?<!No )incluye equipaje para documentar/i) ? "Equipaje documentado" : ""].filter(Boolean);
       legs.push({
         airline: text(sub.querySelector('[data-sfa-id="airline-container"]')), from: airports[0], to: airports[1], depart: row[1], arrive: row[3],
         stops: row[2], days_later: row[4] ? parseInt(row[4], 10) : 0, baggage: baggage.length ? baggage : ["Solo mochila"],
@@ -271,11 +293,18 @@
     (query.airlines || []).forEach((v) => wants.push(["airlines", (i) => { const l = labelOf(i); const w = norm(v); return !!l && !!w && (l === w || l.includes(w) || w.includes(l)); }, v]));
     const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
     const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
+    // The portal answers a click with a loader that stays until the list is redrawn (measured on the live portal on 2026-10-29: the loader shows within 250 ms and the list is redrawn about 10 s later; the only DOM
+    // changes in between are the box itself and the loader). Resuming at the FIRST change read the old, unfiltered list: «solo equipaje de mano» came back with backpack-only options. So: wait for the loader to
+    // show and then to go; a click that makes no request shows none and the wait ends soon. The cap is only a safety.
+    const loaderUp = () => !!document.querySelector(".loader-modal-content, .eva-3-loader, .spinner-circle");
     const redrawn = () => new Promise((resolve) => {
-      const done = () => { observer.disconnect(); clearTimeout(cap); resolve(); };
-      const observer = new MutationObserver(done);
-      const cap = setTimeout(done, 6000);
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      let sawLoader = loaderUp();
+      const finish = () => { observer.disconnect(); clearTimeout(cap); clearTimeout(noLoader); resolve(); };
+      const check = () => { if (loaderUp()) { sawLoader = true; clearTimeout(noLoader); } else if (sawLoader) finish(); };
+      const observer = new MutationObserver(check);
+      const cap = setTimeout(finish, 40000);
+      const noLoader = setTimeout(() => { if (!sawLoader) finish(); }, 1500);
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     });
     const applied = [];
     const missing = [];
@@ -299,9 +328,9 @@
   // Same rules as waitAndExtract: nothing depends on timers, the portal's own render wakes the observer.
   async function waitAndExtractFlights(timeoutMs, options) {
     const opts = options || {};
-    const CLUSTER = ".cluster-container.COMMON";
+    const CLUSTER = ".cluster-container";   // «COMMON» are most of them; the package picker also has «SELECTED» (the combination the portal chose) and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines)
     const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
-    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector('[data-sfa-id="total-desglose-desktop"]') || {}).textContent || "")));
+    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector('[data-sfa-id^="total-desglose"]') || {}).textContent || "")));
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
     const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
@@ -330,13 +359,41 @@
     }
     stage("reading-flights");
     const flights = [];
+    const seen = new Set();
+    let selected = null;
     document.querySelectorAll(CLUSTER).forEach((cluster) => {
       const option = readFlightCluster(cluster);
-      if (option) flights.push(option);
+      if (!option) return;
+      if (!selected && /\bSELECTED\b/.test(cluster.className || "")) selected = option;
+      const key = option.price_total + "|" + option.legs.map((l) => [l.from, l.depart, l.to, l.arrive].join("")).join("/");   // the selected combination also appears as a «COMMON» one
+      if (seen.has(key)) return;
+      seen.add(key);
+      flights.push(option);
     });
     stage("done");
     if (!flights.length) return { ok: false, reason: "no_results", hint: "hay tarjetas de vuelo pero no pude leerlas", url: location.href };
-    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10), filtering };
+    return { ok: true, hotels: [], flight: [], flights: flights.slice(0, 10), selected, filtering };
+  }
+
+  // What a flight page (or the package's flight picker) looks like right now: counts and a few words, to explain a read that found no options. No cookies, no values of the address.
+  function probeFlights() {
+    const count = (selector) => document.querySelectorAll(selector).length;
+    return {
+      path: location.pathname.slice(0, 40),
+      readyState: document.readyState,
+      clusters: count(".cluster-container"),
+      clustersCommon: count(".cluster-container.COMMON"),
+      prices: count('[data-sfa-id="total-desglose-desktop"]'),
+      subClusters: count(".sub-cluster"),
+      filterBoxes: count('input[name^="inline-filters-"]'),
+      stopsBoxChecked: Array.from(document.querySelectorAll('input[name="inline-filters-stops"]')).filter((i) => i.checked).map((i) => i.value),
+      skeletons: count('[class*="skeleton"], [class*="loading"]'),
+      text: (document.body ? document.body.innerText || "" : "").replace(/\s+/g, " ").slice(0, 160),
+      sample: (() => {   // the first leg as this browser's layout renders it (why a read can fail at one width and not at another)
+        const sub = document.querySelector(".cluster-container .sub-cluster");
+        return sub ? { inner: (sub.innerText || "").replace(/\s+/g, " ").slice(0, 220), width: innerWidth } : { width: innerWidth };
+      })(),
+    };
   }
 
   // What the page looks like right now: used to explain a read that did not finish.
@@ -352,5 +409,109 @@
     };
   }
 
-  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probe };
+  // ---- HotelDO's own quotation (document 55). ONE step per page: each page the walk reaches calls `quoteStep`, which presses the single button that moves it on (the allow-list is `VoyageLib.CLICKS`:
+  // a label is pressed only on the page it belongs to) and says what it did; the portal loads the next page and the content script runs again there. Nothing is typed anywhere: the form's fields
+  // come filled with the agent's own data, and when they do not, the walk stops and says so.
+  // Read from the live portal on 2026-10-29 (the steps up to the trip summary; «Comprar», the form and «Generar» are from earlier readings of the agent's own checkout and are NOT yet run end to end).
+  async function quoteStep(quote, timeoutMs) {
+    const L = root.VoyageLib;
+    const limit = timeoutMs || 30000;
+    const path = location.pathname;
+    const visible = (e) => !!(e.offsetWidth || e.offsetHeight);
+    const text = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+    const until = async (test, ms) => {   // the first truthy answer of `test` (it may be async), or null when the time is up
+      const end = Date.now() + (ms || limit);
+      for (;;) {
+        const v = await test();
+        if (v) return v;
+        if (Date.now() > end) return null;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    };
+    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
+    const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
+    const press = (el, label) => {
+      if (!L.clickAllowed(label, location.pathname)) throw new Error(`pressing «${label}» is not allowed on ${location.pathname.slice(0, 40)}`);
+      el.click();
+    };
+    const buttonsLabeled = (label, scope) => Array.from((scope || document).querySelectorAll("button, a")).filter((e) => visible(e) && text(e) === label);
+    if (challenged()) return { ok: false, reason: "challenge" };
+
+    if (/^\/trip\/accommodations\/results\//.test(path)) {
+      stage("quote-hotel");
+      const cards = () => Array.from(document.querySelectorAll(".accommodation-cluster, .results-cluster-container"));
+      if (!(await until(() => cards().some((c) => (c.querySelector(".main-value, .tertiary-price") || {}).textContent)))) return { ok: false, reason: "no_results" };
+      await new Promise((r) => setTimeout(r, 700));
+      const card = cards().find((c) => L.sameHotel(text(c.querySelector("[class*=accommodation-name]") || {}), quote.hotel));
+      const button = card && buttonsLabeled("Ver detalle", card)[0];
+      if (!button) return { ok: false, reason: "quote_hotel_not_found" };
+      press(button, "Ver detalle");
+      return { ok: true, step: "hotel" };
+    }
+
+    if (/^\/trip\/accommodations\/detail\//.test(path)) {
+      stage("quote-rate");
+      const rates = () => buttonsLabeled("Seleccionar").map((button) => {
+        let up = button;
+        for (let i = 0; i < 8 && up.parentElement; i++) { up = up.parentElement; if (/Final cliente/.test(text(up)) && text(up).length < 900) break; }
+        const t = text(up);
+        const final = /Final cliente\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(t);
+        return { button, final: final ? parseInt(final[1].replace(/,/g, ""), 10) : 0, cancel: /cancelar gratis/i.test(t) };
+      });
+      if (!(await until(() => rates().length))) return { ok: false, reason: "quote_room_not_found" };
+      const rate = L.chooseRate(rates(), quote.freeCancellation);
+      if (!rate) return { ok: false, reason: "quote_room_not_found" };
+      press(rate.button, "Seleccionar");
+      return { ok: true, step: "rate", rate: rate.final };
+    }
+
+    if (/^\/trip\/flight\//.test(path)) {
+      stage("quote-flight");
+      const clusters = () => Array.from(document.querySelectorAll(".cluster-container"));
+      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
+      await new Promise((r) => setTimeout(r, 700));
+      const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option);
+      const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
+      const found = wanted && options.find((x) => x.option === wanted);
+      const next = found && found.cluster.querySelector("buy-button a");
+      if (!next || text(next) !== "Siguiente") return { ok: false, reason: "quote_flight_not_found" };
+      press(next, "Siguiente");
+      return { ok: true, step: "flight", total: wanted.price_total };
+    }
+
+    if (/^\/trips\/xs\//.test(path)) {
+      stage("quote-summary");
+      const total = () => { const m = /Final\s+\d+\s+personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; };
+      if (!(await until(() => total() && buttonsLabeled("Comprar").length))) return { ok: false, reason: "quote_stuck" };
+      const buy = buttonsLabeled("Comprar");
+      if (buy.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
+      const portalTotal = total();
+      press(buy[0], "Comprar");
+      return { ok: true, step: "summary", total: portalTotal };
+    }
+
+    if (/^\/checkout\/[A-Za-z0-9]+\/form$/.test(path)) {
+      stage("quote-form");
+      const open = await until(() => buttonsLabeled("Generar cotización")[0]);
+      if (!open) return { ok: false, reason: "quote_stuck" };
+      press(open, "Generar cotización");
+      const generate = await until(() => buttonsLabeled("Generar")[0], 8000);
+      if (!generate) return { ok: false, reason: "quote_stuck" };
+      let box = generate;
+      for (let i = 0; i < 8 && box.parentElement && box.querySelectorAll("input").length < 2; i++) box = box.parentElement;
+      const fields = Array.from(box.querySelectorAll("input")).filter((i) => visible(i) && !["checkbox", "radio", "hidden", "submit", "button"].includes(i.type));
+      if (fields.some((i) => !i.value.trim())) return { ok: false, reason: "quote_form_empty" };   // the agent's data is not there: nothing is typed for them
+      press(generate, "Generar");
+      stage("quote-created");
+      const url = L.quotationUrl(location.origin, path);
+      // The form's dialog goes away when the portal has made the quotation (and opens it in a new tab). The page is a single-page app that answers 200 for any address, so the fetch only proves the address
+      // is reachable by this session, not that the quotation exists: the dialog closing is the sign of it.
+      if (!(await until(() => !generate.isConnected || !visible(generate), 20000))) return { ok: false, reason: "quote_not_created" };
+      const reachable = await until(async () => { try { return (await fetch(url, { credentials: "same-origin" })).ok; } catch (e) { return false; } }, 10000);
+      return reachable ? { ok: true, step: "quote", done: true, quote_url: url } : { ok: false, reason: "quote_not_created" };
+    }
+    return { ok: false, reason: "wrong_page", url: path.slice(0, 60) };
+  }
+
+  root.VoyagePage = { resolveCity, waitAndExtract, waitAndExtractFlights, applyFlightFilters, readFares, probeFlights, probe, quoteStep };
 })(typeof globalThis !== "undefined" ? globalThis : this);

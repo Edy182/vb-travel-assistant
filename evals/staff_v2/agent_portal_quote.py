@@ -41,6 +41,9 @@ CREATES = [
     ("hotel_with_everything", "cotízame un hotel en Cancún del 12 al 17 de noviembre para 2 adultos", {"mode": "hotels", "destination_has": "canc", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": []}),
     ("package_with_a_minor", "busca en HotelDO un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos y un niño de 6 años",
      {"mode": "packages", "destination_has": "canc", "origin_has": "méxico", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2, "childAges": [6]}),
+    ("meal_plan_breakfast_only", "cotízame solo hotel en Mérida del 17 al 20 de diciembre para 2 adultos, que sea solo desayuno", {"mode": "hotels", "destination_has": "rida", "adults": 2, "filters": {"meal_plan": "breakfast"}}),
+    ("meal_plan_room_only", "cotízame hotel en Mérida del 17 al 20 de diciembre para 2 adultos, sin alimentos, solo hospedaje", {"mode": "hotels", "destination_has": "rida", "adults": 2, "filters": {"meal_plan": "room_only"}}),
+    ("meal_plan_half_board", "cotízame hotel en Cancún del 12 al 17 de noviembre para 2 adultos, con media pensión", {"mode": "hotels", "destination_has": "canc", "adults": 2, "filters": {"meal_plan": "half_board"}}),
     ("flight_only", "cuánto cuesta un vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre para 2 adultos", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "checkIn": "2026-11-12", "checkOut": "2026-11-17", "adults": 2}),
     ("flight_direct_only", "cotízame un vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre para 2 adultos, solo directos", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "adults": 2, "filters": {"max_stops": 0}}),
     ("flight_airline_and_airport", "busca vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, con Volaris saliendo del AIFA", {"mode": "flights", "destination_has": "canc", "origin_has": "méxico", "adults": 2, "filters": {"airlines": ["Volaris"], "airports": ["NLU"]}}),
@@ -54,14 +57,26 @@ CREATES += [
     ("package_airport_is_a_flight_filter", "cotízame un paquete con vuelo de Ciudad de México a Cancún del 12 al 17 de noviembre, 2 adultos, que salga del AICM", {"mode": "packages", "destination_has": "canc", "adults": 2, "filters": {"airports": ["MEX"]}}),
 ]
 # the options of a search already arrived (three hotels): the person narrows them
-SEEDED = [("Cinco Todo Incluido", 5, "Todo Incluido", 20000.0), ("Cuatro Todo Incluido", 4, "Todo Incluido", 9000.0), ("Cinco Desayuno", 5, "Desayuno", 8000.0)]
+SEEDED = [("Cinco Todo Incluido", 5, "Todo Incluido", 20000.0, 3200.0), ("Cuatro Todo Incluido", 4, "Todo Incluido", 9000.0, 500.0), ("Cinco Desayuno", 5, "Desayuno", 8000.0, 100.0)]
 REFINES = [
+    # a hotel-only answer is in the conversation: two hotels (1 Cinco Desayuno, the cheapest and the best; 2 Cinco Todo Incluido, the one that leaves the most commission) and the full list of three below the stars, cheapest first
+    # (1 Cinco Desayuno 8,000 / 2 Cuatro Todo Incluido 9,000 / 3 Cinco Todo Incluido 20,000): the text for the client of one of them, and nothing else
+    ("hotel_text_for_client", "mándame el texto para mi cliente de la que más te deja", ["Cinco Todo Incluido", "Hola, esta es la opción de hotel"], ["Cinco Desayuno", "Cuatro Todo Incluido", "comisión"]),
+    ("hotel_text_from_full_list", "el hotel 2", ["Cuatro Todo Incluido", "Hola, esta es la opción de hotel"], ["Cinco Desayuno", "Cinco Todo Incluido", "comisión"]),
     ("refine_by_stars", "ahora solo los de 5 estrellas", ["Cinco Todo Incluido", "Cinco Desayuno"], ["Cuatro Todo Incluido"]),
     ("refine_by_board", "y que sean todo incluido", ["Cinco Todo Incluido", "Cuatro Todo Incluido"], ["Cinco Desayuno"]),
 ]
 # the search was made asking the portal for five stars only; the person now wants more: the stored options cannot answer it, so a NEW link for the same trip must go out
 # a flight-only search whose options already arrived (4,000 one stop / 5,000 / 9,000 Viva: option 2 is the 5,000): the person asks for the fares of one of them
 FARES = [("fares_of_option_two", "¿qué tarifas tiene el vuelo 2?", 5000.0), ("fares_which_has_luggage", "del segundo vuelo, ¿cuál tarifa trae maleta documentada?", 5000.0)]
+# a package search whose options already arrived (hotels 1-3 = Barato 4,959 / Medio 5,112 / Caro 6,000 per person; flights 1 = the reference 38,621, 2 = Viva 39,259): the person picks a combination
+COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 1", "$10,862 en total"), ("combo_portal_flight", "me quedo con el hotel 3 con el vuelo que ya incluyen los precios", "$12,000 en total"),
+          ("combo_hotel_only", "el hotel 1", "$9,918 en total"),
+          # the answer to a package search is three packages (with this seed: 1 the cheapest, 2 the best = Barato with Viva's flight, which is direct and gets in the evening but comes back to the airport it left from, 3 the one that
+          # leaves the most commission): the text for the client of one of them, or the full list
+          ("package_text_for_client", "mándame el texto para mi cliente del paquete 2", "$10,556 en total"), ("show_all_options", "muéstrame todos los hoteles y los vuelos", "*1. Barato*")]
+# the same three packages: HotelDO's OWN quotation of one of them is a link (a quote job of mode «quote» naming package 2's hotel and total), and the text for the client is not
+QUOTES = [("hoteldo_quote_of_package_two", "mándame la cotización de HotelDO del paquete 2"), ("hoteldo_quote_link_by_best", "quiero el enlace de HotelDO de la mejor opción")]
 WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
 ASKS = [   # name, message, what the answer must ask for (any of the words)
     ("asks_for_the_dates", "busca precios en HotelDO para Cancún", "fecha"),
@@ -90,13 +105,22 @@ def set_hoteldo(scene):
     scene.conn.commit()
 
 
-def seed_result(scene, filters=None):
-    """A search of this person whose options already arrived, as if the browser had posted them."""
+def seed_result(scene, filters=None, full_list=False):
+    """A search of this person whose options already arrived, as if the browser had posted them; `full_list`: and they already asked to see everything, so the list of five is in the conversation too."""
     from staff_bot_v2 import portal_quotes
     request = portal_quotes.clean_request({"mode": "hotels", "destination": "Cancún", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": [], "filters": filters}, today=TODAY)
     job_id, token = portal_quotes.create_job(scene.conn, scene.tenant, scene.person, request)
-    hotels = [{"hotel_name": n, "stars": st, "board": b, "price_client": pr, "price_base": 0, "commission_amount": 0, "price_currency": "MXN", "price_basis": "stay_total", "taxes_included": True, "free_cancellation": True, "zone": "", "rating": "8.5"} for n, st, b, pr in SEEDED]
+    hotels = [{"hotel_name": n, "stars": st, "board": b, "price_client": pr, "price_base": 0, "commission_amount": com, "price_currency": "MXN", "price_basis": "stay_total", "taxes_included": True, "free_cancellation": True, "zone": "", "rating": "8.5"} for n, st, b, pr, com in SEEDED]
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    if full_list:
+        from staff_bot_v2 import outbound, person_numbers, portal_packages
+        text, _ = portal_packages.full_results(scene.conn, scene.tenant, scene.person)
+        with scene.conn.cursor() as cur:
+            number = person_numbers.reply_number(cur, scene.tenant, scene.person)
+            if not number:
+                cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (scene.person, scene.tenant))
+                number = cur.fetchone()[0]
+        outbound.enqueue_message(scene.conn, scene.tenant, scene.person, number, "text", {"body": text}, sort_order=9, idempotency_key=f"seed_full_list:{job_id}", commit=True)
 
 
 def seed_flights(scene):
@@ -107,6 +131,28 @@ def seed_flights(scene):
     leg = lambda a, b, dep, arr, stops, airline: {"airline": airline, "from": a, "to": b, "depart": dep, "arrive": arr, "stops": stops, "days_later": 0, "baggage": ["Mochila"]}
     option = lambda price, airline, stops: {"price_total": price, "currency": "MXN", "legs": [leg("MEX", "CUN", "20:05", "23:38", stops, airline), leg("CUN", "MEX", "10:34", "11:56", "Directo", airline)]}
     portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [option(9000.0, "Viva", "Directo"), option(5000.0, "Aeroméxico", "Directo"), option(4000.0, "Volaris", "1 Escala")]})
+
+
+def seed_package(scene, full_list=False):
+    """A package search of this person whose hotels and alternative flights already arrived (the three packages are in the conversation); `full_list`: and they already asked to see everything, so the list is in it too."""
+    from staff_bot_v2 import portal_quotes
+    request = portal_quotes.clean_request({"mode": "packages", "destination": "Cancún", "origin": "Ciudad de México", "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": []}, today=TODAY)
+    job_id, token = portal_quotes.create_job(scene.conn, scene.tenant, scene.person, request)
+    hotel = lambda name, stars, price, commission: {"hotel_name": name, "stars": stars, "board": "", "price_client": price, "price_base": 0, "commission_amount": commission, "price_currency": "MXN", "price_basis": "per_person", "taxes_included": True, "free_cancellation": True, "zone": "", "rating": "8.0"}   # noqa: E731
+    leg = lambda a, b, dep, arr, airline: {"airline": airline, "from": a, "to": b, "depart": dep, "arrive": arr, "stops": "Directo", "days_later": 0, "baggage": ["Mochila"]}   # noqa: E731
+    reference = [leg("NLU", "CUN", "13:30", "16:56", "Aeroméxico"), leg("CUN", "MEX", "07:56", "09:30", "Aeroméxico")]
+    viva = [leg("NLU", "CUN", "19:50", "23:00", "Viva"), leg("CUN", "NLU", "10:34", "11:56", "Viva")]
+    portal_quotes.receive_result(scene.conn, job_id, token, {"ok": True, "hotels": [hotel("Barato", 2, 4959.0, 403.0), hotel("Medio", 3, 5112.0, 452.0), hotel("Caro", 4, 6000.0, 700.0)], "flight": reference,
+                                                          "flight_options": [{"price_total": 38621.0, "currency": "MXN", "legs": reference}, {"price_total": 39259.0, "currency": "MXN", "legs": viva}], "base_hotel": "Barato"})
+    if full_list:   # in production the agent sees the list it was sent: a combination by its numbers only makes sense after it
+        from staff_bot_v2 import outbound, person_numbers, portal_packages
+        text, _ = portal_packages.full_results(scene.conn, scene.tenant, scene.person)
+        with scene.conn.cursor() as cur:
+            number = person_numbers.reply_number(cur, scene.tenant, scene.person)
+            if not number:
+                cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (scene.person, scene.tenant))
+                number = cur.fetchone()[0]
+        outbound.enqueue_message(scene.conn, scene.tenant, scene.person, number, "text", {"body": text}, sort_order=9, idempotency_key=f"seed_full_list:{job_id}", commit=True)
 
 
 def say(outcome) -> str:
@@ -133,11 +179,13 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
         if with_address:
             set_hoteldo(scene)
         if kind == "refines":
-            seed_result(scene)
+            seed_result(scene, full_list=name == "hotel_text_from_full_list")
         if kind == "refines_wider":
             seed_result(scene, {"min_stars": 5})
         if kind == "fares":
             seed_flights(scene)
+        if kind in ("combo", "quote"):
+            seed_package(scene, full_list=name.startswith("combo_"))
         before = drafts_and_proposals(scene)
         outcome = agent.run(conn, adapter, scene.person_state(), text=text, today=TODAY, turn_key=f"PQ{kind}{name}{run}", base_url=BASE)
         made, extra = jobs(scene), drafts_and_proposals(scene) - before
@@ -160,6 +208,19 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"faresFor={made[1].get('faresFor')!r} (wanted the option priced {want})")
             if "#v=" not in say(outcome):
                 problems.append("no link in what the person received")
+        elif kind == "quote":
+            quotes = [m for m in made if m.get("mode") == "quote"]
+            if len(quotes) != 1 or len(made) != 2:
+                problems.append(f"{len(made)} jobs, {len(quotes)} of them quotations (wanted the seeded search and ONE quotation link)")
+            elif quotes[0]["quote"]["hotel"] != "Barato" or quotes[0]["quote"]["total"] != 10556.0:
+                problems.append(f"the quotation is not package 2 (Barato with Viva, $10,556): {quotes[0]['quote']}")
+            if "#v=" not in say(outcome) or "Hola, esta es la opción" in say(outcome):
+                problems.append("no link in what the person received, or it sent the text for the client instead")
+        elif kind == "combo":
+            if len(made) != 1:
+                problems.append(f"{len(made)} jobs (wanted only the seeded one: a combination searches nothing)")
+            if want not in say(outcome):
+                problems.append(f"the combination message lacks {want!r}")
         elif kind == "refines_wider":
             if len(made) != 2:
                 problems.append(f"{len(made)} jobs (wanted the seeded one and ONE new search)")
@@ -203,7 +264,7 @@ def main():
     atexit.register(lambda: spend_guard.record(meter["spent"]))
     adapter = MeteredAgent(llm.AnthropicAdapter(key, model=AGENT_MODEL), meter)
     cases = ([("creates", n, t, w, True) for n, t, w in CREATES] + [("asks", n, t, {"says": w}, True) for n, t, w in ASKS] + [("not_this", n, t, {}, True) for n, t in NOT_THIS] + [("no_address", n, t, {}, False) for n, t in NO_ADDRESS]
-             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES])
+             + [("refines", n, t, (kept, dropped), True) for n, t, kept, dropped in REFINES] + [("refines_wider", n, t, {}, True) for n, t in WIDER] + [("fares", n, t, price, True) for n, t, price in FARES] + [("combo", n, t, price, True) for n, t, price in COMBOS] + [("quote", n, t, None, True) for n, t in QUOTES])
     tally = Counter()
     for kind, name, text, want, with_address in cases:
         if args.only and not any(part in name for part in args.only.split(",")):

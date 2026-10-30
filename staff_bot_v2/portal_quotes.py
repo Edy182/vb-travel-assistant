@@ -27,6 +27,7 @@ from urllib.parse import urlsplit
 from psycopg.types.json import Jsonb
 
 from staff_bot_v2 import outbound, person_numbers, wording
+from staff_bot_v2 import portal_format as fmt
 
 JOB_TTL = timedelta(minutes=30)
 MAX_OPEN_JOBS = 5            # per person: more is a loop or an abuse, not a use
@@ -43,7 +44,15 @@ FAILURES = {
     "wrong_page": "No pude llegar a la página de resultados de HotelDO. Vuelve a tocar el enlace.",
     "error": "No pude leer los resultados de HotelDO. Vuelve a tocar el enlace o pídeme otra búsqueda.",
     "fare_option_not_found": "No encontré ese vuelo en el portal (la lista puede haber cambiado) o no ofrece otras tarifas. Pídeme la búsqueda otra vez.",
+    # the walk to HotelDO's own quotation (document 55): where it stopped
+    "quote_hotel_not_found": "No encontré ese hotel en la lista del portal (cambió el orden o ya no está), así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
+    "quote_room_not_found": "No encontré la tarifa de ese hotel en el portal, así que no armé la cotización de HotelDO.",
+    "quote_flight_not_found": "No encontré ese vuelo entre las opciones del portal, así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
+    "quote_form_empty": "El formulario de cotización de HotelDO no trae tus datos de agente. Llénalo tú en el portal y toca Generar.",
+    "quote_not_created": "Toqué Generar pero HotelDO no mostró la cotización. Revisa «Mis cotizaciones» en el portal por si sí se creó.",
+    "quote_stuck": "El portal no avanzó como esperaba y detuve el recorrido. No se compró nada. Vuelve a tocar el enlace o hazla a mano en el portal.",
 }
+QUOTATION_URL = re.compile(r"https://([a-z0-9][a-z0-9-]*\.e-agencias\.com)/quotations/(PR[A-Za-z0-9]{10,80})")   # the public page HotelDO makes for a quotation (seen on 2026-10-29: the id of the checkout it came from)
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
 
@@ -75,7 +84,7 @@ def _day(value) -> date | None:
 # (in a package they belong to the flight of each combination, which the list cards do not show) and BEING ON THE BEACH: the portal says it with a code in its data («PDBEACH», «Propiedad directamente en la playa»), not on the card;
 # the card's own text misses most beachfront hotels (checked 2026-10-28: «Secrets Playa Blanca», «Le Blanc», «St. Regis» and «Moon Palace» have the code and a card that says only «Costa Mujeres», «Plaza» or «Cerca de la playa»). It comes back when the browser reads that data (document 55).
 FLIGHT_FILTER_KEYS = ("max_stops", "airlines", "airports", "baggage")   # the filters of a FLIGHT-ONLY search (the sidebar of the portal's flight page)
-FILTER_KEYS = ("min_stars", "all_inclusive", "max_total", "min_rating", "free_cancellation", "pay_in_installments", *FLIGHT_FILTER_KEYS)
+FILTER_KEYS = ("min_stars", "all_inclusive", "meal_plan", "max_total", "min_rating", "free_cancellation", "pay_in_installments", *FLIGHT_FILTER_KEYS)
 MAX_FLIGHTS = 10                   # the portal shows ten options per page of a flight search
 FILTERS_NOT_FOR_FLIGHTS = "Esos filtros son de hotel y no aplican a una búsqueda de solo vuelo."
 FLIGHT_FILTERS_NOT_HERE = "No puedo filtrar por escalas, aerolínea, aeropuerto ni equipaje en una búsqueda de solo hotel: revísalo en el portal."
@@ -87,6 +96,9 @@ RESULT_FRESH = timedelta(hours=6)   # a result older than this is not re-filtere
 # of the first 21. Only these four parameters and only these values are ever sent: the link is built here and the extension refuses anything else.
 PORTAL_STARS = ("2", "3", "4", "5")
 PORTAL_MEAL_PLANS = ("A", "B", "H", "M")      # A all inclusive, B breakfast, H lodging only, M half board (the portal's own labels)
+# The portal's «Alimentación» filter has five options (read on the live portal, 2026-10-29): All inclusive, Desayuno, Pensión completa, Media pensión, Sólo hospedaje. The person's key -> the portal's code. Full board has no code
+# here: it was never read from the address bar, so it stays with `apply_filters`. A hotel with no meal plan shows nothing on its card (it is «sólo hospedaje»).
+MEAL_PLANS = {"breakfast": "B", "half_board": "M", "room_only": "H", "full_board": None}
 PORTAL_RATING = (6, 7, 8, 9)                  # «6 o más» ... «9 o más»
 PORTAL_INSTALLMENTS = "prepaid_installments"  # «pagar a meses»: read from the address bar on 2026-10-28; it CHANGES the price (the same hotel went from $20,560 to $21,788, about 6 % more: the financed price)
 NO_INSTALLMENTS_IN_PACKAGES = "No puedo filtrar por pagar a meses en paquetes: revísalo en el portal."   # the parameter was only tried on the hotel-only route
@@ -97,7 +109,8 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
     """The parameters of the portal's address for these filters, as lists of values. What the portal cannot filter (an exact rating such as 8.5, anything in a package that was not checked) stays with
     `apply_filters`, which always runs on what arrives, so the message is right even if a parameter is ignored. «Cheapest first» is always asked.
     The budget and free cancellation were read from the address bar and tried on the HOTEL-ONLY route (2026-10-28: `&total_price_range=0-40000` kept every result under 40,000, the portal moving the minimum to its
-    cheapest; `&roompack_tags=free_cancellation`). On the package pages the price is per person and nobody has checked either parameter, so there they stay with `apply_filters`."""
+    cheapest; `&roompack_tags=free_cancellation`). Free cancellation was checked on the PACKAGE route too (2026-10-29: 21 of 21 hotels with «Reserva flexible» against 10 of 21 without it), so it goes in both; the budget
+    is not checked on the package pages (the price there is per person), so it stays with `apply_filters` there."""
     filters = filters or {}
     if mode == "flights":   # the flight page filters through its own signed requests, not through its address (read 2026-10-28): the link carries WHAT to tick in its sidebar, by the checkboxes' own values
         flight_query: dict = {}
@@ -111,11 +124,11 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
             flight_query["baggage"] = [filters["baggage"]]
         return flight_query
     query: dict = {}
+    if filters.get("free_cancellation") and mode in ("hotels", "packages"):
+        query["roompack_tags"] = ["free_cancellation"]
     if mode == "hotels":
         if filters.get("max_total") is not None:
             query["total_price_range"] = [f"0-{int(filters['max_total'])}"]
-        if filters.get("free_cancellation"):
-            query["roompack_tags"] = ["free_cancellation"]
         if filters.get("pay_in_installments"):
             query["payment_type"] = [PORTAL_INSTALLMENTS]
     stars = filters.get("min_stars")
@@ -123,6 +136,8 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
         query["stars"] = [s for s in PORTAL_STARS if int(s) >= stars]
     if filters.get("all_inclusive"):
         query["meal_plans"] = ["A"]
+    elif MEAL_PLANS.get(filters.get("meal_plan")):
+        query["meal_plans"] = [MEAL_PLANS[filters["meal_plan"]]]
     rating = filters.get("min_rating")
     if rating is not None:
         floor = [r for r in PORTAL_RATING if r <= rating]
@@ -132,10 +147,18 @@ def portal_query(filters: dict | None, mode: str = "hotels") -> dict:
     return query
 
 
-def query_covers(stored: dict, needed: dict) -> bool:
+HOTEL_PAGE = 20   # the cards the portal renders on load (the extension reads them without scrolling: 20 or 21 were seen on 2026-10-28 and 29): a result this big may be only the first page of more
+FLIGHT_PAGE = MAX_FLIGHTS
+
+
+def query_covers(stored: dict, needed: dict, *, complete: bool = True) -> bool:
     """Can the result stored from a search made with `stored` answer filters that need `needed`? Only if every constraint the portal applied then is still wanted now, at least as narrowly: a wider filter would
-    need options the portal never sent. The payment type is not a narrowing: it changes the PRICES, so the stored result answers only a request that asks for exactly the same one."""
+    need options the portal never sent. The payment type is not a narrowing: it changes the PRICES, so the stored result answers only a request that asks for exactly the same one.
+    `complete`: the stored result holds EVERY option the portal has for that search. When it is only the first page (the cheapest ones), a narrower filter applied in code would miss what the portal would put on that
+    page (the 5-star hotels are not among the 20 cheapest of all), so only the very same constraints are answered from it; anything else is a new search."""
     if ("payment_type" in stored) != ("payment_type" in needed):
+        return False
+    if not complete and {k: v for k, v in stored.items() if k != "sorting"} != {k: v for k, v in needed.items() if k != "sorting"}:
         return False
     for key, values in stored.items():
         if key == "sorting":
@@ -172,6 +195,12 @@ def clean_filters(raw) -> dict:
     for switch in ("all_inclusive", "free_cancellation", "pay_in_installments"):
         if raw.get(switch) is True:
             out[switch] = True
+    if raw.get("meal_plan") is not None:
+        if raw["meal_plan"] not in MEAL_PLANS:
+            raise PortalQuoteError("El plan de alimentos debe ser desayuno, media pensión, pensión completa o solo hospedaje (todo incluido es otro filtro).")
+        if out.get("all_inclusive"):
+            raise PortalQuoteError("Elige un solo plan de alimentos: todo incluido, desayuno, media pensión, pensión completa o solo hospedaje.")
+        out["meal_plan"] = raw["meal_plan"]
     if raw.get("max_total") is not None:
         budget = _plain_number(raw["max_total"], 1, 10_000_000)
         if budget is None:
@@ -225,6 +254,8 @@ def describe_filters(filters: dict) -> str:
         parts.append("5 estrellas" if filters["min_stars"] == 5 else f"{filters['min_stars']} estrellas o más")
     if filters.get("all_inclusive"):
         parts.append("todo incluido")
+    if filters.get("meal_plan"):
+        parts.append({"breakfast": "solo desayuno", "half_board": "media pensión", "full_board": "pensión completa", "room_only": "sin alimentos (solo hospedaje)"}[filters["meal_plan"]])
     if "max_total" in filters:
         parts.append(f"hasta ${round(filters['max_total']):,} en total")
     if "min_rating" in filters:
@@ -253,19 +284,21 @@ def _plain(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text or "") if unicodedata.category(c) != "Mn").lower().strip()
 
 
-def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
-    """The options that meet the filters code can check on what arrived: the stops, the airline (any leg) and the airport of departure. The luggage is NOT checked here: the page shows the icons of the selected row only, and the portal's own
-    luggage filter answers for every alternative, so it is trusted (and a luggage filter the stored result lacks always needs a new search)."""
-    def stops_of(text: str) -> int | None:
-        if re.search(r"directo", text or "", re.I):
-            return 0
-        found = re.search(r"\d+", text or "")
-        return int(found.group()) if found else None
+def describe_all_filters(filters: dict) -> str:
+    """What the link message says it will apply: the hotel filters and, apart, the flight ones."""
+    hotel = describe_filters({k: v for k, v in filters.items() if k not in FLIGHT_FILTER_KEYS})
+    flight = describe_flight_filters({k: v for k, v in filters.items() if k in FLIGHT_FILTER_KEYS})
+    return ", ".join(x for x in (hotel, f"vuelo: {flight}" if flight else "") if x)
 
+
+def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
+    """The options that meet the filters code can check on what arrived: the stops, the airline (any leg), the airport of departure and the luggage. The luggage is what the page showed of each leg (the icons, or the sentences of the
+    narrow layout): a leg that SAYS it lacks the asked luggage fails; a leg whose luggage was not read passes, because the portal's own filter answered for it. It matters for the flight a package's prices include: the portal
+    pins it on top of its picker even when it does not have the luggage that was ticked (checked on the live portal, 2026-10-29). A luggage filter the stored result lacks still needs a new search."""
     def meets(option: dict) -> bool:
         if "max_stops" in filters:
             for leg in option["legs"]:
-                n = stops_of(leg["stops"])
+                n = fmt.stops_of(leg["stops"])
                 if n is None or n > filters["max_stops"]:
                     return False
         if filters.get("airlines"):
@@ -274,27 +307,43 @@ def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
                 return False
         if filters.get("airports") and option["legs"][0]["from"] not in filters["airports"]:
             return False
+        if filters.get("baggage"):
+            for leg in option["legs"]:
+                kinds = fmt.baggage_kinds(leg.get("baggage"))
+                if kinds is not None and filters["baggage"] not in kinds:
+                    return False
         return True
 
     return [o for o in options if meets(o)]
 
 
+def _board_is(board: str, plan: str) -> bool:
+    """Is this card's meal plan the one asked for? The card's wording, as the extension normalises it («Desayuno», «Media Pension», «Pension Completa»); a hotel with no meal plan shows nothing (or says so)."""
+    plain = _plain(board)
+    if plan == "breakfast":
+        return plain.startswith("desayuno")
+    if plan == "half_board":
+        return "media pension" in plain
+    if plan == "full_board":
+        return "pension completa" in plain
+    return plain == "" or any(word in plain for word in ("hospedaje", "alojamiento", "sin comidas", "sin alimentos", "solo habitacion"))
+
+
 def apply_filters(hotels: list[dict], filters: dict, *, adults: int, minors: int) -> tuple[list[dict], list[str]]:
-    """The cards that meet EVERY filter, and notes for what could not be applied. The budget is for the whole party: a hotel-only price already is; a package price is per person, so it is multiplied by the adults,
-    and with minors (priced differently by the portal) it cannot be told, so that one filter is skipped and the note says so."""
+    """The cards that meet EVERY filter, and notes for what could not be applied. The budget is for the whole party: a hotel-only price already is; a package price is per person, so it is multiplied by everybody
+    who travels (with minors the portal's price per person is the party's average, so adults + minors times it is the party's total: checked on the live portal on 2026-10-29)."""
     notes: list[str] = []
     budget = filters.get("max_total")
-    if budget is not None and minors and any(h["price_basis"] == "per_person" for h in hotels):
-        notes.append("Con menores no puedo filtrar por presupuesto en paquetes (el portal les cobra distinto).")
-        budget = None
 
     def meets(h: dict) -> bool:
         if "min_stars" in filters and h["stars"] < filters["min_stars"]:
             return False
+        if filters.get("meal_plan") and not _board_is(h["board"], filters["meal_plan"]):
+            return False
         if filters.get("all_inclusive") and h["board"] != "Todo Incluido":   # «Todo Incluido (opcional)» is an upgrade, not what is quoted
             return False
         if budget is not None:
-            party_total = h["price_client"] * (adults if h["price_basis"] == "per_person" else 1)
+            party_total = h["price_client"] * (adults + minors if h["price_basis"] == "per_person" else 1)
             if party_total > budget:
                 return False
         if "min_rating" in filters and (h.get("rating") is None or h["rating"] < filters["min_rating"]):
@@ -381,11 +430,17 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
 
 def build_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
     """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server)."""
-    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query", "portal_host")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
     if request.get("flight_query"):
         payload["flightQuery"] = request["flight_query"]
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"https://{host}/#v={encoded}"
+
+
+def build_open_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
+    """The link the bot sends: the same search as `build_link`, behind the page that opens it in Firefox (`open_link`). The payload keeps travelling in the fragment, so no server sees it."""
+    plain = build_link(host, job_id, token, request, base_url)
+    return f"{base_url.rstrip('/')}/abrir/{host}#v={plain.split('#v=', 1)[1]}"
 
 
 # ----------------------------------------------------------------------------- the result
@@ -472,6 +527,12 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if raw.get("ok") is not True:
         reason = raw.get("reason")
         return {"ok": False, "reason": reason if reason in FAILURES else "error"}
+    if mode == "quote":   # the address of the quotation HotelDO made, and the total the portal showed for the trip
+        url = raw.get("quote_url")
+        if not isinstance(url, str) or not QUOTATION_URL.fullmatch(url):
+            raise PortalQuoteError("resultado inválido")
+        total = raw.get("total")
+        return {"ok": True, "hotels": [], "flight": [], "quote": {"url": url, "total": _number(total, 1, 10_000_000) if total is not None else None}}
     if mode == "flights" and raw.get("fares") is not None:   # the fares of ONE flight (document 55): the extension opened its fare dialog and read the cards
         return {"ok": True, "hotels": [], "flight": [], "flights": [], "fares": _fares(raw["fares"])}
     if mode == "flights":
@@ -502,18 +563,9 @@ def _money(amount: float, currency: str) -> str:
     return f"${round(amount):,} {currency}"
 
 
-def _option_lines(option: dict, total_line: str) -> list[str]:
-    lines = []
-    for j, leg in enumerate(option["legs"]):
-        label = "Ida" if j == 0 else "Regreso"
-        later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
-        stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
-        lines.append(f"   {label}: {leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
-    baggage = option["legs"][0]["baggage"]
-    if baggage:
-        lines.append("   Equipaje: " + ", ".join(baggage).lower())
-    lines.append(total_line)
-    return lines
+def _amount(amount: float, currency: str) -> str:
+    """«$16,605» for pesos, with the currency only when it is not pesos."""
+    return f"${round(amount):,}" + ("" if currency == "MXN" else f" {currency}")
 
 
 def _render_fares(request: dict, result: dict) -> str:
@@ -521,21 +573,22 @@ def _render_fares(request: dict, result: dict) -> str:
     fares, adults, minors = result["fares"], request["adults"], len(request["childAges"])
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {minors} menor{'' if minors == 1 else 'es'}" if minors else "")
     sig = request["faresFor"]
-    airline = " / ".join(dict.fromkeys(leg.get("airline") for leg in sig["legs"] if leg.get("airline"))) or "Vuelo"
-    first = sig["legs"][0]
-    lines = [f"Tarifas del vuelo de {airline} ({first['from']} {first['depart']} → {first['to']} {first['arrive']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])}, {who}):", ""]
+    legs = sig["legs"]
+    lines = [f"*Tarifas del vuelo de {fmt.airlines_of(legs)}*", f"{_date_range(request['checkIn'], request['checkOut'])} ({who})"]
+    for i, leg in enumerate(legs):
+        lines.append(fmt.leg_line({**leg, "days_later": leg.get("days_later", 0)}, "Ida" if i == 0 else "Vuelta", fmt.day_label(request["checkIn"] if i == 0 else request["checkOut"])))
     for i, item in enumerate(fares["items"], start=1):
-        cabin = f" · {item['cabin']}" if item["cabin"] else ""
-        lines.append(f"{i}) {item['name']}{cabin}")
+        cabin = f", {item['cabin']}" if item["cabin"] else ""
+        lines += ["", f"*{i}. {item['name']}{cabin}*"]
         if minors:
-            lines.append("   Ya incluida en el precio del vuelo" if not item["extra"] else f"   +{_money(item['extra'], fares['currency'])} por persona sobre el precio del vuelo")
+            lines.append("💰 Ya incluida en el precio del vuelo" if not item["extra"] else f"💰 +{_money(item['extra'], fares['currency'])} por persona sobre el precio del vuelo")
         else:
             total = fares["base_total"] + item["extra"] * adults
-            lines.append(f"   Total {_money(total, fares['currency'])}" + (f" (+{_money(item['extra'], fares['currency'])} por persona)" if item["extra"] else " (la tarifa del precio de la lista)"))
-        lines.append("   Equipaje incluido: " + (", ".join(item["baggage"]).lower() if item["baggage"] else "solo lo que cabe bajo el asiento (mochila)"))
+            lines.append(f"💰 {_money(total, fares['currency'])} en total" + (f" (+{_money(item['extra'], fares['currency'])} por persona)" if item["extra"] else " (la tarifa del precio de la lista)"))
+        lines.append(fmt.baggage_line(item["baggage"]) or "🎒 Solo mochila")   # a fare that lists nothing includes only what fits under the seat
     if minors:
-        lines.append("\n(El total con menores se confirma al reservar.)")
-    lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
+        lines += ["", "(El total con menores se confirma al reservar.)"]
+    lines += ["", "Precio vigente hoy; se confirma al reservar. Los boletos de avión no son reembolsables."]
     return "\n".join(lines)
 
 
@@ -543,20 +596,81 @@ def _render_flights(request: dict, result: dict) -> str:
     """The options of a flight-only search as the person reads them: cheapest first, the portal's final price for the whole party (read 2026-10-28: 2 adults, MXN$6,687 = the price per adult plus taxes, twice)."""
     adults, children = request["adults"], len(request["childAges"])
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
-    lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])} ({who}):", ""]
+    lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])} ({who}):"]
+    from staff_bot_v2 import portal_flights
     filters = request.get("filters") or {}
-    options = apply_flight_filters(result["flights"], filters) if filters else result["flights"]
+    options, why = portal_flights.eligible(request, result)
+    if why == "airports":   # leaves from the asked airports (or city) and comes back to them (MEX and AIFA are both Ciudad de México; Toluca is not)
+        label = fmt.asked_airports(request)[1]
+        return "\n".join(lines + ["", f"Ninguno de los vuelos del portal sale de {label} y regresa a {label}: revísalos en el portal."])
     if filters:
         counted = f" De {len(result['flights'])} opciones, {len(options)} cumplen." if len(options) != len(result["flights"]) else ""
-        lines[1:1] = [f"Filtros: {describe_flight_filters(filters)}.{counted}"]
+        lines.append(f"Filtros: {describe_flight_filters(filters)}.{counted}")
         if not options:
-            return "\n".join(lines[:-1] + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a buscar."])
+            return "\n".join(lines + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a buscar."])
+    origin = fmt.main_origin(result)
     for i, option in enumerate(sorted(options, key=lambda f: f["price_total"])[:OPTIONS_SHOWN], start=1):
-        airlines = " / ".join(dict.fromkeys(leg["airline"] for leg in option["legs"] if leg["airline"])) or "Vuelo"
-        lines.append(f"{i}) {airlines}")
-        lines += _option_lines(option, f"   Total {_money(option['price_total'], option['currency'])} ({who})")
-    lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
+        lines += ["", f"*{i}. {fmt.header(option['legs'])}*", f"💰 {_money(option['price_total'], option['currency'])} en total"] + fmt.flight_lines(option["legs"], request["checkIn"], request["checkOut"], origin=origin)
+    lines += ["", "Precio vigente hoy; se confirma al reservar. Los boletos de avión no son reembolsables."]
     return "\n".join(lines)
+
+
+MESSAGE_BREAK = "\n\n\u241e\n\n"   # separates the messages of one answer when they travel as a single text (refining)
+
+
+def _date_range(check_in: str, check_out: str) -> str:
+    first, last = date.fromisoformat(check_in), date.fromisoformat(check_out)
+    if (first.year, first.month) == (last.year, last.month):
+        return f"{first.day} al {last.day} de {MONTHS[last.month - 1]} de {last.year}"
+    if first.year == last.year:
+        return f"{first.day} de {MONTHS[first.month - 1]} al {last.day} de {MONTHS[last.month - 1]} de {last.year}"
+    return f"{_long_date(check_in)} al {_long_date(check_out)}"
+
+
+def render_messages(request: dict, result: dict) -> list[str]:
+    """The answer as the messages the person gets: ONE, always (Edgar, 2026-10-29: two at once was too much to read). A package search: the three finished packages (`portal_packages`), or the full list when they cannot
+    be made. A hotel-only search: the list with the commission of each option. The text for the client (without the commission) comes when they pick one: `portal_packages.package_for_client` and `hotel_for_client`."""
+    if result["ok"] and request["mode"] == "packages":
+        from staff_bot_v2 import portal_packages
+        picks = portal_packages.curate(request, result)
+        if picks:
+            return [portal_packages.render_curated(request, result, picks)]
+    if result["ok"] and request["mode"] == "hotels":
+        from staff_bot_v2 import portal_packages
+        picks = portal_packages.curate_hotels(request, result)
+        if picks:
+            return [portal_packages.render_curated_hotels(request, result, picks)]
+    if result["ok"] and request["mode"] == "quote":
+        return [render_quote(request, result)]
+    if result["ok"] and request["mode"] == "flights" and not request.get("faresFor"):
+        from staff_bot_v2 import portal_flights
+        picks = portal_flights.curate(request, result)
+        if picks:
+            return [portal_flights.render_curated(request, result, picks)]
+    return [render_result(request, result)]
+
+
+def totals_agree(portal: float | None, expected: float) -> bool:
+    """The portal's total for the trip is what Voyage said (a few pesos of rounding): the same rule as the extension's `totalsAgree`."""
+    return portal is not None and expected > 0 and abs(portal - expected) <= max(50, expected * 0.01)
+
+
+def render_quote(request: dict, result: dict) -> str:
+    """The message with HotelDO's own quotation: its public address, and the total the portal showed against the one Voyage had said (a difference is said, never hidden)."""
+    quote, found = request["quote"], result["quote"]
+    lines = [f"✅ Cotización de HotelDO lista: {quote['hotel']}", _date_range(request["checkIn"], request["checkOut"]), "", found["url"], "", "Es la página pública de HotelDO: tu cliente la ve sin tu comisión."]
+    if found["total"] is not None:
+        lines.append(f"💰 Total en el portal: {_money(found['total'], quote.get('currency', 'MXN'))}")
+        if not totals_agree(found["total"], quote["total"]):
+            lines.append(f"⚠️ Mi mensaje decía {_money(quote['total'], quote.get('currency', 'MXN'))}: revisa la cotización antes de mandarla.")
+    return "\n".join(lines)
+
+
+def _with_note(request: dict, result: dict, note: str) -> str:
+    """The messages as one text, the note (what could not be done) at the end of the first one, which is the person's own."""
+    messages = render_messages(request, result)
+    messages[0] += note
+    return MESSAGE_BREAK.join(messages)
 
 
 def render_result(request: dict, result: dict) -> str:
@@ -565,58 +679,77 @@ def render_result(request: dict, result: dict) -> str:
         return FAILURES[result["reason"]]
     if request["mode"] == "flights":
         return _render_fares(request, result) if request.get("faresFor") else _render_flights(request, result)
+    return _render_hotel_search(request, result, for_agent=True)
+
+
+def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str:
+    """The options of a hotel or package search. `for_agent`: the person's own message (the filters, the notes, and the commission of each option); otherwise the copy to forward to the client (a greeting and the
+    options, nothing about the agency's earnings). Empty text when the client copy would have nothing to show."""
     adults, children = request["adults"], len(request["childAges"])
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
     what = "paquete de vuelo y hotel" if request["mode"] == "packages" else "hotel"
-    lines = [f"Hola, estas son las opciones de {what} para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):", ""]
+    if for_agent:
+        header = [f"*Opciones de {what} en {request['destination']}*", f"{_date_range(request['checkIn'], request['checkOut'])} · {nights} noches · {who}"]
+    else:
+        header = [f"Hola, estas son las opciones de {what} para {request['destination']}, del {_long_date(request['checkIn'])} al {_long_date(request['checkOut'])} ({nights} noches, {who}):"]
+    lines = list(header)
     all_filters = request.get("filters") or {}
     filters = {k: v for k, v in all_filters.items() if k not in FLIGHT_FILTER_KEYS}   # the flight filters narrow the alternative flights, not the hotels
     candidates, notes = apply_filters(result["hotels"], filters, adults=adults, minors=children) if filters else (result["hotels"], [])
     if filters:
         counted = f" De {len(result['hotels'])} opciones, {len(candidates)} cumplen." if len(candidates) != len(result["hotels"]) else ""   # when the portal already applied them, every option met them
-        lines[1:1] = [f"Filtros: {describe_filters(filters)}.{counted}"] + notes
+        if for_agent:
+            lines += [f"Filtros: {describe_filters(filters)}.{counted}"] + notes
         if not candidates:
-            return "\n".join(lines[:-1] + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."])
+            return "\n".join(lines + ["", "Ninguna cumple esos filtros. Dime si quito alguno y te las vuelvo a filtrar."]) if for_agent else ""
+    plan, shift = None, 0.0
+    if request["mode"] == "packages":   # which flight the prices include and how the others differ: `portal_packages.flight_plan`
+        from staff_bot_v2 import portal_packages
+        plan = portal_packages.flight_plan(request, result)
+        shift = plan["shift"]
     shown = sorted(candidates, key=lambda h: h["price_client"])[:OPTIONS_SHOWN]
     for i, hotel in enumerate(shown, start=1):
-        stars = " " + "★" * hotel["stars"] if hotel["stars"] else ""
-        board = f" · {hotel['board']}" if hotel["board"] else ""
+        money = lambda amount: _money(amount, hotel["price_currency"])   # noqa: E731
+        details = " · ".join(x for x in ("⭐" * hotel["stars"] if hotel["stars"] else "", hotel["board"], "Cancelación gratis" if hotel["free_cancellation"] else "") if x)
         taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
-        lines.append(f"{i}) {hotel['hotel_name']}{stars}{board}")
-        if hotel["price_basis"] == "per_person":
-            lines.append(f"   Desde {_money(hotel['price_client'], hotel['price_currency'])} por persona{taxes}")
-            if not children and adults > 1:
-                lines.append(f"   ({adults} personas: {_money(round(hotel['price_client']) * adults, hotel['price_currency'])})")
-            if children:
-                lines.append("   (el precio con menores se confirma al reservar)")
+        per_person = hotel["price_basis"] == "per_person"
+        lines += ["", f"*{i}. {hotel['hotel_name']}*"] + ([details] if details else [])
+        if per_person:   # a package: the portal's price per person is the party's average with minors, so times everybody it is the party's total (checked on the live portal, 2026-10-29); `shift`: the prices moved to a flight that leaves from and returns to the asked city
+            party = adults + children
+            lines.append(f"💰 {_amount(hotel['price_client'] * party + shift, hotel['price_currency'])} en total" + (f", {party} personas" if party > 1 else ""))
         else:
-            lines.append(f"   Total desde {_money(hotel['price_client'], hotel['price_currency'])}{taxes}")
-    legs = result["flight"]
+            lines.append(f"💰 Total {money(hotel['price_client'])}{taxes}")
+        if for_agent and hotel["commission_amount"]:   # «Tu Comisión» of the portal's card: the whole stay in a hotel, per person in a package
+            if per_person:
+                lines.append(f"🧾 Comisión {_amount(hotel['commission_amount'] * (adults + children), hotel['price_currency'])}")
+            else:
+                lines.append(f"🧾 Tu comisión {money(hotel['commission_amount'])} ({round(hotel['commission_amount'] / hotel['price_client'] * 100)} %)")
+    legs = plan["legs"] if plan else (result.get("flight") or [])
+    origin = fmt.main_origin(result)
+    if plan and plan["warning"]:
+        lines += ["", plan["warning"]]
     if legs:
-        lines += ["", "Vuelo (referencia del portal):"]
-        for i, leg in enumerate(legs):
-            label = "Vuelo" if len(legs) == 1 else ("Ida" if i == 0 else "Regreso" if i == 1 else f"Tramo {i + 1}")
-            later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg["days_later"] else ""
-            stops = f", {leg['stops'].lower()}" if leg["stops"] else ""
-            lines.append(f"{label}: {(leg['airline'] + ' ') if leg['airline'] else ''}{leg['from']} {leg['depart']} → {leg['to']} {leg['arrive']}{later}{stops}")
-        baggage = [", ".join(leg["baggage"]) for leg in legs]
-        if all(baggage) and len(set(baggage)) == 1:
-            lines.append("Equipaje: " + baggage[0][0].lower() + baggage[0][1:])
-        lines.append("(Es el vuelo de la combinación que eligió el portal: confírmalo para el hotel que escoja el cliente.)")
-    options = result.get("flight_options") or []
-    if options:
+        lines += ["", "✈️ *Vuelo incluido en esos precios*", fmt.header(legs)] + fmt.flight_lines(legs, request["checkIn"], request["checkOut"], origin=origin)
+    if plan and result.get("flight_options"):
         flight_filters = {k: v for k, v in all_filters.items() if k in FLIGHT_FILTER_KEYS}
-        offered = apply_flight_filters(options, flight_filters) if flight_filters else options
-        base = f" con {result['base_hotel']}" if result.get("base_hotel") else ""
-        lines += ["", f"Otras opciones de vuelo (precio total del paquete{base}, {who}):" + (f" Filtros: {describe_flight_filters(flight_filters)}." if flight_filters else "")]
-        if not offered:
+        lines += ["", "✈️ *Otros vuelos*"] + ([f"Filtros: {describe_flight_filters(flight_filters)}."] if flight_filters else [])
+        if not plan["measurable"]:
+            lines.append("No pude medir cuánto cambia el precio con cada vuelo: revísalos en el portal.")
+        elif not plan["offered"]:
             lines.append("Ninguna opción de vuelo cumple esos filtros.")
-        for i, option in enumerate(sorted(offered, key=lambda f: f["price_total"])[:MAX_PACKAGE_FLIGHTS_SHOWN], start=1):
-            lines.append(f"{i}) {' / '.join(dict.fromkeys(leg['airline'] for leg in option['legs'] if leg['airline'])) or 'Vuelo'}")
-            lines += _option_lines(option, f"   Paquete {_money(option['price_total'], option['currency'])}")
-        lines.append("(El precio cambia el paquete completo: el hotel que elija el cliente puede variar.)")
-    lines += ["", "Precios sujetos a disponibilidad al momento de reservar."]
+        elif not plan["others"]:
+            lines.append("No hay otros vuelos aparte del que ya incluyen esos precios.")
+        else:
+            lines.append("Si el cliente prefiere otro, súmale esto al total de cualquier hotel:")
+            for i, (option, delta) in enumerate(plan["others"], start=1):
+                change = f"+{_amount(delta, option['currency'])}" if delta > 0 else (f"−{_amount(-delta, option['currency'])} (más barato)" if delta < 0 else "Mismo precio")
+                lines += ["", f"*Vuelo {i}: {fmt.header(option['legs'])}*", change] + fmt.flight_lines(option["legs"], request["checkIn"], request["checkOut"], origin=origin)
+            if for_agent:
+                lines += ["", "Dime \"el hotel 2 con el vuelo 1\" y te doy el total ya sumado."]
+    if for_agent and request["mode"] == "hotels":   # the FULL list of a hotel-only search (the answer itself is the three of `portal_packages.curate_hotels`): its numbers are its own
+        lines += ["", "Dime el número del hotel de esta lista y te mando el texto para tu cliente."]
+    lines += ["", "Precio vigente hoy; se confirma al reservar."]
     return "\n".join(lines)
 
 
@@ -639,6 +772,8 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             raise PortalQuoteError("vencido", 410)
         try:
             result = clean_result(payload, request.get("mode", "hotels"))
+            if result["ok"] and request.get("mode") == "quote" and QUOTATION_URL.fullmatch(result["quote"]["url"]).group(1) != request.get("portal_host"):
+                raise PortalQuoteError("resultado inválido")   # a quotation of another portal is never forwarded: only the address the job was made for
         except PortalQuoteError:
             conn.rollback()
             raise
@@ -649,8 +784,9 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             found = cur.fetchone()
             number = found[0] if found else None
     if number:
-        for i, message in enumerate(wording.text_messages(render_result(request, result))):
-            outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": message.body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
+        parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
+        for i, body in enumerate(parts):
+            outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
     return {"status": "received" if result["ok"] else "failed"}
 
@@ -666,8 +802,9 @@ def fares_request(conn, tenant_id: int, person_id: int, option: int, *, now: dat
     if row is None or not row[1].get("ok") or not row[1].get("flights"):
         return None, "no_search"
     request, result = row
-    filters = request.get("filters") or {}
-    shown = sorted(apply_flight_filters(result["flights"], filters) if filters else result["flights"], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]
+    from staff_bot_v2 import portal_flights
+    picks = portal_flights.curate(request, result)   # the numbers of the message the person got: its flights (the cheapest, the most comfortable, the best), or the cheapest five when there is nothing to choose from
+    shown = [pick["option"] for pick in picks] if picks else sorted(portal_flights.eligible(request, result)[0], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]
     if isinstance(option, bool) or not isinstance(option, int) or not 1 <= option <= len(shown):
         return None, "bad_option"
     chosen = shown[option - 1]
@@ -696,23 +833,23 @@ def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: d
         needed_flight = portal_query({k: v for k, v in filters.items() if k in FLIGHT_FILTER_KEYS}, "flights")
         if needed_flight and not result.get("flight_options"):
             return None, request
-        if not query_covers(stored_flight, needed_flight) or needed_flight.get("baggage") != stored_flight.get("baggage"):
+        if not query_covers(stored_flight, needed_flight, complete=len(result.get("flight_options") or []) < FLIGHT_PAGE) or needed_flight.get("baggage") != stored_flight.get("baggage"):
             return None, request
     if mode == "flights":
         stored, needed = request.get("portal_query") or {}, portal_query(filters, "flights")
-        if not query_covers(stored, needed) or needed.get("baggage") != stored.get("baggage"):   # code cannot check the luggage: a luggage filter the search did not have needs the portal
+        if not query_covers(stored, needed, complete=len(result.get("flights") or []) < FLIGHT_PAGE) or needed.get("baggage") != stored.get("baggage"):   # code cannot check the luggage: a luggage filter the search did not have needs the portal
             return None, request
         request = {key: value for key, value in request.items() if key not in ("filters", "portal_query")}
         if filters:
             request["filters"] = filters
-        return render_result(request, result) + foreign_note, None
+        return _with_note(request, result, foreign_note), None
     package_installments = bool(filters.get("pay_in_installments")) and request.get("mode") == "packages"
     if package_installments:   # never tried on the package pages: said, not applied
         filters = {k: v for k, v in filters.items() if k != "pay_in_installments"}
-    if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels"))):
+    if not query_covers(request.get("portal_query") or {}, portal_query(filters, request.get("mode", "hotels")), complete=len(result.get("hotels") or []) < HOTEL_PAGE):
         return None, request
     request = {key: value for key, value in request.items() if key not in ("filters", "portal_query", "flight_query")}
     if filters:
         request["filters"] = filters
     installments_note = "\n\n" + NO_INSTALLMENTS_IN_PACKAGES if package_installments else ""
-    return render_result(request, result) + installments_note + foreign_note, None
+    return _with_note(request, result, installments_note + foreign_note), None

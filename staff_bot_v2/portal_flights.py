@@ -1,0 +1,108 @@
+# -*- coding: utf-8 -*-
+"""The answer to a FLIGHT-ONLY search: the cheapest, the most comfortable and the best flight, in one message (document 55, Edgar 2026-10-29).
+
+The same idea and the same discomfort prices as the packages (`portal_packages`, see its docstring for what is heuristic and why), without a hotel: the portal's price of a flight is for the whole party and is what it is.
+- «La más barata»: the lowest price;
+- «La más cómoda»: the fewest discomforts (stops, an airport that is not the one the trip started at, a schedule outside Gisela's rule), the cheaper one when they tie;
+- «La mejor opción»: the lowest price AFTER adding what the discomforts are worth in pesos per person.
+A flight that wins several labels is shown once with all of them. The message has no commission to hide (flights have none), so it is already the text to forward to a client.
+
+The numbers of the message are the numbers the person uses for `request_flight_fares` (the fares of one flight): `fares_request` reads them through `curate`.
+"""
+from __future__ import annotations
+
+from staff_bot_v2 import portal_format as fmt
+from staff_bot_v2 import portal_packages as pk
+from staff_bot_v2 import portal_quotes as pq
+
+LABELS = {"cheapest": "La más barata", "comfortable": "La más cómoda", "best": "La mejor opción", "other": "Otra opción"}
+
+
+def eligible(request: dict, result: dict) -> tuple[list[dict], str]:
+    """The options that meet the flight filters and leave from (and return to) the asked airports or city, and why there are none when there are none: `filters` or `airports`."""
+    filters = request.get("filters") or {}
+    options = pq.apply_flight_filters(result["flights"], filters) if filters else list(result["flights"])
+    allowed, _ = fmt.asked_airports(request)
+    if allowed is not None:   # MEX and AIFA are both Ciudad de México; Toluca is not
+        in_city = [o for o in options if fmt.within(o["legs"], allowed)]
+        if options and not in_city:
+            return [], "airports"
+        options = in_city
+    return options, ("filters" if filters and not options else "")
+
+
+def curate(request: dict, result: dict) -> list[dict] | None:
+    """Up to three flights (the cheapest, the most comfortable, the best), each with every label it wins. None when there is none to choose from."""
+    if request.get("mode") != "flights" or request.get("faresFor") or not result.get("ok") or not result.get("flights"):
+        return None
+    options, _ = eligible(request, result)
+    if not options:
+        return None
+    party = request["adults"] + len(request["childAges"])
+    candidates = []
+    for option in options:
+        penalty = pk._flight_penalty(option["legs"])
+        candidates.append({"option": option, "legs": option["legs"], "total": option["price_total"], "penalty": penalty, "adjusted": option["price_total"] + party * penalty, "key": pk._flight_key(option["legs"])})
+    winners = [("cheapest", min(candidates, key=lambda c: (c["total"], c["penalty"], c["key"]))), ("comfortable", min(candidates, key=lambda c: (c["penalty"], c["total"], c["key"]))),
+               ("best", min(candidates, key=lambda c: (c["adjusted"], c["total"], c["key"])))]
+    picks: list[dict] = []
+    for label, candidate in winners:
+        same = next((p for p in picks if p["key"] == candidate["key"] and p["total"] == candidate["total"]), None)
+        if same:
+            same["labels"].append(label)
+        else:
+            picks.append({**candidate, "labels": [label]})
+    for candidate in sorted(candidates, key=lambda c: (c["total"], c["penalty"], c["key"])):   # one flight that wins everything would leave the person with nothing to compare: complete to three with the next cheapest
+        if len(picks) >= 3:
+            break
+        if not any(p["key"] == candidate["key"] and p["total"] == candidate["total"] for p in picks):
+            picks.append({**candidate, "labels": ["other"]})
+    for pick in picks:
+        pick["reasons"] = [_reason(label, pick) for label in pick["labels"]]
+    return picks
+
+
+def _facts(legs: list[dict]) -> list[str]:
+    facts = []
+    if fmt.stops_summary(legs) == "vuelo directo":
+        facts.append("vuelo directo")
+    if legs and not legs[0]["days_later"] and legs[0]["arrive"] <= pk.ARRIVE_BY:
+        facts.append("llegas temprano")
+    if len(legs) >= 2 and pk.RETURN_FROM <= legs[1]["depart"] <= pk.RETURN_UNTIL:
+        facts.append("regresas a buena hora")
+    if len(legs) >= 2 and legs[0]["from"] == legs[1]["to"] and legs[0]["to"] == legs[1]["from"]:
+        facts.append("sale y regresa al mismo aeropuerto")
+    return facts
+
+
+def _reason(label: str, pick: dict) -> str:
+    if label == "other":
+        return ""
+    if label == "cheapest":
+        return "Es el menor precio."
+    facts = _facts(pick["legs"])
+    lead = "La de menos molestias" if label == "comfortable" else "El mejor equilibrio entre precio y comodidad"
+    return lead + (f": {pk._list_words(facts)}." if facts else ".")
+
+
+def _title(pick: dict) -> str:
+    names = [LABELS[label] for label in pick["labels"]]
+    return " y ".join([names[0]] + [name[0].lower() + name[1:] for name in names[1:]])
+
+
+def render_curated(request: dict, result: dict, picks: list[dict]) -> str:
+    """The message: the flights with their reason and their price for the whole party, ready to forward (no commission exists to hide)."""
+    adults, children = request["adults"], len(request["childAges"])
+    who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
+    lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {pq._long_date(request['checkIn'])} y regreso el {pq._long_date(request['checkOut'])} ({who}):"]
+    filters = request.get("filters") or {}
+    if filters:
+        eligible_count = len(eligible(request, result)[0])
+        counted = f" De {len(result['flights'])} opciones, {eligible_count} cumplen." if eligible_count != len(result["flights"]) else ""
+        lines.append(f"Filtros: {pq.describe_flight_filters(filters)}.{counted}")
+    origin = fmt.main_origin(result)
+    for i, pick in enumerate(picks, start=1):
+        lines += ["", f"*{i}. {_title(pick)}*"] + ([" ".join(pick["reasons"])] if " ".join(pick["reasons"]).strip() else []) + [f"💰 {pq._money(pick['total'], pick['option']['currency'])} en total", f"✈️ {fmt.header(pick['legs'])}"]
+        lines += fmt.flight_lines(pick["legs"], request["checkIn"], request["checkOut"], origin=origin)
+    lines += ["", "Precio vigente hoy; se confirma al reservar. Los boletos de avión no son reembolsables."]
+    return "\n".join(lines)

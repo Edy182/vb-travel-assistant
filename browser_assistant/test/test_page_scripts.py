@@ -272,6 +272,24 @@ def test_the_flight_sidebar_is_ticked_like_a_person_would_and_the_filtered_list_
     assert out["filtering"]["applied"] == ["NONE", "Aeroméxico"] and out["filtering"]["missing"] == ["TLC"]              # a box that is not there is reported, not guessed
 
 
+# The real portal shows a loader as soon as a box is ticked and redraws the list about ten seconds later (measured 2026-10-29); here, a second. The old code went on at the first change (the loader itself) and read the old list.
+SLOW_FLIGHT_SCRIPT = FILTERABLE_FLIGHT_SCRIPT.replace(
+    'document.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => setTimeout(draw, 50)));',
+    '''document.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => {
+  const loader = document.createElement("div"); loader.className = "loader-modal-content"; loader.textContent = "Cargando"; document.body.appendChild(loader);
+  setTimeout(() => { draw(); loader.remove(); }, 1200);
+}));''')
+
+
+def test_the_filtered_list_is_read_after_the_portals_loader_goes_not_at_the_first_change(browser):
+    assert SLOW_FLIGHT_SCRIPT != FILTERABLE_FLIGHT_SCRIPT
+    page = _page(browser, FILTERABLE_FLIGHT_PAGE)
+    page.evaluate(SLOW_FLIGHT_SCRIPT)
+    out = page.evaluate("VoyagePage.waitAndExtractFlights(3000, {filters: {stops: ['NONE'], airlines: ['Aeroméxico']}})")
+    assert out["ok"] is True and out["filtering"]["applied"] == ["NONE", "Aeroméxico"]
+    assert [(f["legs"][0]["airline"], f["legs"][0]["stops"]) for f in out["flights"]] == [("Aeroméxico", "Directo")]    # the list the portal redrew, not the stale one with the three flights
+
+
 FARES_PAGE = """
 <div id="list"></div><div id="modal"></div>
 """
@@ -320,3 +338,167 @@ def test_a_flight_the_page_no_longer_lists_is_not_guessed(browser):
     page.evaluate(FARES_SCRIPT)
     out = page.evaluate("(t) => VoyagePage.readFares(t, 1500)", {**FARES_TARGET, "price_total": 9999.0})
     assert out == {"ok": False, "reason": "fare_option_not_found"}
+
+
+PICKER_CLUSTERS = """
+<div class="cluster-container SELECTED"><div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>NLU</b> <b>CUN</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>13:30</b> <span>Directo</span> <b>16:56</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>MEX</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>07:56</b> <span>Directo</span> <b>09:30</b></div></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$38,621</span></div>
+<div class="cluster-container COMMON"><div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>NLU</b> <b>CUN</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>13:30</b> <span>Directo</span> <b>16:56</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>MEX</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>07:56</b> <span>Directo</span> <b>09:30</b></div></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$38,621</span></div>
+<div class="cluster-container VIRTUAL_INTERLINING_2OW"><div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>NLU</b> <b>CUN</b><div data-sfa-id="airline-container">Viva</div><div><b>19:50</b> <span>Directo</span> <b>23:00</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>NLU</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>10:34</b> <span>Directo</span> <b>11:56</b></div></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$39,259</span></div>
+"""
+
+
+def test_the_package_picker_gives_every_kind_of_cluster_once_and_tells_the_selected_one(browser):
+    out = _page(browser, PICKER_CLUSTERS).evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True
+    assert [(f["price_total"], f["legs"][0]["airline"]) for f in out["flights"]] == [(38621.0, "Aeroméxico"), (39259.0, "Viva")]   # the selected one is also a «COMMON» one: once; the interlined one is read too
+    assert out["selected"]["price_total"] == 38621.0 and out["selected"]["legs"][0]["from"] == "NLU" and out["selected"]["legs"][1]["to"] == "MEX"
+
+
+def test_a_leg_whose_text_the_layout_hides_is_still_read_from_the_text_content(browser):
+    hidden = PICKER_CLUSTERS.replace('<div><b>13:30</b> <span>Directo</span> <b>16:56</b></div>', '<div style="display:none"><b>13:30</b> <span>Directo</span> <b>16:56</b></div>', 1)
+    out = _page(browser, hidden).evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True and out["flights"][0]["legs"][0]["depart"] == "13:30"
+
+
+def test_the_flight_probe_says_what_a_page_without_options_looks_like(browser):
+    probe = _page(browser, "<p>cargando</p><div class='skeleton'></div>").evaluate("VoyagePage.probeFlights()")
+    assert probe["clusters"] == 0 and probe["prices"] == 0 and probe["skeletons"] == 1 and probe["text"].startswith("cargando")
+
+
+NARROW_LAYOUT = """
+<div class="cluster-container COMMON">
+  <div class="sub-cluster"><span>Ida</span> <span>sáb. 12 dic. 2026</span> <span data-sfa-id="airline-container">Aeroméxico</span> <b>NLU</b> <b>13:30</b> <span>Directo</span> <b>CUN</b> <b>16:56</b> <span>Duración: 2 h 26 m</span>
+    <p>Incluye una mochila o bolsa</p><p>Debe caber bajo el asiento delantero.</p><p>No incluye equipaje de mano</p><p>No incluye equipaje para documentar</p></div>
+  <div class="sub-cluster"><span>Regreso</span> <span>jue. 17 dic. 2026</span> <span data-sfa-id="airline-container">Aeroméxico</span> <b>CUN</b> <b>23:10</b> <span>1 Escala</span> <b>MEX</b> <b>01:35</b> <sup>+1</sup>
+    <p>Incluye una mochila o bolsa</p><p>Incluye equipaje de mano</p><p>No incluye equipaje para documentar</p></div>
+  <span data-sfa-id="total-desglose-desktop">Final 2 personasMXN$38,621</span></div>
+"""
+
+
+def test_the_narrow_layout_row_with_the_arrival_airport_between_the_stops_and_the_time_is_read(browser):
+    """Seen on the real portal at 560 px: «NLU 13:30 Directo CUN 16:56» (the wide layout writes «13:30 Directo 16:56»)."""
+    out = _page(browser, NARROW_LAYOUT).evaluate("VoyagePage.waitAndExtractFlights(3000)")
+    assert out["ok"] is True
+    ida, regreso = out["flights"][0]["legs"]
+    assert (ida["from"], ida["to"], ida["depart"], ida["arrive"], ida["stops"], ida["days_later"], ida["airline"]) == ("NLU", "CUN", "13:30", "16:56", "Directo", 0, "Aeroméxico")
+    assert (regreso["from"], regreso["to"], regreso["depart"], regreso["arrive"], regreso["stops"], regreso["days_later"]) == ("CUN", "MEX", "23:10", "01:35", "1 Escala", 1)
+    assert ida["baggage"] == ["Mochila"] and regreso["baggage"] == ["Mochila", "Equipaje de mano"]        # no icons there: the sentences say it
+
+
+# --- HotelDO's own quotation: ONE press per page, from a closed list, and never the purchase ---
+
+LIB = SCRIPT.parent / "lib.js"
+QUOTE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",
+         "legs": [{"from": "MEX", "to": "CUN", "depart": "18:55", "arrive": "22:31", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "06:01", "arrive": "07:35", "airline": "Aeroméxico"}]}
+RECORD = "<script>window.__pressed = []; document.addEventListener('click', (e) => { const t = e.target.closest('button, a'); if (t) window.__pressed.push((t.dataset.mark || t.innerText || '').trim()); });</script>"
+
+
+def _page_at(browser, path, body):
+    page = browser.new_page()
+    page.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{RECORD}{body}</body></html>"))
+    page.goto("https://ag00098279-hoteldo.e-agencias.com" + path)
+    page.add_script_tag(path=str(LIB))
+    page.add_script_tag(path=str(SCRIPT))
+    return page
+
+
+def _step(page, quote=None):
+    return page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", quote or QUOTE)
+
+
+def _pressed(page):
+    return page.evaluate("window.__pressed")
+
+
+RESULT_CARDS = """
+<div class="accommodation-cluster"><h2 class="accommodation-name">Extended Suites Cancún Cumbres</h2><span class="main-value">7,500</span><button>Ver detalle</button></div>
+<div class="accommodation-cluster"><h2 class="accommodation-name">Grand Park Royal Cancún</h2><span class="main-value">18,530</span><button data-mark="detail-grand">Ver detalle</button></div>
+"""
+
+
+def test_the_hotel_of_the_package_is_opened_by_its_name_and_a_hotel_that_is_not_listed_opens_nothing(browser):
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
+    assert _step(page) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
+    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found"} and _pressed(page) == []
+
+
+def _rate(final, cancel, mark):
+    free = "Reserva flexible: Puedes cancelar gratis hasta el 05/12/2026" if cancel else "No puedes cancelar ni realizar cambios"
+    return f'<div class="rate"><span>All inclusive</span> {free} <span>Desde MXN$ {final - 4000:,}</span> <span>Final cliente MXN$ {final:,}</span><button data-mark="{mark}">Seleccionar</button></div>'
+
+
+def test_the_rate_pressed_is_the_cheapest_of_the_kind_the_card_showed(browser):
+    rates = _rate(20665, True, "free-20665") + _rate(18851, False, "plain-18851") + _rate(22050, True, "free-22050") + _rate(19001, False, "plain-19001")
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", rates)
+    assert _step(page) == {"ok": True, "step": "rate", "rate": 18851} and _pressed(page) == ["plain-18851"]
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", rates)
+    assert _step(page, {**QUOTE, "freeCancellation": True})["rate"] == 20665 and _pressed(page) == ["free-20665"]
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", "<p>Sin habitaciones</p>")
+    assert _step(page) == {"ok": False, "reason": "quote_room_not_found"}
+
+
+def _cluster(frm, to, out, back, airline, total, mark, back_to=None):
+    leg = lambda a, b, dep, arr: (f'<div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>{a}</b> <b>{b}</b><div data-sfa-id="airline-container">{airline}</div>'   # noqa: E731
+                                  f'<div><b>{dep}</b> <span>Directo</span> <b>{arr}</b></div></div>')
+    return (f'<div class="cluster-container COMMON">{leg(frm, to, *out)}{leg(to, back_to or frm, *back)}<span data-sfa-id="total-desglose-desktop">Final 2 personasMXN${total:,}</span>'
+            f'<buy-button><div><a class="eva-3-btn-ghost" data-mark="{mark}"><em>Siguiente</em></a></div></buy-button></div>')
+
+
+def test_the_flight_of_the_package_is_chosen_by_airports_and_times_and_its_price_is_reported(browser):
+    picker = (_cluster("NLU", "CUN", ("13:30", "16:56"), ("07:01", "08:35"), "Aeroméxico", 37702, "nlu")
+              + _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Viva", 38100, "viva")
+              + _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Aeroméxico", 37902, "aero"))
+    page = _page_at(browser, "/trip/flight/PR1", picker)
+    assert _step(page) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]          # the same times on two airlines: the airline decides
+    page = _page_at(browser, "/trip/flight/PR1", picker)
+    assert _step(page, {**QUOTE, "legs": [{**QUOTE["legs"][0], "depart": "09:00"}, QUOTE["legs"][1]]}) == {"ok": False, "reason": "quote_flight_not_found"} and _pressed(page) == []
+
+
+def test_the_summary_is_left_by_its_one_buy_button_which_only_opens_the_form_and_a_page_with_two_is_not_trusted(browser):
+    page = _page_at(browser, "/trips/xs/PR1", "<p>Precio final por persona MXN$ 18,951</p><p>Final 2 personas MXN$37,902</p><button>Comprar</button>")
+    assert _step(page) == {"ok": True, "step": "summary", "total": 37902} and _pressed(page) == ["Comprar"]
+    page = _page_at(browser, "/trips/xs/PR1", "<p>Final 2 personas MXN$37,902</p><button>Comprar</button><button>Comprar</button>")
+    assert _step(page) == {"ok": False, "reason": "quote_stuck"} and _pressed(page) == []
+
+
+FORM = """
+<button data-mark="open" onclick="document.getElementById('m').hidden = false">Generar cotización</button>
+<button data-mark="PURCHASE">Comprar</button>
+<div id="m" hidden><input type="text" value="{name}"><input type="tel" value="{phone}"><input type="email" value="agente@example.test"><input type="checkbox">
+  <button data-mark="generate" onclick="document.getElementById('m').remove()">Generar</button></div>
+"""
+
+
+def test_the_quotation_is_generated_from_the_form_without_typing_anything_and_the_purchase_is_never_pressed(browser):
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form?modal=open", FORM.format(name="Edgar Duarte", phone="5512345678"))
+    out = _step(page)
+    assert out == {"ok": True, "step": "quote", "done": True, "quote_url": "https://ag00098279-hoteldo.e-agencias.com/quotations/PRb77237f1bbd242f2b2ca1c753aa72cec29888675"}
+    assert _pressed(page) == ["open", "generate"] and "PURCHASE" not in _pressed(page)
+
+
+def test_a_form_that_does_not_carry_the_agents_data_is_left_for_the_person_to_fill(browser):
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", FORM.format(name="Edgar Duarte", phone=""))
+    assert _step(page) == {"ok": False, "reason": "quote_form_empty"} and _pressed(page) == ["open"]               # nothing typed, «Generar» not pressed
+
+
+def test_a_dialog_that_never_closes_is_not_reported_as_a_quotation(browser):
+    stuck = FORM.format(name="Edgar Duarte", phone="5512345678").replace(" onclick=\"document.getElementById('m').remove()\"", "")
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", stuck)
+    assert page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", QUOTE) == {"ok": False, "reason": "quote_not_created"} and _pressed(page) == ["open", "generate"]
+
+
+def test_the_form_page_offers_nothing_else_to_press_not_even_when_only_the_purchase_is_there(browser):
+    page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", "<button data-mark='PURCHASE'>Comprar</button>")
+    assert _step(page) == {"ok": False, "reason": "quote_stuck"} and _pressed(page) == []
+
+
+def test_any_other_page_is_not_walked(browser):
+    page = _page_at(browser, "/mis-reservas", "<button>Comprar</button>")
+    assert _step(page) == {"ok": False, "reason": "wrong_page", "url": "/mis-reservas"} and _pressed(page) == []
