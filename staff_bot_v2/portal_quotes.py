@@ -48,6 +48,7 @@ FAILURES = {
     "quote_hotel_not_found": "No encontré ese hotel en la lista del portal (cambió el orden o ya no está), así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
     "quote_room_not_found": "No encontré la tarifa de ese hotel en el portal, así que no armé la cotización de HotelDO.",
     "quote_flight_not_found": "No encontré ese vuelo entre las opciones del portal, así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
+    "quote_fare_mismatch": "La tarifa que HotelDO tiene seleccionada para ese vuelo no es la del precio que te di, así que no armé la cotización de HotelDO. Hazla a mano en el portal.",
     "quote_form_empty": "El formulario de cotización de HotelDO no trae tus datos de agente. Llénalo tú en el portal y toca Generar.",
     "quote_not_created": "Toqué Generar pero HotelDO no mostró la cotización. Revisa «Mis cotizaciones» en el portal por si sí se creó.",
     "quote_stuck": "El portal no avanzó como esperaba y detuve el recorrido. No se compró nada. Vuelve a tocar el enlace o hazla a mano en el portal.",
@@ -792,25 +793,45 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
     return {"status": "received" if result["ok"] else "failed"}
 
 
-def fares_request(conn, tenant_id: int, person_id: int, option: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
-    """The search that reads the fares of ONE of the flight options the person last received (the number it had in the message: cheapest first, after the filters). `(request, None)`, or `(None, reason)` with
-    reason `no_search` (no flight-only result of the last 6 hours) or `bad_option`. The request is the same trip with `faresFor`: the option's price and legs, which is how the page tells it apart."""
+def _received_flight(conn, tenant_id: int, person_id: int, option: int, now: datetime | None):
+    """The trip and ONE of the flight options the person last received (the number it had in the message: cheapest first, after the filters), with the signature that tells it apart on the page.
+    `(request, signature, None)` or `(None, None, reason)`: `no_search` (no flight-only result of the last 6 hours) or `bad_option`."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
         cur.execute("SELECT request, result FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'received' AND received_at > %s AND request->>'mode' = 'flights' AND request->'faresFor' IS NULL ORDER BY received_at DESC, id DESC LIMIT 1",
                     (tenant_id, person_id, now - RESULT_FRESH))
         row = cur.fetchone()
     if row is None or not row[1].get("ok") or not row[1].get("flights"):
-        return None, "no_search"
+        return None, None, "no_search"
     request, result = row
     from staff_bot_v2 import portal_flights
     picks = portal_flights.curate(request, result)   # the numbers of the message the person got: its flights (the cheapest, the most comfortable, the best), or the cheapest five when there is nothing to choose from
     shown = [pick["option"] for pick in picks] if picks else sorted(portal_flights.eligible(request, result)[0], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]
     if isinstance(option, bool) or not isinstance(option, int) or not 1 <= option <= len(shown):
-        return None, "bad_option"
+        return None, None, "bad_option"
     chosen = shown[option - 1]
     signature = {"price_total": chosen["price_total"], "currency": chosen["currency"], "legs": [{key: leg[key] for key in ("airline", "from", "to", "depart", "arrive")} for leg in chosen["legs"]]}
+    return request, signature, None
+
+
+def fares_request(conn, tenant_id: int, person_id: int, option: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The search that reads the fares of ONE of the flight options the person last received. `(request, None)`, or `(None, reason)` with reason `no_search` or `bad_option`.
+    The request is the same trip with `faresFor`: the option's price and legs, which is how the page tells it apart."""
+    request, signature, problem = _received_flight(conn, tenant_id, person_id, option, now)
+    if request is None:
+        return None, problem
     return {**{k: v for k, v in request.items() if k != "filters"}, "faresFor": signature}, None
+
+
+def flight_quote_request(conn, tenant_id: int, person_id: int, option: int, *, now: datetime | None = None) -> tuple[dict | None, str | None]:
+    """The job that makes HotelDO's own quotation of ONE flight-only option (document 55): the same trip, the option's legs and the total that was said (the fare the page lists it with, the one selected in its
+    «Selecciona tu tarifa» dialog). Mode `quote`, `flightOnly`. `(request, None)` or `(None, reason)` (no_search, bad_option)."""
+    request, signature, problem = _received_flight(conn, tenant_id, person_id, option, now)
+    if request is None:
+        return None, problem
+    quote = {"hotel": f"Vuelo {request['origin']} - {request['destination']}", "legs": signature["legs"], "flightOnly": True, "freeCancellation": False, "total": float(signature["price_total"]), "currency": signature["currency"]}
+    return {"mode": "quote", "destination": request["destination"], "origin": request["origin"], "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
+            "portal_query": request.get("portal_query") or {}, "quote": quote}, None
 
 
 def refine_latest(conn, tenant_id: int, person_id: int, filters: dict, *, now: datetime | None = None) -> tuple[str | None, dict | None]:

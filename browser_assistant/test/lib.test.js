@@ -85,7 +85,7 @@ test("only the buttons of the walk are pressed, each on its own page, and never 
   assert.ok(!ok("Comprar", "/trip/flight/PR1") && !ok("Comprar", "/trip/accommodations/detail/PR1"));
   assert.ok(!ok("Siguiente", "/checkout/PRabc123/form") && !ok("Seleccionar", "/trips/xs/PR1"));
   assert.ok(!ok("Pagar", "/checkout/PRabc123/form") && !ok("Generar cotización", "/checkout/PRabc123/form/payment") && !ok("Generar", undefined));
-  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Comprar", "Siguiente", "Seleccionar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
+  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Comprar", "Siguiente", "Seleccionar", "Ver opciones", "Continuar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
 });
 
 test("the quotation's address is the checkout's id on the agency's own portal, and nothing else", () => {
@@ -129,7 +129,7 @@ test("the buttons of a hotel-only trip are pressed on their own pages: the insur
 
 test("a hotel-only quotation link carries no flight and no departure city, and its search is the hotel list", () => {
   const request = L.parseJobFragment(L.encodeJobFragment({ mode: "quote", destination: "Yucatán", origin: "", checkIn: "2026-12-17", checkOut: "2026-12-20", adults: 2, childAges: [], query: {}, quote: HOTEL_ONLY_QUOTE }).slice(3));
-  assert.deepStrictEqual(request.quote, HOTEL_ONLY_QUOTE);
+  assert.deepStrictEqual(request.quote, { ...HOTEL_ONLY_QUOTE, flightOnly: false });
   assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { code: "CIT_1569" }, null), "https://ag1.e-agencias.com/accommodations/results/CIT_1569/2026-12-17/2026-12-20/2?from=SB2&facet=city&reSearch=true");
   assert.strictEqual(L.resultsPathPattern("quote", true), "^/accommodations/results/");
   assert.strictEqual(L.resultsPathPattern("quote", false), "^/trip/");
@@ -150,4 +150,27 @@ test("only a well-formed name, phone and e-mail of the agent survive, and nothin
   assert.deepStrictEqual(clean({ name: "E", phone: "55-1234", email: "not an email" }), {});
   assert.deepStrictEqual(clean("x"), {});
   assert.deepStrictEqual(L.cleanQuote({ ...HOTEL_ONLY_QUOTE, agent: undefined }).agent, {});
+});
+
+
+// ---- flight-only quotation
+
+const FLIGHT_ONLY_QUOTE = { hotel: "Vuelo Ciudad de Mexico - Cancun", legs: [{ from: "MEX", to: "CUN", depart: "13:30", arrive: "16:56", airline: "Aeroméxico" }, { from: "CUN", to: "NLU", depart: "10:34", arrive: "11:56", airline: "Aeroméxico" }], flightOnly: true, freeCancellation: false, total: 3628, currency: "MXN" };
+
+test("the flight-only quotation opens the flight results of its search and presses only the fares dialog's two buttons, on that page", () => {
+  const request = L.parseJobFragment(L.encodeJobFragment({ mode: "quote", destination: "Cancún", origin: "Ciudad de Mexico", checkIn: "2026-12-12", checkOut: "2026-12-17", adults: 1, childAges: [], query: {}, quote: FLIGHT_ONLY_QUOTE }).slice(3));
+  assert.strictEqual(request.quote.flightOnly, true);
+  assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { iata: "CUN" }, { iata: "MEX" }), "https://ag1.e-agencias.com/shop/flights/results/roundtrip/MEX/CUN/2026-12-12/2026-12-17/1/0/0?from=SB&di=1&reSearch=true");
+  assert.strictEqual(L.resultsPathPattern("quote", false, true), "^/shop/flights/results/");
+  assert.ok(L.clickAllowed("Ver opciones", "/shop/flights/results/roundtrip/MEX/CUN/2026-12-12/2026-12-17/1/0/0"));
+  assert.ok(L.clickAllowed("Continuar", "/shop/flights/results/roundtrip/MEX/CUN/2026-12-12/2026-12-17/1/0/0"));
+  assert.ok(!L.clickAllowed("Continuar", "/checkout/PRabc123/form") && !L.clickAllowed("Comprar", "/shop/flights/results/roundtrip/MEX/CUN/2026-12-12/2026-12-17/1/0/0") && !L.clickAllowed("Ver opciones", "/trips/xs/PR1"));
+});
+
+test("a flight-only quotation needs its legs and its departure city, and cannot also be hotel-only", () => {
+  const enc = (o) => L.parseJobFragment(L.encodeJobFragment(o).slice(3));
+  const base = { mode: "quote", destination: "Cancún", checkIn: "2026-12-12", checkOut: "2026-12-17", adults: 1, childAges: [], query: {} };
+  assert.strictEqual(enc({ ...base, origin: "", quote: FLIGHT_ONLY_QUOTE }), null);                                       // no departure city: refused
+  assert.strictEqual(enc({ ...base, origin: "Ciudad de Mexico", quote: { ...FLIGHT_ONLY_QUOTE, legs: [] } }), null);      // no legs: refused
+  assert.strictEqual(enc({ ...base, origin: "Ciudad de Mexico", quote: { ...FLIGHT_ONLY_QUOTE, hotelOnly: true } }), null);
 });

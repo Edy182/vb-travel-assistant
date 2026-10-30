@@ -561,3 +561,57 @@ def test_a_field_that_already_has_a_value_is_not_overwritten_and_a_missing_datum
     page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", EMPTY_FORM)
     no_phone = {**HOTEL_ONLY, "agent": {"name": "Edgar Duarte", "email": "edgar@example.test"}}
     assert _step(page, no_phone) == {"ok": False, "reason": "quote_form_empty"} and _pressed(page) == ["open"]                # the phone is not in the link: nothing is invented, «Generar» is not pressed
+
+
+# --- a flight-only quotation: the option, its fares dialog (the selected fare) and «Continuar»
+
+FLIGHT_ONLY = {"hotel": "Vuelo Ciudad de Mexico - Cancun", "flightOnly": True, "freeCancellation": False, "total": 3628, "currency": "MXN",
+               "legs": [{"from": "MEX", "to": "CUN", "depart": "13:30", "arrive": "16:56", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "10:34", "arrive": "11:56", "airline": "Aeroméxico"}],
+               "agent": {"name": "Edgar Duarte", "phone": "5512345678", "email": "edgar@example.test"}}
+
+
+def _flight_option(frm, to, out, back, price, mark):
+    leg = lambda a, b, dep, arr: (f'<div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>{a}</b> <b>{b}</b><div data-sfa-id="airline-container">Aeroméxico</div>'   # noqa: E731
+                                  f'<div><b>{dep}</b> <span data-sfa-id="stops-text">Directo</span> <b>{arr}</b></div></div>')
+    return (f'<div class="cluster-container COMMON">{leg(frm, to, *out)}{leg(to, frm, *back)}<span data-sfa-id="total-desglose-desktop">Precio finalMXN${price:,}</span>'
+            f'<a class="open-fares" data-mark="open-{mark}">Ver opciones</a></div>')
+
+
+def _fares_dialog(selected_extra="0", total="3,628", selected_first=True):
+    sel = lambda on: " -selected" if on else ""   # noqa: E731
+    return ('<div class="cards-wrapper">'
+            f'<upselling-card><div class="upselling-card{sel(selected_first)}"><b>Light</b> <span>Cabina Económica</span> <span>+ MXN${selected_extra}</span></div></upselling-card>'
+            f'<upselling-card><div class="upselling-card{sel(not selected_first)}"><b>Basic</b> <span>Cabina Económica</span> <span>+ MXN$686</span></div></upselling-card></div>'
+            f'<p>Precio final del vuelo para 1 persona MXN$ {total}</p><button data-mark="continue">Continuar</button>')
+
+
+FLIGHT_PAGE = (_flight_option("MEX", "CUN", ("13:30", "16:56"), ("10:34", "11:56"), 3628, "aero")
+               + _flight_option("MEX", "CUN", ("19:55", "23:28"), ("06:01", "07:35"), 3625, "other")
+               + "<div id='modal'></div>")
+OPEN_FARES = "<script>document.querySelectorAll('.open-fares').forEach((a) => a.addEventListener('click', () => { document.querySelector('#modal').innerHTML = window.__dialog; }));</script>"
+
+
+def _flight_page(browser, dialog):
+    page = _page_at(browser, "/shop/flights/results/roundtrip/MEX/CUN/2026-12-12/2026-12-17/1/0/0", FLIGHT_PAGE + f"<script>window.__dialog = {dialog!r};</script>".replace("\'", "'") + OPEN_FARES)
+    return page
+
+
+def test_the_flight_is_told_apart_by_airports_times_and_price_and_its_selected_fare_is_continued(browser):
+    page = _flight_page(browser, _fares_dialog())
+    assert _step(page, FLIGHT_ONLY) == {"ok": True, "step": "fare", "total": 3628} and _pressed(page) == ["open-aero", "continue"]
+
+
+def test_a_flight_that_is_not_listed_or_whose_price_moved_is_not_guessed(browser):
+    page = _flight_page(browser, _fares_dialog())
+    assert _step(page, {**FLIGHT_ONLY, "legs": [{**FLIGHT_ONLY["legs"][0], "depart": "09:00"}, FLIGHT_ONLY["legs"][1]]}) == {"ok": False, "reason": "quote_flight_not_found"} and _pressed(page) == []
+    page = _flight_page(browser, _fares_dialog())
+    assert _step(page, {**FLIGHT_ONLY, "total": 5000}) == {"ok": False, "reason": "quote_flight_not_found"} and _pressed(page) == []
+
+
+def test_a_fare_other_than_the_one_the_price_was_said_for_stops_the_walk_before_continuing(browser):
+    page = _flight_page(browser, _fares_dialog(selected_first=False))                  # the portal selected Basic: no «+ 0» fare is selected
+    assert _step(page, FLIGHT_ONLY) == {"ok": False, "reason": "quote_fare_mismatch"} and _pressed(page) == ["open-aero"]
+    page = _flight_page(browser, _fares_dialog(selected_extra="686", total="4,314"))
+    assert _step(page, FLIGHT_ONLY) == {"ok": False, "reason": "quote_fare_mismatch"} and _pressed(page) == ["open-aero"]
+    page = _flight_page(browser, _fares_dialog(total="3,990"))                         # the dialog's total is not the one said
+    assert _step(page, FLIGHT_ONLY) == {"ok": False, "reason": "quote_fare_mismatch"} and _pressed(page) == ["open-aero"]

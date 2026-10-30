@@ -37,6 +37,7 @@ NO_PACKAGE_REASONS = {
     "no_search": "there is no package or hotel search of this person with results from the last 6 hours: they have to ask for one (request_portal_quote)",
     "bad_package": "that number is not one of the packages they received: ask which one they mean",
     "bad_hotel": "that number is not one of the hotels they received: ask which one they mean",
+    "bad_option": "that number is not one of the flights they received: ask which one they mean",
     "not_available": "that search has no packages to choose from (it has no hotels that meet the filters or no flight): tell them what the message said",
 }
 

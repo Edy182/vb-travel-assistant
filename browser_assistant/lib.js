@@ -190,7 +190,7 @@
 
   // The search URL for either mode, from what the portal resolved (destination and, for packages, origin), already filtered and sorted when the link said so.
   function searchUrl(portal, request, destination, origin) {
-    if (request.mode === "flights") {
+    if (request.mode === "flights" || (request.mode === "quote" && request.quote && request.quote.flightOnly)) {
       if (!/^[A-Z]{3}$/.test((origin && origin.iata) || "") || !/^[A-Z]{3}$/.test((destination && destination.iata) || "")) return null;   // the portal gave no airport code for one of the cities
       return flightResultsUrl(portal, origin.iata, destination.iata, request.checkIn, request.checkOut, request.adults, request.childAges);
     }
@@ -203,8 +203,8 @@
   }
 
   // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
-  function resultsPathPattern(mode, hotelOnly) {
-    return hotelOnly && mode === "quote" ? "^/accommodations/results/" : mode === "packages" || mode === "quote" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
+  function resultsPathPattern(mode, hotelOnly, flightOnly) {
+    return flightOnly && mode === "quote" ? "^/shop/flights/results/" : hotelOnly && mode === "quote" ? "^/accommodations/results/" : mode === "packages" || mode === "quote" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
   }
 
   // ---- HotelDO's own quotation (document 55, «Generar cotización»): the clicks that take ONE package to the button that makes it, and nothing else.
@@ -218,6 +218,8 @@
     { label: "Comprar", path: /^\/trips\/xs\// },   // a package's summary
     { label: "Siguiente", path: /^\/trips\/xs\// },   // a hotel-only summary, and its insurance step (where «Seleccionar» is only ever pressed on «Sin asistencia»: the code checks it)
     { label: "Seleccionar", path: /^\/trips\/xs\/insurances\// },
+    { label: "Ver opciones", path: /^\/shop\/flights\/results\// },   // a flight-only option: its fares dialog (the selected fare is the one the price was said for)
+    { label: "Continuar", path: /^\/shop\/flights\/results\// },   // that dialog's button: it opens the checkout form, it does not pay
     { label: "Generar cotización", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
     { label: "Generar", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
   ];
@@ -263,6 +265,8 @@
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const hotel = clean(raw.hotel, 120);
     const hotelOnly = raw.hotelOnly === true;   // a hotel without a flight: no legs
+    const flightOnly = raw.flightOnly === true;   // a flight without a hotel: its legs, and the name is only the title of the message
+    if (hotelOnly && flightOnly) return null;
     if (hotel.length < 2 || !Array.isArray(raw.legs) || raw.legs.length > 2 || (hotelOnly ? raw.legs.length !== 0 : raw.legs.length < 1)) return null;
     if (typeof raw.total !== "number" || !(raw.total > 0) || raw.total > 10000000 || (raw.currency !== "MXN" && raw.currency !== "USD")) return null;
     const legs = [];
@@ -279,7 +283,7 @@
       const email = clean(raw.agent.email, 120);
       if (/^[^\s@<>]{1,60}@[^\s@<>]{1,60}\.[^\s@<>]{2,20}$/.test(email)) agent.email = email;
     }
-    return { hotel, legs, hotelOnly, agent, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency };
+    return { hotel, legs, hotelOnly, flightOnly, agent, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency };
   }
 
   // A search can travel in a link's fragment ("#v=<base64url JSON>"): the fragment is never sent to the portal.

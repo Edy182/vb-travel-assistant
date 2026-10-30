@@ -60,7 +60,8 @@
     const sent = await report({ ok: false, reason: reason || "error" });
     O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : sent === "expired" ? " " + EXPIRED : ""), true);
   };
-  const expect = L.resultsPathPattern(request.mode, !!(request.quote && request.quote.hotelOnly));
+  const flightOnlyQuote = request.mode === "quote" && !!(request.quote && request.quote.flightOnly);
+  const expect = L.resultsPathPattern(request.mode, !!(request.quote && request.quote.hotelOnly), flightOnlyQuote);
   const onResults = () => new RegExp(expect).test(location.pathname);
 
   // A quotation (document 55): after the search, the walk to HotelDO's own «Generar cotización». `quoteStep` presses ONE button per page (a closed list, `VoyageLib.CLICKS`); the portal then loads the next page,
@@ -70,12 +71,13 @@
     quote_hotel_not_found: "No encontré ese hotel en la lista del portal (cambió el orden o ya no está).",
     quote_room_not_found: "No encontré la tarifa de ese hotel para elegirla.",
     quote_flight_not_found: "No encontré ese vuelo entre las opciones del portal.",
+    quote_fare_mismatch: "La tarifa que el portal tiene seleccionada para ese vuelo no es la del precio que te di, así que no armé la cotización.",
     quote_form_empty: "El formulario de cotización no trae tus datos de agente: llénalo tú y toca Generar.",
     quote_not_created: "Toqué Generar pero el portal no mostró la cotización. Revísala en «Mis cotizaciones» de HotelDO.",
     quote_stuck: "El portal no avanzó como esperaba.",
     no_results: "HotelDO no mostró lo que esperaba (sesión vencida o sin disponibilidad).",
   };
-  const QUOTE_WORDS = { hotel: "Eligiendo el hotel…", rate: "Eligiendo la tarifa…", flight: "Eligiendo el vuelo…", summary: "Abriendo el formulario…", quote: "Listo." };
+  const QUOTE_WORDS = { hotel: "Eligiendo el hotel…", rate: "Eligiendo la tarifa…", flight: "Eligiendo el vuelo…", fare: "Abriendo el formulario…", summary: "Abriendo el formulario…", quote: "Listo." };
 
   async function walkQuote() {
     for (;;) {
@@ -98,7 +100,7 @@
         }
         return fail((QUOTE_FAILS[out.reason] || "No pude armar la cotización.") + (out.hint ? ` (${out.hint})` : ""), out.reason === "wrong_page" ? "wrong_page" : out.reason);
       }
-      if (out.step === "summary") await save({ portalTotal: out.total });
+      if (out.step === "summary" || out.step === "fare") await save({ portalTotal: out.total });
       if (out.done) {
         const total = job.portalTotal;
         await ext.storage.local.remove("job");
@@ -113,6 +115,12 @@
   }
 
   async function readResults() {
+    if (flightOnlyQuote) {
+      // The flight list is filtered the way the search that found the flight was (the same `query`), so the option is on the page; nothing of what is read is sent anywhere.
+      O.status("Buscando ese vuelo en HotelDO…");
+      const listed = await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect, filters: request.query });
+      if (!listed.ok) return fail("HotelDO no mostró los vuelos (sesión vencida, verificación o sin disponibilidad).", listed.reason === "challenge" ? "challenge" : listed.reason === "wrong_page" ? "wrong_page" : "no_results");
+    }
     if (request.mode === "quote") return walkQuote();
     O.status("Leyendo los resultados…");
     const out = request.mode === "flights" ? await P.waitAndExtractFlights(RESULTS_TIMEOUT_MS, { expect, filters: request.query }) : await P.waitAndExtract(RESULTS_TIMEOUT_MS, { expect, wantFlight: request.mode === "packages" });
@@ -165,13 +173,13 @@
   async function startSearch() {
     await save({ attempts: (job.attempts || 0) + 1 });
     O.status("Buscando el destino…");
-    const destination = await P.resolveCity(request.destination, request.mode === "flights" ? "sbox-flights" : "sbox-hotels-facet");
+    const destination = await P.resolveCity(request.destination, request.mode === "flights" || flightOnlyQuote ? "sbox-flights" : "sbox-hotels-facet");
     if (!destination.code) return fail(`El portal no reconoció el destino «${request.destination}». Detalle: ${destination.debug || ""}`, "error");
     let origin = null;
     if (request.mode === "packages" || request.mode === "flights" || (request.mode === "quote" && !request.quote.hotelOnly)) {
       origin = await P.resolveCity(request.origin, "sbox-flights");
       if (!origin.code) return fail(`El portal no reconoció la ciudad de salida «${request.origin}».`, "error");
-      if (request.mode !== "flights" && String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
+      if (request.mode !== "flights" && !flightOnlyQuote && String(origin.code).startsWith("AIR_")) return fail("La ciudad de salida del enlace es un aeropuerto; pide uno nuevo con la ciudad.", "error");
     }
     const searchUrl = L.searchUrl(location.origin, request, destination, origin);
     if (!searchUrl) return fail("El portal no dio el código de aeropuerto de la salida o del destino. Pide el enlace con otra ciudad.", "error");
