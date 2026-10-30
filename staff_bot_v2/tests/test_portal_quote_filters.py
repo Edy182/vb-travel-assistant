@@ -91,6 +91,21 @@ def test_being_on_the_beach_is_not_a_filter_until_the_browser_reads_the_portals_
     assert "zone" not in hotels[0]
 
 
+def test_a_meal_plan_is_asked_of_the_portal_and_checked_on_the_card():
+    """The portal's «Alimentación» filter has five options; a hotel with no meal plan shows nothing on its card."""
+    assert portal_quotes.clean_filters({"meal_plan": "breakfast"}) == {"meal_plan": "breakfast"}
+    for bad in ({"meal_plan": "buffet"}, {"meal_plan": "breakfast", "all_inclusive": True}):
+        with pytest.raises(PortalQuoteError):
+            portal_quotes.clean_filters(bad)
+    for plan, code in (("breakfast", "B"), ("half_board", "M"), ("room_only", "H")):
+        assert portal_quotes.portal_query({"meal_plan": plan})["meal_plans"] == [code] and portal_quotes.portal_query({"meal_plan": plan}, "packages")["meal_plans"] == [code]
+    assert "meal_plans" not in portal_quotes.portal_query({"meal_plan": "full_board"}) and portal_quotes.portal_query({"all_inclusive": True})["meal_plans"] == ["A"]
+    hotels = result_of(card("Desayuno", board="Desayuno"), card("Todo", board="Todo Incluido"), card("Nada", board=""), card("Media", board="Media Pension"), card("Completa", board="Pension Completa"))["hotels"]
+    names = lambda plan: [h["hotel_name"] for h in portal_quotes.apply_filters(hotels, {"meal_plan": plan}, adults=2, minors=0)[0]]   # noqa: E731
+    assert names("breakfast") == ["Desayuno"] and names("room_only") == ["Nada"] and names("half_board") == ["Media"] and names("full_board") == ["Completa"]
+    assert portal_quotes.describe_filters({"meal_plan": "room_only"}) == "sin alimentos (solo hospedaje)" and portal_quotes.describe_filters({"meal_plan": "breakfast"}) == "solo desayuno"
+
+
 def test_every_filter_must_hold_and_all_inclusive_does_not_include_the_optional_upgrade():
     hotels = result_of(card("Cinco AI", stars=5), card("Cuatro AI", stars=4), card("Cinco opcional", stars=5, board="Todo Incluido (opcional)"), card("Cinco desayuno", stars=5, board="Desayuno"))["hotels"]
     kept, _ = portal_quotes.apply_filters(hotels, {"min_stars": 5, "all_inclusive": True}, adults=2, minors=0)
