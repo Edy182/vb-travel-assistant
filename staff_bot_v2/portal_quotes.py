@@ -583,14 +583,12 @@ def _render_flights(request: dict, result: dict) -> str:
     adults, children = request["adults"], len(request["childAges"])
     who = f"{adults} adulto{'' if adults == 1 else 's'}" + (f" y {children} menor{'' if children == 1 else 'es'}" if children else "")
     lines = [f"Hola, estas son las opciones de vuelo de {request['origin']} a {request['destination']}, ida el {_long_date(request['checkIn'])} y regreso el {_long_date(request['checkOut'])} ({who}):"]
+    from staff_bot_v2 import portal_flights
     filters = request.get("filters") or {}
-    options = apply_flight_filters(result["flights"], filters) if filters else result["flights"]
-    allowed, label = fmt.asked_airports(request)
-    if allowed is not None:   # leaves from the asked airports (or city) and comes back to them (MEX and AIFA are both Ciudad de México; Toluca is not)
-        in_city = [o for o in options if fmt.within(o["legs"], allowed)]
-        if options and not in_city:
-            return "\n".join(lines + ["", f"Ninguno de los vuelos del portal sale de {label} y regresa a {label}: revísalos en el portal."])
-        options = in_city
+    options, why = portal_flights.eligible(request, result)
+    if why == "airports":   # leaves from the asked airports (or city) and comes back to them (MEX and AIFA are both Ciudad de México; Toluca is not)
+        label = fmt.asked_airports(request)[1]
+        return "\n".join(lines + ["", f"Ninguno de los vuelos del portal sale de {label} y regresa a {label}: revísalos en el portal."])
     if filters:
         counted = f" De {len(result['flights'])} opciones, {len(options)} cumplen." if len(options) != len(result["flights"]) else ""
         lines.append(f"Filtros: {describe_flight_filters(filters)}.{counted}")
@@ -623,6 +621,11 @@ def render_messages(request: dict, result: dict) -> list[str]:
         picks = portal_packages.curate(request, result)
         if picks:
             return [portal_packages.render_curated(request, result, picks)]
+    if result["ok"] and request["mode"] == "flights" and not request.get("faresFor"):
+        from staff_bot_v2 import portal_flights
+        picks = portal_flights.curate(request, result)
+        if picks:
+            return [portal_flights.render_curated(request, result, picks)]
     return [render_result(request, result)]
 
 
@@ -760,8 +763,9 @@ def fares_request(conn, tenant_id: int, person_id: int, option: int, *, now: dat
     if row is None or not row[1].get("ok") or not row[1].get("flights"):
         return None, "no_search"
     request, result = row
-    filters = request.get("filters") or {}
-    shown = sorted(apply_flight_filters(result["flights"], filters) if filters else result["flights"], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]
+    from staff_bot_v2 import portal_flights
+    picks = portal_flights.curate(request, result)   # the numbers of the message the person got: its flights (the cheapest, the most comfortable, the best), or the cheapest five when there is nothing to choose from
+    shown = [pick["option"] for pick in picks] if picks else sorted(portal_flights.eligible(request, result)[0], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]
     if isinstance(option, bool) or not isinstance(option, int) or not 1 <= option <= len(shown):
         return None, "bad_option"
     chosen = shown[option - 1]
