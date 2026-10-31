@@ -167,12 +167,28 @@ def register(app, *, db) -> None:
             return "Para darle acceso al panel hace falta su correo."
         return None
 
+    def extension_versions(cur, tenant_id: int) -> dict:
+        """Per person, the version of the extension that answered their last job (kept in the job's result since 0.9.29), when, and whether it is the newest signed one (`al_dia`; None when none is published)."""
+        from staff_bot_v2 import extension_updates, portal_quotes
+        newest = extension_updates.latest_version()
+        cur.execute("""SELECT DISTINCT ON (vendedor_id) vendedor_id, result->>'extension', received_at FROM portal_quote_jobs
+                       WHERE tenant_id = %s AND coalesce(result->>'extension', '') <> '' AND received_at IS NOT NULL ORDER BY vendedor_id, received_at DESC""", (tenant_id,))
+        found = {}
+        for person_id, version, seen in cur.fetchall():
+            parsed = portal_quotes._version_tuple(version)
+            found[person_id] = {"version": version, "visto": seen.isoformat(), "al_dia": None if parsed is None or newest is None else parsed >= newest[0]}
+        return found
+
     @app.get("/api/crm/equipo")
     @owner_only
     def team_list(tenant_id):
         with db().cursor() as cur:
             cur.execute(f"SELECT {columns} FROM vendedores WHERE tenant_id = %s ORDER BY activo DESC, es_dueno DESC, nombre", (tenant_id,))
-            return jsonify({"equipo": [member(r) for r in cur.fetchall()]})
+            people = [member(r) for r in cur.fetchall()]
+            versions = extension_versions(cur, tenant_id)
+            for person_ in people:
+                person_["extension"] = versions.get(person_["id"])   # the version of the extension that last answered for them (None: never used it, or from before the server kept it)
+            return jsonify({"equipo": people})
 
     ADMIN_ONLY = "Por ahora solo el administrador de la plataforma agrega o reactiva personas: pídeselo."
     ADMIN_ONLY_OWNERS = "Por ahora solo el administrador de la plataforma hace o quita dueños: pídeselo."

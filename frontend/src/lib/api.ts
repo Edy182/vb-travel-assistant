@@ -196,6 +196,8 @@ export interface Persona {
   acceso_panel: boolean;
   // Lo que el dueño le dejó ver, además de lo suyo. Un dueño lo tiene todo siempre.
   permisos: { ver_todo: boolean; ver_comisiones: boolean; ver_documentos_sensibles: boolean };
+  // La versión de la extensión del navegador con la que respondió su última cotización (null: nunca la ha usado) y si es la más nueva publicada.
+  extension?: { version: string; visto: string; al_dia: boolean | null } | null;
 }
 
 export async function getEquipo(): Promise<Persona[]> {
