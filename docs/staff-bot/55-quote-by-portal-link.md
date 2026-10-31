@@ -503,3 +503,5 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Messages.** The one-tap link messages are just «Sigue el enlace…:» plus the link: no «se abre en Firefox…» (wrong for an iPhone) and no explanation of how it works (Edgar).
 
+**The quotations go back to the list of the first search, they do not search again (Edgar: «desde la primera búsqueda es cuando debe traer el enlace por cada uno, no volver a buscarlo»).** The queue keeps the address of the page where the options were read (its own address with its search id) and each quotation of a hotels or flight-only search opens THAT address instead of resolving the city and building a new search (`job.resultsUrl`; a package is read on its flight picker, so its quotations still search). «Ver detalle» is a button of the same tab (no address to open in another tab), so each walk has to come back to the list. **Not known:** whether this alone fixes the «no encontré ese hotel» of Gisela's phone (the list address is the same one the first search used, so the portal gets the same request); the failure detail will say.
+

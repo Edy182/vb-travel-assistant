@@ -34,7 +34,7 @@
     // The quotations Voyage asked for after a search run one after the other: a link that is the head of that queue is one of them; any other link (the person tapped something else) drops the rest.
     const fromQueue = !!(stored.queue && Array.isArray(stored.queue.items) && stored.queue.items[0] === stored.pendingLink.token && Date.now() - (stored.queue.at || 0) < JOB_TTL_MS);
     if (stored.queue && !fromQueue) await ext.storage.local.remove("queue");
-    job = { request, at: Date.now(), stage: "new", attempts: 0, fromQueue };
+    job = { request, at: Date.now(), stage: "new", attempts: 0, fromQueue, resultsUrl: fromQueue ? stored.queue.resultsUrl : undefined };
     await ext.storage.local.set({ job });
   }
   if (!job) return;
@@ -66,7 +66,10 @@
   async function startQueue() {
     const items = followups.filter((t) => asQuote(t)).slice(0, 3);
     if (!items.length) return;
-    await ext.storage.local.set({ queue: { items, at: Date.now() } });
+    // The quotations start from the page of the FIRST search (its own address, with its search id), not from a new search: the options were read there (Edgar, 2026-10-31). Only for the kinds of search whose results
+    // address is the page itself (hotels, flights); a package is read on its flight picker, so its quotations search again.
+    const resultsUrl = (request.mode === "hotels" || request.mode === "flights") && onResults() ? location.href : undefined;
+    await ext.storage.local.set({ queue: { items, at: Date.now(), resultsUrl } });
     O.status("Preparando las cotizaciones de las 3 opciones…");
     location.assign(`${location.origin}/#v=${items[0]}`);
   }
@@ -79,7 +82,7 @@
       if (!stopAll) O.status("Listo: las cotizaciones de las 3 opciones quedaron guardadas en Voyage.");
       return;
     }
-    await ext.storage.local.set({ queue: { items: rest, at: Date.now() } });
+    await ext.storage.local.set({ queue: { items: rest, at: Date.now(), resultsUrl: got.queue && got.queue.resultsUrl } });
     O.status("Preparando las cotizaciones…");
     location.assign(`${location.origin}/#v=${rest[0]}`);
   }
@@ -206,6 +209,17 @@
 
   async function startSearch() {
     await save({ attempts: (job.attempts || 0) + 1 });
+    if (job.resultsUrl) {   // a quotation made ahead: back to the list of the first search, as it was (same address and search id), no new search
+      try {
+        const target = new URL(job.resultsUrl);
+        if (target.origin === location.origin && new RegExp(expect).test(target.pathname)) {
+          await save({ stage: "searching", stageAt: Date.now(), destinationShown: request.destination });
+          O.status("Abriendo la lista de la búsqueda…");
+          location.assign(target.toString());
+          return;
+        }
+      } catch (e) { /* not a usable address: the search is made the usual way */ }
+    }
     O.status("Buscando el destino…");
     const destination = await P.resolveCity(request.destination, request.mode === "flights" || flightOnlyQuote ? "sbox-flights" : "sbox-hotels-facet");
     if (!destination.code) return fail(`El portal no reconoció el destino «${request.destination}». Detalle: ${destination.debug || ""}`, "error");

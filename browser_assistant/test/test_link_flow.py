@@ -469,3 +469,4 @@ def test_a_search_whose_answer_carries_quotations_makes_them_one_after_the_other
     assert [p["url"].rsplit("/", 2)[-2] for p in state["posted"]] == ["30", "31", "32"], (overlay_text(page), state["visited"][-8:])
     assert state["posted"][0]["body"]["ok"] is True and all(p["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 4602} for p in state["posted"][1:])
     assert not any("#v=" in u and "/q/" in u for u in state["urls"])
+    assert sum("/suggestions" in u for u in state["urls"]) == 1                                         # the destination was resolved once, by the first search: the quotations went back to its list, they did not search again
