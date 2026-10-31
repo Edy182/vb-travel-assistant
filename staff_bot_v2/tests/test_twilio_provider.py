@@ -116,3 +116,33 @@ def test_a_short_text_still_goes_out_as_one_message():
     provider, client = _provider()
     _send(provider, TextMessage(body="Hola"))
     assert [c["body"] for c in client.sent] == ["Hola"]
+
+
+def test_wait_until_sent_polls_twilios_status_until_the_message_has_left_and_never_raises(monkeypatch):
+    """Measured on 2026-10-31: Twilio hands a picture to WhatsApp 1 to 2 s after creating it; the next message waits for that (document 55)."""
+    statuses = iter(["queued", "queued", "sending", "sent"])
+    calls = []
+
+    class Fetched:
+        def __init__(self, status):
+            self.status = status
+
+    class Message:
+        def fetch(self):
+            calls.append(1)
+            return Fetched(next(statuses))
+
+    class Client:
+        def messages(self, sid):
+            assert sid == "MM1"
+            return Message()
+
+    monkeypatch.setattr(outbound.time, "sleep", lambda seconds: None)
+    provider = outbound.TwilioSendProvider("AC1", "token", "+14155238886", client=Client())
+    assert provider.wait_until_sent("MM1") is True and len(calls) == 4          # queued, queued, sending, then sent: it left
+
+    class Broken:
+        def messages(self, sid):
+            raise RuntimeError("no status")
+    assert outbound.TwilioSendProvider("AC1", "token", "+14155238886", client=Broken()).wait_until_sent("MM1") is False   # the answer goes on
+

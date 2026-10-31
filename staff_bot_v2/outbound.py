@@ -199,6 +199,10 @@ def _return_to_pending(conn, ids: list[int]) -> None:
     conn.commit()
 
 
+PICTURE_GAP_SECONDS = 2.0   # only for a provider that cannot say when a picture has left (Twilio's `wait_until_sent` does): seen on a real phone (2026-10-31), the texts of an answer arrived before its photos,
+                            # and measured: a picture takes 1 to 2 s to leave while a text goes at once.
+
+
 def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict],
                             provider: SendProvider, conn) -> None:
     """Sends every message in the batch IN ORDER. If one fails, the rest of
@@ -215,6 +219,12 @@ def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict
             return
         else:
             mark_sent(conn, message["id"], sid)
+            if message.get("type") == "attachment" and index + 1 < len(batch):   # a picture is slower to leave than what follows: the next message waits until it has (Twilio's own status), or a fixed time
+                waiter = getattr(provider, "wait_until_sent", None)
+                if waiter is not None:
+                    waiter(sid)
+                else:
+                    time.sleep(PICTURE_GAP_SECONDS)
 
 
 def _seconds_until_next_available(conn, cap_seconds: int) -> float:
@@ -330,6 +340,20 @@ class TwilioSendProvider:
         self._template_sids = dict(template_sids or {})   # the notice templates approved by Meta (document 29): name -> Content sid
         self._extra = {"status_callback": status_callback} if status_callback else {}   # Twilio reports queued/sent/delivered/undelivered/failed to this address, per message (no console setting)
 
+    def wait_until_sent(self, sid: str, timeout: float = 10.0) -> bool:
+        """Waits until Twilio has handed the message to WhatsApp (its status leaves queued/accepted/sending), at most `timeout` seconds. MEASURED on 2026-10-31 (the 14 messages of one package answer): the worker sent them
+        0.24 s apart, but Twilio handed each picture to WhatsApp 1 to 2 s after creating it and a text at once, so a text sent after a picture overtook it. Never raises: if the status cannot be read, the answer goes on."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                status = self._client.messages(sid).fetch().status
+            except Exception:   # noqa: BLE001  the wait is a help, never a stop
+                return False
+            if status not in ("queued", "accepted", "sending", "scheduled"):
+                return True
+            time.sleep(0.4)
+        return False
+
     def _send_buttons(self, body: dict, destination: str) -> str | None:
         """Real buttons, or None when this message can't go that way or Twilio refused it (the caller then sends the text version)."""
         request = twilio_content.message_request("buttons", body, self._content_sids)
@@ -395,3 +419,4 @@ class TwilioSendProvider:
         else:
             raise NotImplementedError(f"type={message_type!r}: not a message the sender knows")
         return result.sid
+
