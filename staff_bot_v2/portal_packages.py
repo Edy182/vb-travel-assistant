@@ -81,7 +81,8 @@ def flight_plan(request: dict, result: dict) -> dict:
     usable = [o for o in offered if acceptable is None or acceptable(o["legs"])]
     ref_total = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
     plan = {"legs": reference, "shift": 0.0, "ref_total": ref_total, "base_total": ref_total, "offered": len(offered), "warning": ""}
-    reference_usable = any(fmt.same_flight(o["legs"], reference) for o in usable)
+    as_listed = next((o for o in usable if fmt.same_flight(o["legs"], reference)), None)
+    reference_usable = as_listed is not None and not as_listed["legs"][0].get("fare_extra")   # the reference with a better fare (to have the luggage) is not the flight the prices include: they move by its extra
     if reference and ref_total is not None and not reference_usable:   # the flight the prices include fails what they asked (airports, stops, airline or luggage): the prices move to the cheapest that meets it
         if usable:
             base = min(usable, key=lambda o: o["price_total"])

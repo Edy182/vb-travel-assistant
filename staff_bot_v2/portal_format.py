@@ -203,6 +203,8 @@ def flight_lines(legs: list[dict], check_in: str | None = None, check_out: str |
     lines += airport_notes(legs, origin)
     if baggage and legs:
         lines += baggage_lines(legs)
+        if legs[0].get("fare_extra"):   # the flight is priced with a better fare to have the luggage on the whole trip (its dialog on the portal)
+            lines.append(f"⬆️ Con cambio de tarifa para llevar ese equipaje: +${round(legs[0]['fare_extra']):,} en el total.")
     return lines
 
 

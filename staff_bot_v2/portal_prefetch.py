@@ -83,22 +83,52 @@ def ready(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetime |
     return None
 
 
-def wait_for(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetime | None = None) -> bool:
-    """The quotation of `wanted` is being prepared right now (its job is open and recent): the person is told it will arrive by itself and the job is marked so that its result is written to them when it comes
-    (`receive_result`). A one-tap link must NOT be sent meanwhile: tapping it would take the browser away from the quotations it is making. False when there is nothing being prepared for that option."""
+MAX_ATTEMPTS = 2   # a quotation made ahead that fails is made once more by the same browser before giving up (named: unmeasured, two tries)
+
+
+def option_state(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetime | None = None) -> tuple[str, str | None]:
+    """What the quotation of `wanted` (one option) is: `("ready", message)`, `("pending", None)` (its job is open and recent: the person is told it will arrive by itself, and the job is marked so that its result is
+    written to them when it comes), `("failed", detail)` (it was tried and could not be made, or it never started: a link to tap is NOT the answer, the extension of the person is the one that makes it) or
+    `("none", None)` (no quotation was ever asked for that option: it is not one of the top options, or the extension is old). Edgar, 2026-10-31: for the top options the person gets the quotation or a promise, never a link."""
     now = now or datetime.now(timezone.utc)
+    made = ready(conn, tenant_id, person_id, wanted, now=now)
+    if made:
+        return "ready", made
     with conn.cursor() as cur:
-        cur.execute("SELECT id, request FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'link_sent' AND expires_at > %s AND created_at > %s AND request->>'mode' = 'quote' "
-                    "AND request->'prefetch' IS NOT NULL ORDER BY id DESC LIMIT 12", (tenant_id, person_id, now, now - PENDING_WAIT))
-        rows = cur.fetchall()
-        for job_id, request in rows:
-            if _same(request, wanted):
-                cur.execute("UPDATE portal_quote_jobs SET request = request || '{\"notify\": true}'::jsonb WHERE id = %s AND tenant_id = %s AND status = 'link_sent'", (job_id, tenant_id))
-                done = cur.rowcount == 1   # false: its result came between the look and the mark, and the caller looks again
-                conn.commit()
-                return done
-    conn.commit()
-    return False
+        cur.execute("SELECT id, request, status, result, created_at, expires_at FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND request->>'mode' = 'quote' AND request->'prefetch' IS NOT NULL "
+                    "AND created_at > %s ORDER BY id DESC LIMIT 12", (tenant_id, person_id, now - portal_quotes.RESULT_FRESH))
+        rows = [row for row in cur.fetchall() if _same(row[1], wanted)]
+        if not rows:
+            conn.commit()
+            return "none", None
+        job_id, request, status, result, created_at, expires_at = rows[0]   # the newest try of that option
+        if status == "link_sent" and expires_at > now and created_at > now - PENDING_WAIT:
+            cur.execute("UPDATE portal_quote_jobs SET request = request || '{\"notify\": true}'::jsonb WHERE id = %s AND tenant_id = %s AND status = 'link_sent'", (job_id, tenant_id))
+            marked = cur.rowcount == 1   # false: its result came between the look and the mark, and the caller looks again
+            conn.commit()
+            return ("pending", None) if marked else option_state(conn, tenant_id, person_id, wanted, now=now)
+        conn.commit()
+        return "failed", (result or {}).get("detail") or None
+
+
+def retry(conn, tenant_id: int, person_id: int, request: dict, base_url: str | None, *, now: datetime | None = None) -> str | None:
+    """A quotation made ahead failed: the payload of its next try (same option, `notify` kept), for the browser that is making them to do next, or None when it has already been tried `MAX_ATTEMPTS` times."""
+    attempt = (request.get("prefetch") or {}).get("attempt", 1)
+    host = request.get("portal_host")
+    if not base_url or not host or attempt >= MAX_ATTEMPTS:
+        return None
+    again = {**request, "prefetch": {**request["prefetch"], "attempt": attempt + 1}}
+    try:
+        job_id, token = portal_quotes.create_job(conn, tenant_id, person_id, again, now=now)
+    except portal_quotes.PortalQuoteError:
+        return None
+    return portal_quotes.build_link(host, job_id, token, again, base_url, now=now).split("#v=", 1)[1]
+
+
+def failure_text(wanted: dict, detail: str | None) -> str:
+    what = "del vuelo" if wanted["quote"].get("flightOnly") else "de este hotel" if wanted["quote"].get("hotelOnly") else "de este paquete"
+    return f"No pude armar la cotización de HotelDO {what}." + (f" Lo que vi: {detail}." if detail else "") + " Pídeme la búsqueda otra vez."
+
 
 def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str, *, after_the_text: bool = False) -> tuple[str | None, tuple[str, str] | None]:
     """The message that answers «the link of this option»: the quotation made ahead when it is ready, «being prepared» when it is (it arrives by itself), else the one-tap link that makes HotelDO create it (document 55).
@@ -107,14 +137,14 @@ def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str, *, 
     request, problem = find()
     if request is None:
         return None, ("no_pick", problem)
-    made = ready(conn, tenant_id, person_id, request)   # one of the top options whose quotation was made ahead: it is sent at once, no link to tap
-    if made is None and wait_for(conn, tenant_id, person_id, request):
-        made = ready(conn, tenant_id, person_id, request)   # it may have arrived while we looked
-        if made is None:
-            kind = "del vuelo" if request["quote"].get("flightOnly") else "de este hotel" if request["quote"].get("hotelOnly") else "de este paquete"
-            return f"Ya estoy preparando la cotización de HotelDO {kind}. Te la mando por aquí en cuanto esté lista.", None   # no link to tap meanwhile: it would take the browser away from the quotations it is making
-    if made:
-        return made, None
+    state, info = option_state(conn, tenant_id, person_id, request)
+    if state == "ready":
+        return info, None   # one of the top options whose quotation was made ahead: it is sent at once, no link to tap
+    if state == "pending":
+        kind = "del vuelo" if request["quote"].get("flightOnly") else "de este hotel" if request["quote"].get("hotelOnly") else "de este paquete"
+        return f"Ya estoy preparando la cotización de HotelDO {kind}. Te la mando por aquí en cuanto esté lista.", None   # no link to tap meanwhile: it would take the browser away from the quotations it is making
+    if state == "failed":
+        return failure_text(request, info), None   # tried and could not be made: said, never a link (it is the person's extension that makes them)
     host = portal_quotes.hotel_portal_host(conn, tenant_id)
     if host is None:
         return None, ("no_host", "")
@@ -126,8 +156,8 @@ def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str, *, 
         return None, ("refused", str(error))
     link = portal_quotes.build_open_link(host, job_id, token, request, base_url)
     what = "este vuelo" if request["quote"].get("flightOnly") else "este hotel" if request["quote"].get("hotelOnly") else "este paquete"
-    intro = f"Y para la cotización de HotelDO de {what} (la página que HotelDO arma para tu cliente), toca el enlace" if after_the_text else f"Toca el enlace para que HotelDO arme su cotización de {what}"
-    return intro + ". Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + "\n\nCrea la cotización en tu cuenta de HotelDO (no compra nada) y te mando aquí su enlace.", None
+    intro = f"Y la cotización de HotelDO de {what}: sigue el enlace" if after_the_text else f"Sigue el enlace para la cotización de HotelDO de {what}"   # no explanation of how it works (Edgar, 2026-10-31): the link is all that is asked of the person
+    return intro + ":\n" + link, None
 
 
 BUTTON_KIND = {"hotels": "hotel", "packages": "package", "flights": "flight"}   # the kind in a button's id (`hq:<kind>:<n>`) for each kind of search
@@ -173,8 +203,7 @@ def enqueue_update_note(conn, tenant_id: int, person_id: int, number: str, base_
             return
     latest = extension_updates.latest_xpi()
     shown = f" (versión {version})" if version else ""
-    text = (f"{UPDATE_NOTE_START}{shown}. Con la nueva, las cotizaciones de HotelDO de las opciones te llegan ya hechas y con botones."
-            + (f" Ábrela en tu navegador para instalarla: {base_url.rstrip('/')}/extension/{latest}" if latest and base_url else ""))
+    text = f"{UPDATE_NOTE_START}{shown}." + (f" Actualízala aquí: {base_url.rstrip('/')}/extension/{latest}" if latest and base_url else "")
     outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": text}, sort_order=60, idempotency_key=f"extension_update_note:{person_id}:{int(datetime.now(timezone.utc).timestamp() // 43200)}", commit=True)
 
 

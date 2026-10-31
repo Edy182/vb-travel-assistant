@@ -70,23 +70,24 @@
     O.status("Preparando las cotizaciones de las 3 opciones…");
     location.assign(`${location.origin}/#v=${items[0]}`);
   }
-  async function nextInQueue(stopAll) {
+  async function nextInQueue(stopAll, extra) {   // `extra`: a try again that Voyage asked for after a failure (the answer to the failure carries it)
     const got = await ext.storage.local.get("queue");
-    const rest = got.queue && Array.isArray(got.queue.items) && !stopAll ? got.queue.items.slice(1) : [];
+    const more = (extra || []).filter((t) => asQuote(t));
+    const rest = got.queue && Array.isArray(got.queue.items) && !stopAll ? got.queue.items.slice(1).concat(more) : [];
     if (!rest.length) {
       await ext.storage.local.remove("queue");
       if (!stopAll) O.status("Listo: las cotizaciones de las 3 opciones quedaron guardadas en Voyage.");
       return;
     }
     await ext.storage.local.set({ queue: { items: rest, at: Date.now() } });
-    O.status(`Preparando las cotizaciones de las 3 opciones (${3 - rest.length + 1} de 3)…`);
+    O.status("Preparando las cotizaciones…");
     location.assign(`${location.origin}/#v=${rest[0]}`);
   }
-  const fail = async (text, reason) => {
+  const fail = async (text, reason, detail) => {
     await ext.storage.local.remove("job");
-    const sent = await report({ ok: false, reason: reason || "error" });
+    const sent = await report({ ok: false, reason: reason || "error", ...(detail ? { detail: String(detail).slice(0, 200) } : {}) });
     O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : sent === "expired" ? " " + EXPIRED : ""), true);
-    if (job.fromQueue) await nextInQueue(reason === "challenge");
+    if (job.fromQueue) await nextInQueue(reason === "challenge", followups);
   };
   const flightOnlyQuote = request.mode === "quote" && !!(request.quote && request.quote.flightOnly);
   const expect = L.resultsPathPattern(request.mode, !!(request.quote && request.quote.hotelOnly), flightOnlyQuote);
@@ -127,7 +128,7 @@
           if (job.fromQueue) await nextInQueue(true);
           return;
         }
-        return fail((QUOTE_FAILS[out.reason] || "No pude armar la cotización.") + (out.hint ? ` (${out.hint})` : ""), out.reason === "wrong_page" ? "wrong_page" : out.reason);
+        return fail((QUOTE_FAILS[out.reason] || "No pude armar la cotización.") + (out.hint ? ` (${out.hint})` : ""), out.reason === "wrong_page" ? "wrong_page" : out.reason, out.hint);
       }
       if (out.step === "summary" || out.step === "fare") await save({ portalTotal: out.total });
       if (out.done) {
@@ -185,6 +186,7 @@
       return;
     }
     if (request.mode === "flights") {
+      await attachFares(out.flights, request.query);
       const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
       O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sentFlights, "No pude mandarlos a Voyage."));
       if (sentFlights === "sent") await startQueue();
@@ -238,6 +240,31 @@
     if (sent === "sent") await startQueue();
   }
 
+  // «Con equipaje de mano» (or documentado) always exists, at a price: the flights as the portal lists them have the luggage on the outbound only or not at all, and the way to have it on the whole trip is the
+  // fare dialog of each flight (document 55, Edgar 2026-10-31). When the luggage was asked for, the cheapest FARE_CANDIDATES flights that do not already have it on every leg have their fares read there (the dialog is
+  // opened and closed, nothing is selected or continued) and the server prices the cheapest fare that has it. HEURISTIC, not measured: six candidates (about 4 s each); what would replace it: how many flights the
+  // three options of a search actually come from.
+  const FARE_CANDIDATES = 6;
+  const LUGGAGE_NAME = { carry_on: "Equipaje de mano", checked: "Equipaje documentado" };
+  async function attachFares(flights, query) {
+    const kind = query && Array.isArray(query.baggage) ? query.baggage[0] : null;
+    const name = LUGGAGE_NAME[kind];
+    if (!name || !flights || !flights.length) return;
+    const party = request.adults + (request.childAges || []).filter((age) => age >= 2).length;   // who pays a «per traveller» extra: the adults and the children (an infant under two does not have a seat)
+    const wanting = flights.filter((o) => !o.legs.every((l) => (l.baggage || []).includes(name))).sort((a, b) => a.price_total - b.price_total).slice(0, FARE_CANDIDATES);
+    for (let i = 0; i < wanting.length; i++) {
+      const o = wanting[i];
+      O.status(`Leyendo las tarifas con equipaje (${i + 1} de ${wanting.length})…`);
+      let read;
+      try {
+        read = await P.readFares({ price_total: o.price_total, currency: o.currency, legs: o.legs.map((l) => ({ from: l.from, to: l.to, depart: l.depart, arrive: l.arrive })) }, 8000, true);
+      } catch (e) {
+        read = { ok: false };
+      }
+      if (read.ok) o.fares = read.fares.items.map((f) => ({ extra: f.perPerson ? f.extra * party : f.extra, baggage: f.baggage }));
+    }
+  }
+
   async function readPicker() {
     O.status("Leyendo las opciones de vuelo…");
     let out;
@@ -256,6 +283,7 @@
     if (!job.partial.flight.length && out.selected) {   // the results page had no flight header to read: the picker's selected combination is the flight the hotels were priced with
       job = { ...job, partial: { ...job.partial, flight: out.selected.legs } };
     }
+    await attachFares(out.flights, request.flightQuery);
     return finishPackage(out.flights, missing.trim());
   }
 

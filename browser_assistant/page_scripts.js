@@ -229,7 +229,7 @@
   // `.cards-wrapper upselling-card` that shows three cards at a time and moves one card per click on the last `.eva-3-nav-slider`. Each card: its name, «Cabina X», «+ MXN$ n»
   // per traveller over the fare the flight was listed with (0 for the selected one) and three luggage icons whose class says INCLUDED or NOT_INCLUDED.
   // `target` is the option as the server remembers it (price and legs): it is how the page's option is told apart. Nothing is selected or continued: the dialog is only read.
-  async function readFares(target, timeoutMs) {
+  async function readFares(target, timeoutMs, closeAfter) {
     const CLUSTER = ".cluster-container.COMMON";
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const cardsOf = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
@@ -258,6 +258,7 @@
         extra: extra ? parseFloat(extra[2].replace(/,/g, "")) : 0, currency: extra ? extra[1] : target.currency,
         baggage: [included("backpack") && "Mochila", included("handbag") && "Equipaje de mano", included("suitcase") && "Equipaje documentado"].filter(Boolean),
         selected: !!card.querySelector(".upselling-card.-selected"),
+        perPerson: /por persona/i.test(t),   // «Por persona» (a flight-only search) or «Adicional por 3 personas» (a package): the extra is for one traveller or for the whole party
       };
     };
     stage("reading-the-fares");
@@ -273,6 +274,11 @@
       await waitFor(() => cardsOf().map((c) => c.innerText.slice(0, 30)).join("|") !== names);
       take();
       if (items.length === before) break;
+    }
+    if (closeAfter) {   // reading several flights one after another: the dialog is closed with its own cross (read on the live portal on 2026-10-31: `i.modal-close`), as a person would
+      const cross = document.querySelector("i.modal-close");
+      if (cross) cross.click();
+      await waitFor(() => cardsOf().length === 0);
     }
     stage("done");
     if (!items.length) return { ok: false, reason: "fare_option_not_found" };
@@ -474,15 +480,18 @@
       let card = find();
       let seen = cards().length;
       let still = 0;
-      for (let round = 0; !card && round < 12 && still < 2; round++) {
+      for (let round = 0; !card && round < 14 && still < 3; round++) {   // three quiet rounds (about three seconds): a list that is still being drawn is not a finished one (2026-10-31: «no encontré ese hotel» within 5 s of the walk starting)
         window.scrollTo(0, document.documentElement.scrollHeight);
-        await new Promise((r) => setTimeout(r, 900));
+        await new Promise((r) => setTimeout(r, 1000));
         card = find();
         still = cards().length === seen ? still + 1 : 0;
         seen = cards().length;
       }
       const button = card && buttonsLabeled("Ver detalle", card)[0];
-      if (!button) return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas` };
+      if (!button) {
+        const names = cards().map((c) => text(c.querySelector("[class*=accommodation-name]") || {})).filter(Boolean);
+        return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas, ${names.length} con nombre: ${names.slice(0, 3).join(" / ").slice(0, 120)}` };   // what the page showed, so the cause can be read from the failure message
+      }
       press(button, "Ver detalle");
       return { ok: true, step: "hotel" };
     }
