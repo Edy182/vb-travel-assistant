@@ -563,3 +563,11 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Tests:** the transitional checkout page settles on the form and the walk goes on (and stops pressing nothing if it never does); a queue left in storage is continued when a portal page loads. **Not run:** on a phone.
 
+
+## One message for the client (2026-10-31)
+
+Edgar: the text for the client and the link of HotelDO's quotation were two messages that repeated each other (the quotation page already carries the trip, flights, hotel and price). **Changed:** picking an option (`package_text_for_client`, `hotel_text_for_client`, `choose_package_combo`, the «Cotización 1/2/3» buttons) now sends ONE message that the agent forwards as it is: «Hola, esta es la opción de {vuelo|hotel|paquete de vuelo y hotel} para {destino}», the dates with nights and travellers, the quotation link, and the notes the franchise contract obliges telling the client (the price is valid today and confirmed at booking; the flight part is not refundable or transferable, and fares can change; this hotel rate has no free cancellation). Nothing of the agent's own (commission, totals) is in it.
+
+**Declared choices:** (1) the contract notes stay in the message (a line each); the details do not. (2) When the portal's total differs from the one the bot said, the warning is a second message, only for the agent, so the forwardable one stays clean. (3) The long text for the client is now the **fallback only**: when the quotation cannot be made (no HotelDO address, it failed twice) the agent gets that text first, then what happened, so they are never left with nothing to forward. (4) While a quotation is still being prepared, the pick gets the promise (or the one-tap link) as before; the finished quotation arrives later as the same single message.
+
+**Tests:** the server tests above were rewritten to one message (picks, taps, quotation ready, total that differs, fallback without an address); real model, `hotel_text_*`, `combo_*`, `package_text_for_client`, now measured by the job's hotel/total instead of words: 5/6 first run, `combo_hotel_only` replied nothing once and passed 3/3 twice after (also 3/3 on master). **Not run:** the whole eval suite, a real WhatsApp send.

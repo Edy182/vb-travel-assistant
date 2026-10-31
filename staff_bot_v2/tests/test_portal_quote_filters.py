@@ -746,6 +746,7 @@ def test_the_three_package_tools_send_one_message_each_by_code_and_explain_what_
     assert tools.package_text_for_client(2)["sent_to_the_person"] and "🏨 Medio" in said(0) and "Tu comisión" not in said(0)
     seen = len(tools.verbatim)
     assert tools.show_all_options()["sent_to_the_person"] and "*1. Barato*" in said(seen) and "🧾 Comisión" in said(seen)
+    tools = tools_for(conn, who)   # a pick closes the turn's link: the next pick is another turn
     seen = len(tools.verbatim)
     assert tools.choose_package_combo(2, 1)["sent_to_the_person"] and "$10,862 en total" in said(seen) and len(tools.verbatim) == seen + 1
 
@@ -951,7 +952,8 @@ def test_the_quotation_reaches_the_person_with_its_address_and_the_total_of_the_
     assert portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 10862})["status"] == "received"
     messages = outbox(conn, tenant, person)[before:]
     assert len(messages) == 1
-    assert messages[0] == f"✅ Cotización de HotelDO lista: Medio\n12 al 17 de noviembre de 2026\n\n{QUOTE_URL}\n\nEs la página pública de HotelDO: tu cliente la ve sin tu comisión.\n💰 Total en el portal: $10,862 MXN"
+    assert messages[0].startswith("Hola, esta es la opción de paquete de vuelo y hotel para ") and f"\n\n{QUOTE_URL}\n\n" in messages[0]      # ONE message for the client to forward: the link carries the details, so they are not repeated
+    assert "Precio vigente hoy" in messages[0] and "Tu comisión" not in messages[0] and "Total en el portal" not in messages[0]
     with pytest.raises(PortalQuoteError) as again:
         portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 10862})
     assert again.value.status == 409
@@ -962,8 +964,9 @@ def test_a_total_that_differs_from_the_one_said_is_said_not_hidden(conn, who):
     job_id, token = quotation_job(conn, who)
     before = len(outbox(conn, tenant, person))
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 11500})
-    text = outbox(conn, tenant, person)[before]
-    assert "💰 Total en el portal: $11,500 MXN\n⚠️ Mi mensaje decía $10,862 MXN: revisa la cotización antes de mandarla." in text
+    sent = outbox(conn, tenant, person)[before:]
+    assert len(sent) == 2 and QUOTE_URL in sent[0] and "⚠️" not in sent[0]                       # the client's message stays clean
+    assert "⚠️ El total en HotelDO es $11,500" in sent[1] and "$10,862" in sent[1]               # the warning is the agent's own, apart
     assert portal_quotes.totals_agree(10900, 10862) and portal_quotes.totals_agree(10862.4, 10862) and not portal_quotes.totals_agree(11500, 10862) and not portal_quotes.totals_agree(None, 10862)
 
 
@@ -1022,10 +1025,9 @@ def test_picking_a_package_gives_the_text_for_the_client_and_then_the_link_of_ho
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
     out = tools.package_text_for_client(2)
-    assert out["sent_to_the_person"] and "and then the link" in out["note"]
+    assert out["sent_to_the_person"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "/q/" not in bodies[0]     # the first message stays forwardable: no link in it
-    assert bodies[1].startswith("Y la cotización de HotelDO de este paquete: sigue el enlace") and f"{BASE}/q/" in bodies[1] and "Firefox" not in bodies[1]
+    assert len(bodies) == 1 and f"{BASE}/q/" in bodies[0] and "Firefox" not in bodies[0]      # the pick is the link of the quotation, in ONE message (the long text is only the fallback)
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote'->>'hotel' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         assert cur.fetchone()[0] == "Medio"                                                          # the package they picked
@@ -1044,7 +1046,7 @@ def test_asking_for_the_quotation_by_name_after_the_text_does_not_send_a_second_
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
     tools.package_text_for_client(1)
-    assert "error" in tools.hoteldo_quote_link(1) and len(tools.verbatim) == 2
+    assert "error" in tools.hoteldo_quote_link(1) and len(tools.verbatim) == 1
 
 
 def test_a_hotel_and_flight_combination_of_the_full_list_also_brings_the_link_of_that_exact_combination(conn, who):
@@ -1053,9 +1055,9 @@ def test_a_hotel_and_flight_combination_of_the_full_list_also_brings_the_link_of
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
     out = tools.choose_package_combo(2, 1)                                                           # the hotel 2 with the Viva flight, the way the full list numbers them
-    assert out["sent_to_the_person"] and "and then the link" in out["note"]
+    assert out["sent_to_the_person"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "/q/" in bodies[1]
+    assert len(bodies) == 1 and "/q/" in bodies[0]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         quote = cur.fetchone()[0]
@@ -1099,9 +1101,9 @@ def test_picking_a_hotel_gives_the_text_and_then_the_link_of_its_quotation_and_t
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
     out = tools.hotel_text_for_client(2)
-    assert out["sent_to_the_person"] and "and then the link" in out["note"]
+    assert out["sent_to_the_person"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de hotel") and "/q/" not in bodies[0] and bodies[1].startswith("Y la cotización de HotelDO de este hotel: sigue el enlace") and f"{BASE}/q/" in bodies[1]
+    assert len(bodies) == 1 and f"{BASE}/q/" in bodies[0]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         quote = cur.fetchone()[0]
@@ -1246,7 +1248,7 @@ def test_a_quotation_made_ahead_writes_nothing_to_the_person_and_is_sent_at_once
     tools = tools_for(conn, who)
     assert tools.hoteldo_quote_link(hotel=2)["sent_to_the_person"] is True
     said = tools.verbatim[0]["body"]
-    assert "Cotización de HotelDO lista: Medio" in said and QUOTATION in said and "/q/" not in said
+    assert said.startswith("Hola, esta es la opción de hotel") and QUOTATION in said and "/q/" not in said
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
         assert cur.fetchone()[0] == jobs_before                                                # no new job: the quotation was already there
@@ -1262,7 +1264,7 @@ def test_the_quotation_made_ahead_is_found_by_what_the_option_is_not_by_its_numb
     for job in jobs:
         portal_quotes.receive_result(conn, job["job"], job["token"], {"ok": True, "quote_url": QUOTATION, "total": job["quote"]["total"]})
     barato, _ = portal_packages.hotel_quote_request(conn, tenant, person, 1)
-    assert "Barato" in portal_prefetch.ready(conn, tenant, person, barato)
+    assert QUOTATION in portal_prefetch.ready(conn, tenant, person, barato)
     assert portal_prefetch.ready(conn, tenant, person, {**barato, "adults": 3}) is None                                   # another trip
     assert portal_prefetch.ready(conn, tenant, person, {**barato, "quote": {**barato["quote"], "total": 1.0}}) is None   # another price: another quotation
     assert portal_prefetch.ready(conn, tenant, person + 999, barato) is None                                              # another person's is never used
@@ -1287,7 +1289,7 @@ def test_a_quotation_still_being_prepared_is_promised_and_written_to_the_person_
     with conn.cursor() as cur:
         cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key = %s", (tenant, person, f"portal_quote:{caro['job']}:0"))
         sent = cur.fetchone()
-    assert sent and "Cotización de HotelDO lista: Caro" in sent[0]["body"] and QUOTATION in sent[0]["body"]   # written to them as it arrived
+    assert sent and sent[0]["body"].startswith("Hola, esta es la opción de hotel") and QUOTATION in sent[0]["body"]   # written to them as it arrived
 
 
 def test_a_quotation_made_ahead_that_fails_is_tried_once_more_by_the_same_browser_and_the_person_is_told_only_when_it_gave_up(conn, who):
@@ -1353,7 +1355,7 @@ def test_what_a_tap_answers_is_the_quotation_when_ready_the_promise_while_it_is_
     jobs = {j["quote"]["hotel"]: j for j in map(_decode_fragment, reply["followups"])}
     portal_quotes.receive_result(conn, jobs["Barato"]["job"], jobs["Barato"]["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
     made = portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE)
-    assert len(made) == 2 and made[0].startswith("Hola, esta es la opción de hotel") and "Barato" in made[0] and "Cotización de HotelDO lista: Barato" in made[1]   # the text for the client first, then the quotation (made: at once)
+    assert len(made) == 1 and made[0].startswith("Hola, esta es la opción de hotel") and QUOTATION in made[0]   # the quotation, as ONE message for the client (made: at once)
     assert "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 2, BASE)[-1]                      # being made: promised
     first = portal_quotes.receive_result(conn, jobs["Caro"]["job"], jobs["Caro"]["token"], {"ok": False, "reason": "quote_stuck"}, base_url=BASE)
     assert first["followups"] and "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)[-1]   # failed once: it is being tried again, still a promise
@@ -1371,7 +1373,7 @@ def test_a_tap_goes_through_the_whole_turn_with_no_model_and_the_answer_is_the_q
     barato = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Barato")
     portal_quotes.receive_result(conn, barato["job"], barato["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
     answer = bodies(scene.say(button="hq:hotel:1"))
-    assert len(answer) == 2 and answer[0].startswith("Hola, esta es la opción de hotel") and "Cotización de HotelDO lista: Barato" in answer[1] and QUOTATION in answer[1] and scene.model.calls == 0   # the text for the client, alone, and then the quotation
+    assert len(answer) == 1 and answer[0].startswith("Hola, esta es la opción de hotel") and QUOTATION in answer[0] and scene.model.calls == 0   # the quotation, as ONE message
 
 
 # --- the extension's version and the luggage of the outbound leg (2026-10-31)

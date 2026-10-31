@@ -79,7 +79,7 @@ def ready(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetime |
         rows = cur.fetchall()
     for request, result in rows:
         if result.get("ok") and result.get("quote") and _same(request, wanted):
-            return portal_quotes.render_quote(request, result)
+            return portal_quotes.MESSAGE_BREAK.join(portal_quotes.render_quote(request, result))
     return None
 
 
@@ -125,12 +125,19 @@ def retry(conn, tenant_id: int, person_id: int, request: dict, base_url: str | N
     return portal_quotes.build_link(host, job_id, token, again, base_url, now=now).split("#v=", 1)[1]
 
 
-def failure_text(wanted: dict, detail: str | None) -> str:
+class Said(str):
+    """A message of `quote_message` that knows whether it says the quotation could not be made (then the person is also given the text for their client, so they are never left with nothing to forward)."""
+    failed = False
+
+
+def failure_text(wanted: dict, detail: str | None) -> "Said":
     what = "del vuelo" if wanted["quote"].get("flightOnly") else "de este hotel" if wanted["quote"].get("hotelOnly") else "de este paquete"
-    return f"No pude armar la cotización de HotelDO {what}." + (f" Lo que vi: {detail}." if detail else "") + " Pídeme la búsqueda otra vez."
+    said = Said(f"No pude armar la cotización de HotelDO {what}." + (f" Lo que vi: {detail}." if detail else "") + " Pídeme la búsqueda otra vez.")
+    said.failed = True
+    return said
 
 
-def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str, *, after_the_text: bool = False) -> tuple[str | None, tuple[str, str] | None]:
+def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str) -> tuple[str | None, tuple[str, str] | None]:
     """The message that answers «the link of this option»: the quotation made ahead when it is ready, «being prepared» when it is (it arrives by itself), else the one-tap link that makes HotelDO create it (document 55).
     `find()` gives the option's quote request, or `(None, reason)`. `(text, None)` or `(None, (code, detail))` with code `no_pick` (detail: the reason of `find`), `no_host` or `refused` (detail: what to tell). The code,
     not the model, decides which of the three: the typed ask and the tap of a button both come here."""
@@ -156,8 +163,7 @@ def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str, *, 
         return None, ("refused", str(error))
     link = portal_quotes.build_open_link(host, job_id, token, request, base_url)
     what = "este vuelo" if request["quote"].get("flightOnly") else "este hotel" if request["quote"].get("hotelOnly") else "este paquete"
-    intro = f"Y la cotización de HotelDO de {what}: sigue el enlace" if after_the_text else f"Sigue el enlace para la cotización de HotelDO de {what}"   # no explanation of how it works (Edgar, 2026-10-31): the link is all that is asked of the person
-    return intro + ":\n" + link, None
+    return f"Sigue el enlace para la cotización de HotelDO de {what}:\n" + link, None   # no explanation of how it works (Edgar, 2026-10-31): the link is all that is asked of the person
 
 
 BUTTON_KIND = {"hotels": "hotel", "packages": "package", "flights": "flight"}   # the kind in a button's id (`hq:<kind>:<n>`) for each kind of search
@@ -174,20 +180,27 @@ def _finder(conn, tenant_id: int, person_id: int, kind: str, number: int):
 STALE_BUTTON = "Esa opción ya no está vigente (pasaron más de 6 horas o hiciste otra búsqueda). Pídeme la búsqueda otra vez."
 
 
+def client_copy(conn, tenant_id: int, person_id: int, kind: str, number: int) -> str | None:
+    """The long text for the client of an option (the hotel, the flights, the price), now only the fallback for when HotelDO's quotation cannot be made: the person is never left with nothing to forward."""
+    if kind == "hotel":
+        return portal_packages.hotel_for_client(conn, tenant_id, person_id, number)[0]
+    if kind == "package":
+        return portal_packages.package_for_client(conn, tenant_id, person_id, number)[0]
+    return None
+
+
 def button_reply(conn, tenant_id: int, person_id: int, kind: str, number: int, base_url: str) -> list[str]:
-    """What a tap on «Cotización N» answers, with no model, as the messages to send in order: the text for the client of that option (as picking it by number does; a flight has none) and then what asking for the quotation
-    gives (`quote_message`), or a plain Spanish line when there is nothing to quote any more."""
-    text, error = quote_message(conn, tenant_id, person_id, _finder(conn, tenant_id, person_id, kind, number), base_url, after_the_text=kind != "flight")
+    """What a tap on «Cotización N» answers, with no model, as the messages to send in order: HotelDO's quotation as ONE message to forward (or «being prepared», or the one-tap link), and, only when it cannot be
+    made, the text for the client first and then what happened; or a plain Spanish line when there is nothing to quote any more."""
+    text, error = quote_message(conn, tenant_id, person_id, _finder(conn, tenant_id, person_id, kind, number), base_url)
     if not text:
         if error and error[0] == "no_host":
-            return ["Tu franquicia todavía no tiene la dirección de su HotelDO en el panel (Proveedores, el enlace «HOTEL DO»): sin ella no puedo armar el enlace."]
+            return [t for t in (client_copy(conn, tenant_id, person_id, kind, number),) if t] + ["Tu franquicia todavía no tiene la dirección de su HotelDO en el panel (Proveedores, el enlace «HOTEL DO»): sin ella no puedo armar el enlace."]
         return [error[1]] if error and error[0] == "refused" else [STALE_BUTTON]
-    client = None
-    if kind == "hotel":
-        client, _ = portal_packages.hotel_for_client(conn, tenant_id, person_id, number)
-    elif kind == "package":
-        client, _ = portal_packages.package_for_client(conn, tenant_id, person_id, number)
-    return [client, text] if client else [text]
+    parts = text.split(portal_quotes.MESSAGE_BREAK)
+    if getattr(text, "failed", False):
+        return [t for t in (client_copy(conn, tenant_id, person_id, kind, number),) if t] + parts
+    return parts
 
 
 UPDATE_NOTE_START = "ℹ️ Tu extensión de Voyage está desactualizada"
