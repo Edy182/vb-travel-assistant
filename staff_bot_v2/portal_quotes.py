@@ -691,7 +691,7 @@ def render_messages(request: dict, result: dict) -> list[str]:
         if picks:
             return [portal_packages.render_curated_hotels(request, result, picks)]
     if result["ok"] and request["mode"] == "quote":
-        return [render_quote(request, result)]
+        return render_quote(request, result)
     if result["ok"] and request["mode"] == "flights" and not request.get("faresFor"):
         from staff_bot_v2 import portal_flights
         picks = portal_flights.curate(request, result)
@@ -705,15 +705,24 @@ def totals_agree(portal: float | None, expected: float) -> bool:
     return portal is not None and expected > 0 and abs(portal - expected) <= max(50, expected * 0.01)
 
 
-def render_quote(request: dict, result: dict) -> str:
-    """The message with HotelDO's own quotation: its public address, and the total the portal showed against the one Voyage had said (a difference is said, never hidden)."""
+def render_quote(request: dict, result: dict) -> list[str]:
+    """HotelDO's own quotation as the person receives it (Edgar, 2026-10-31: «juntar el mensaje para el cliente y el enlace en un solo mensaje»): ONE message to forward as it is, the trip in a line and the public address
+    (hotel, flights, price and no commission are on that page), with the one-line notes the franchise's contract obliges it to tell the client (the flight is not refundable, a rate without free cancellation). When the
+    total the portal showed is not the one Voyage had said, a second message, for the person alone, says it (a difference is said, never hidden)."""
+    from staff_bot_v2 import portal_packages
     quote, found = request["quote"], result["quote"]
-    lines = [f"✅ Cotización de HotelDO lista: {quote['hotel']}", _date_range(request["checkIn"], request["checkOut"]), "", found["url"], "", "Es la página pública de HotelDO: tu cliente la ve sin tu comisión."]
-    if found["total"] is not None:
-        lines.append(f"💰 Total en el portal: {_money(found['total'], quote.get('currency', 'MXN'))}")
-        if not totals_agree(found["total"], quote["total"]):
-            lines.append(f"⚠️ Mi mensaje decía {_money(quote['total'], quote.get('currency', 'MXN'))}: revisa la cotización antes de mandarla.")
-    return "\n".join(lines)
+    nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
+    what = "vuelo" if quote.get("flightOnly") else "hotel" if quote.get("hotelOnly") else "paquete de vuelo y hotel"
+    notes = ["Precio vigente hoy; se confirma al reservar."]
+    if quote.get("legs"):
+        notes.append("La parte aérea no es reembolsable ni transferible, y las tarifas pueden cambiar sin previo aviso.")
+    if not quote.get("flightOnly") and not quote.get("freeCancellation"):
+        notes.append("Esta tarifa de hotel no tiene cancelación gratis.")
+    message = "\n".join([f"Hola, esta es la opción de {what} para {request['destination']}", f"{_date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {portal_packages._who(request)})", "", found["url"], "", " ".join(notes)])
+    messages = [message]
+    if found["total"] is not None and not totals_agree(found["total"], quote["total"]):
+        messages.append(f"⚠️ El total en HotelDO es {_money(found['total'], quote.get('currency', 'MXN'))} y mi mensaje decía {_money(quote['total'], quote.get('currency', 'MXN'))}: revisa la cotización antes de mandarla.")
+    return messages
 
 
 def _with_note(request: dict, result: dict, note: str) -> str:

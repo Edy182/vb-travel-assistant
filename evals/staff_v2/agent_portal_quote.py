@@ -268,9 +268,13 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             if len(made) != wanted or (wanted == 2 and not any(m.get("mode") == "quote" for m in made)):
                 problems.append(f"{len(made)} jobs (wanted {wanted}: a pick searches nothing and adds only the quotation link)")
             if wanted == 2 and "/q/" not in say(outcome):
-                problems.append("the link of HotelDO's quotation did not come after the text")
-            if want not in say(outcome):
-                problems.append(f"the combination message lacks {want!r}")
+                problems.append("the link of HotelDO's quotation did not come")
+            if wanted == 2:   # Edgar, 2026-10-31: a pick is the quotation's link as ONE message, so the combination is measured in the job (its total), not in words
+                total = float(want.split(" en total")[0].replace("$", "").replace(",", ""))
+                if not any((m.get("quote") or {}).get("total") == total for m in made if m.get("mode") == "quote"):
+                    problems.append(f"the quotation is not the combination priced {want!r}")
+            elif want not in say(outcome):
+                problems.append(f"the message lacks {want!r}")
         elif kind == "refines_wider":
             if len(made) != 2:
                 problems.append(f"{len(made)} jobs (wanted the seeded one and ONE new search)")
@@ -284,6 +288,11 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             wanted = 2 if name.startswith("hotel_text") else 1   # picking a hotel also sends HotelDO's quotation link (a job of mode «quote»); refining searches nothing
             if len(made) != wanted:
                 problems.append(f"{len(made)} jobs (wanted {wanted}: the seeded one{' and the quotation link' if wanted == 2 else ''}; refining searches nothing)")
+            if name.startswith("hotel_text"):   # a pick is the quotation's link as ONE message (2026-10-31): the hotel is measured in the job
+                heard = " ".join(str((m.get("quote") or {}).get("hotel")) for m in made if m.get("mode") == "quote")
+                kept = kept[:1]
+                if "/q/" not in say(outcome):
+                    problems.append("no link in what the person received")
             problems += [f"missing {name}" for name in kept if name not in heard] + [f"should not show {name}" for name in dropped if name in heard]
         else:
             if made:

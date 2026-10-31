@@ -119,15 +119,15 @@ TOOLS = [
                                                        "child_ages": {"type": "array", "items": {"type": "integer"}, "description": "one age per minor"}, "origin": {"type": "string", "description": "departure city, for packages and flight-only searches"},
                                                        "filters": _PORTAL_FILTERS},
                       "required": ["mode", "destination", "check_in", "check_out", "adults"]}},
-    {"name": "package_text_for_client", "description": "The person received the answer of a PACKAGE search: three packages (hotel + flight) numbered 1 to 3 («la más barata», «la mejor opción», «la que más te deja»). They pick one («el 2», «mándame el de la mejor», «el de la comisión») or ask for the text to send their client. The code writes the text for the client (without the commission) and sends it to them, and right after it the link that makes HotelDO create its own quotation of that package (when the franchise has set its HotelDO address). package = the number of the package in the message, from 1. Not for hotel-only or flight-only results.",
+    {"name": "package_text_for_client", "description": "The person received the answer of a PACKAGE search: three packages (hotel + flight) numbered 1 to 3 («la más barata», «la mejor opción», «la que más te deja»). They pick one («el 2», «mándame el de la mejor», «el de la comisión») or ask for the text to send their client. The code sends them HotelDO's own quotation of that package as ONE message to forward to the client (the link, with the trip in a line; the details are on that page), and, only if it cannot be made, the long text for the client (without the commission). package = the number of the package in the message, from 1. Not for hotel-only or flight-only results.",
      "input_schema": {"type": "object", "properties": {"package": {"type": "integer", "description": "the number of the package in the message the person received, from 1"}}, "required": ["package"]}},
     {"name": "hoteldo_quote_link", "description": "The person received the options of a search (the three PACKAGES, the HOTELS of a hotel-only search, or the FLIGHTS of a flight-only search) and asks for HotelDO's OWN quotation of one of them: «la cotización de HotelDO del 2», «dame el enlace de la cotización» right after you sent them the options or the text of a package or a hotel. The system sends them a link that makes HotelDO create it in their own account (it buys nothing) and then sends them its address. For a package: package = its number in the message, from 1. For a hotel: hotel = its number in the message they received, from 1; from_full_list = true only when that number is from the FULL list of five. For a flight of a flight-only search: flight = its number in the message they received, from 1. It is NOT a quotation of a registered operation (that is another tool) and not what they want when they only ask for the text to send their client (package_text_for_client, hotel_text_for_client).",
      "input_schema": {"type": "object", "properties": {"package": {"type": "integer", "description": "the number of the package in the message the person received, from 1"}, "hotel": {"type": "integer", "description": "the number of the hotel in the message the person received, from 1"}, "from_full_list": {"type": "boolean", "description": "true only when the hotel number is from the full list of five"}, "flight": {"type": "integer", "description": "the number of the flight in the message the person received after a FLIGHT-ONLY search, from 1"}}}},
-    {"name": "hotel_text_for_client", "description": "The person received the answer of a HOTEL-ONLY search: three hotels numbered 1 to 3 («la más barata», «la mejor opción», «la que más te deja»), or, if they asked to see everything, the full list of five. They pick one («el 2», «mándame el del Mucuy») or ask for the text to send their client. The code writes the text for the client (without the commission) and sends it to them. hotel = the number of the hotel in the message they are answering, from 1; the numbers are those of the LAST list they received: if the most recent list in the conversation is the full list of five (the one show_all_options sends: «Opciones de hotel en…», every hotel numbered cheapest first, ending «Dime el número del hotel de esta lista»), set from_full_list = true; if it is the three hotels, leave it false. Not for package or flight-only results.",
+    {"name": "hotel_text_for_client", "description": "The person received the answer of a HOTEL-ONLY search: three hotels numbered 1 to 3 («la más barata», «la mejor opción», «la que más te deja»), or, if they asked to see everything, the full list of five. They pick one («el 2», «mándame el del Mucuy») or ask for the text to send their client. The code sends them HotelDO's own quotation of that hotel as ONE message to forward to the client (the link, with the trip in a line), and, only if it cannot be made, the long text for the client (without the commission). hotel = the number of the hotel in the message they are answering, from 1; the numbers are those of the LAST list they received: if the most recent list in the conversation is the full list of five (the one show_all_options sends: «Opciones de hotel en…», every hotel numbered cheapest first, ending «Dime el número del hotel de esta lista»), set from_full_list = true; if it is the three hotels, leave it false. Not for package or flight-only results.",
      "input_schema": {"type": "object", "properties": {"hotel": {"type": "integer", "description": "the number of the hotel in the message the person received, from 1"}, "from_full_list": {"type": "boolean", "description": "true only when the number is from the full list of five (the one show_all_options sends)"}}, "required": ["hotel"]}},
     {"name": "show_all_options", "description": "The person received the three packages of a PACKAGE search (or the options of a hotel-only search) and now wants to SEE EVERYTHING: every hotel with its commission and the alternative flights, numbered («muéstrame todos los hoteles», «¿qué otros vuelos hay?», «quiero ver más opciones»). The code sends the full list by itself. Not for narrowing the options (that is refine_portal_quote).",
      "input_schema": {"type": "object", "properties": {}}},
-    {"name": "choose_package_combo", "description": "The person received the FULL list of a package search (the one show_all_options sends) with its hotels numbered 1 to 5 and, below them, «Otros vuelos» numbered 1 to 4, and picks a combination by those numbers: «el hotel 2 con el vuelo 3», «el hotel 3» (with the flight the hotel prices already include: no flight number). The code adds the hotel and the flight difference and sends the text for their client. Not for the three packages of the first message (that is package_text_for_client), and not for hotel-only or flight-only results.",
+    {"name": "choose_package_combo", "description": "The person received the FULL list of a package search (the one show_all_options sends) with its hotels numbered 1 to 5 and, below them, «Otros vuelos» numbered 1 to 4, and picks a combination by those numbers: «el hotel 2 con el vuelo 3», «el hotel 3» (with the flight the hotel prices already include: no flight number). The code adds the hotel and the flight difference and sends HotelDO's own quotation of that combination as ONE message to forward (the long text for the client only if it cannot be made). Not for the three packages of the first message (that is package_text_for_client), and not for hotel-only or flight-only results.",
      "input_schema": {"type": "object", "properties": {"hotel": {"type": "integer", "description": "the hotel's number in the full list, from 1"}, "flight": {"type": "integer", "description": "the number of the flight under «Otros vuelos» in the full list, from 1; omit it for the flight the hotel prices already include"}}, "required": ["hotel"]}},
     {"name": "request_flight_fares", "description": "The person received the options of a FLIGHT-ONLY search and asks for the FARES of one of them (Light, Basic, Flex...: cabin, luggage included, extra price): «¿qué tarifas tiene el vuelo 2?», «¿cuál trae maleta?». option = the number that flight had in the message they received (the flights are numbered from 1: «la más barata», «la más cómoda», «la mejor opción»). They receive a link by themselves, tap it and the fares reach them on WhatsApp. NOT for hotels and NOT for the flights of a package.",
      "input_schema": {"type": "object", "properties": {"option": {"type": "integer", "description": "the number of the flight in the message the person received, from 1"}}, "required": ["option"]}},
@@ -354,10 +354,8 @@ class AgentTools:
         text, problem = portal_packages.package_for_client(self.conn, self.tenant, self.person, package)
         if text is None:
             return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
-        self._say_as_is(text)
-        self.changed = True
-        link_sent = self._send_quote_link(lambda: portal_packages.quote_request(self.conn, self.tenant, self.person, package), after_the_text=True) is True   # Edgar, 2026-10-30: whoever picks a package also gets HotelDO's own quotation link, in a second message so the first stays forwardable
-        return {"sent_to_the_person": True, "note": "the person receives the text for their client" + (" and then the link that makes HotelDO create its own quotation" if link_sent else "") + " by themselves, built by code: write NOTHING more"}
+        self._send_quote_link(lambda: portal_packages.quote_request(self.conn, self.tenant, self.person, package), fallback=text)   # Edgar, 2026-10-31: the pick is HotelDO's quotation as ONE message to forward; the long text only when it cannot be made
+        return {"sent_to_the_person": True, "note": "the person receives HotelDO's quotation of that package as one message to forward (or, if it cannot be made, the text for their client) by themselves, built by code: write NOTHING more"}
 
     def hoteldo_quote_link(self, package: int | None = None, hotel: int | None = None, from_full_list: bool = False, flight: int | None = None) -> dict:
         """HotelDO's own quotation of a package or of a hotel the person received, asked for by name (document 55). The model only names the number; the link, the token and the later message are the code's."""
@@ -376,20 +374,28 @@ class AgentTools:
             return sent
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code, and HotelDO's quotation reaches them on WhatsApp after they tap it: write NOTHING more"}
 
-    def _send_quote_link(self, find, *, after_the_text: bool = False):
+    def _send_quote_link(self, find, *, fallback: str | None = None):
         """Writes the one-tap link that makes HotelDO create its own quotation of a package (document 55); `find()` gives its job request (or `(None, reason)`). True when it was sent, else an error dict (a person who just got the text for their client is not shown the reason)."""
-        from staff_bot_v2 import portal_packages, portal_prefetch
+        from staff_bot_v2 import portal_packages, portal_prefetch, portal_quotes
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another."}
-        text, error = portal_prefetch.quote_message(self.conn, self.tenant, self.person, find, self.base_url, after_the_text=after_the_text)   # the quotation made ahead, «being prepared», or the one-tap link: decided by code
+        text, error = portal_prefetch.quote_message(self.conn, self.tenant, self.person, find, self.base_url)   # the quotation made ahead, «being prepared», or the one-tap link: decided by code
         if text is None:
             code, detail = error
             if code == "no_pick":
                 return {"error": portal_packages.NO_PACKAGE_REASONS.get(detail, detail)}
+            if fallback:   # it cannot be made (no HotelDO address, refused): the person gets the text for their client, so they are never left with nothing to forward
+                self._say_as_is(fallback)
+                self.changed = True
+                self.portal_link_sent = True
+                return True
             if code == "no_host":
                 return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address). Tell the person to set it there; without it there is no link to send."}
             return {"error": detail}
-        self._say_as_is(text)
+        if fallback and getattr(text, "failed", False):   # it was tried and could not be made: the text for the client first, then what happened
+            self._say_as_is(fallback)
+        for part in text.split(portal_quotes.MESSAGE_BREAK):
+            self._say_as_is(part)
         self.changed = True   # a job may have been written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
         return True
@@ -400,10 +406,8 @@ class AgentTools:
         text, problem = portal_packages.hotel_for_client(self.conn, self.tenant, self.person, hotel, from_full_list=from_full_list is True)
         if text is None:
             return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
-        self._say_as_is(text)
-        self.changed = True
-        link_sent = self._send_quote_link(lambda: portal_packages.hotel_quote_request(self.conn, self.tenant, self.person, hotel, from_full_list=from_full_list is True), after_the_text=True) is True
-        return {"sent_to_the_person": True, "note": "the person receives the text for their client" + (" and then the link that makes HotelDO create its own quotation" if link_sent else "") + " by themselves, built by code: write NOTHING more"}
+        self._send_quote_link(lambda: portal_packages.hotel_quote_request(self.conn, self.tenant, self.person, hotel, from_full_list=from_full_list is True), fallback=text)
+        return {"sent_to_the_person": True, "note": "the person receives HotelDO's quotation of that hotel as one message to forward (or, if it cannot be made, the text for their client) by themselves, built by code: write NOTHING more"}
 
     def _agent_data(self) -> dict:
         """The person's own name, phone (the last ten digits of their WhatsApp) and e-mail, as HotelDO's quotation form wants them. Only what exists: an empty field is left out and the extension stops there."""
@@ -429,11 +433,8 @@ class AgentTools:
                               "bad_hotel": "that number is not one of the hotels of the full list they received: ask which one they mean (show_all_options sends the list)",
                               "bad_flight": "that number is not one of the alternative flights of the full list they received (or the search had none): ask which one they mean",
                               "no_reference": "the flight the portal proposed is not among the alternatives read, so the price difference cannot be computed: tell them to take the combination from the portal"}[problem]}
-        for message in messages:
-            self._say_as_is(message)
-        self.changed = True
-        link_sent = self._send_quote_link(lambda: portal_packages.combo_quote_request(self.conn, self.tenant, self.person, hotel, flight), after_the_text=True) is True   # a combination is a pick too
-        return {"sent_to_the_person": True, "note": "the person receives the text for their client" + (" and then the link that makes HotelDO create its own quotation" if link_sent else "") + " by themselves, built by code: write NOTHING more"}
+        self._send_quote_link(lambda: portal_packages.combo_quote_request(self.conn, self.tenant, self.person, hotel, flight), fallback="\n\n".join(messages))   # a combination is a pick too
+        return {"sent_to_the_person": True, "note": "the person receives HotelDO's quotation of that combination as one message to forward (or, if it cannot be made, the text for their client) by themselves, built by code: write NOTHING more"}
 
     def request_flight_fares(self, option: int) -> dict:
         """The fares of one flight option the person received (document 55): a new link for the same flight search that opens that option's fare dialog and reads it. The model only names the number; the link and the message are the code's."""
