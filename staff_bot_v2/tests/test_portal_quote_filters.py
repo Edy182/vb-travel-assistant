@@ -1209,7 +1209,7 @@ def _hotel_search_with_followups(conn, who):
     request = {**request_for(), "portal_host": HOST}
     job_id, token = portal_quotes.create_job(conn, tenant, person, request)
     hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0}, {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}]
-    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE)
+    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE, extension_version="0.9.14")
 
 
 def _decode_fragment(fragment):
@@ -1328,15 +1328,16 @@ def test_a_tap_on_the_button_is_a_shortcut_that_names_the_kind_and_the_number_an
 
 def test_what_a_tap_answers_is_the_quotation_when_ready_the_promise_while_it_is_made_the_link_when_it_failed_and_a_plain_line_when_there_is_nothing(conn, who):
     tenant, person, _ = who
-    assert portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE) == portal_prefetch.STALE_BUTTON                  # no search at all
+    assert portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE) == [portal_prefetch.STALE_BUTTON]                # no search at all
     reply = _hotel_search_with_followups(conn, who)
     jobs = {j["quote"]["hotel"]: j for j in map(_decode_fragment, reply["followups"])}
     portal_quotes.receive_result(conn, jobs["Barato"]["job"], jobs["Barato"]["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
-    assert "Cotización de HotelDO lista: Barato" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE)            # made: sent at once
-    assert "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 2, BASE)                           # being made: promised
+    made = portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE)
+    assert len(made) == 2 and made[0].startswith("Hola, esta es la opción de hotel") and "Barato" in made[0] and "Cotización de HotelDO lista: Barato" in made[1]   # the text for the client first, then the quotation (made: at once)
+    assert "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 2, BASE)[-1]                      # being made: promised
     portal_quotes.receive_result(conn, jobs["Caro"]["job"], jobs["Caro"]["token"], {"ok": False, "reason": "quote_stuck"})
-    assert "/q/" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)                                          # failed: the one-tap link
-    assert portal_prefetch.button_reply(conn, tenant, person, "flight", 1, BASE) == portal_prefetch.STALE_BUTTON                  # no flight search
+    assert "/q/" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)[-1]                                      # failed: the one-tap link
+    assert portal_prefetch.button_reply(conn, tenant, person, "flight", 1, BASE) == [portal_prefetch.STALE_BUTTON]                # no flight search
 
 
 def test_a_tap_goes_through_the_whole_turn_with_no_model_and_the_answer_is_the_quotation_or_a_plain_line(scene, conn):   # noqa: F811
@@ -1347,5 +1348,41 @@ def test_a_tap_goes_through_the_whole_turn_with_no_model_and_the_answer_is_the_q
     barato = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Barato")
     portal_quotes.receive_result(conn, barato["job"], barato["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
     answer = bodies(scene.say(button="hq:hotel:1"))
-    assert answer and "Cotización de HotelDO lista: Barato" in answer[0] and QUOTATION in answer[0] and scene.model.calls == 0
+    assert len(answer) == 2 and answer[0].startswith("Hola, esta es la opción de hotel") and "Cotización de HotelDO lista: Barato" in answer[1] and QUOTATION in answer[1] and scene.model.calls == 0   # the text for the client, alone, and then the quotation
 
+
+# --- the extension's version and the luggage of the outbound leg (2026-10-31)
+
+def _search_with_version(conn, who, version):
+    tenant, person, _ = who
+    if portal_quotes.hotel_portal_host(conn, tenant) is None:
+        set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    job_id, token = portal_quotes.create_job(conn, tenant, person, {**request_for(), "portal_host": HOST})
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0}]
+    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE, extension_version=version)
+
+
+def test_an_extension_that_does_not_say_its_version_or_is_older_makes_no_quotations_and_no_buttons_and_is_told_once_to_update(conn, who):
+    tenant, person, _ = who
+    for version in (None, "", "0.9.6", "0.9.12", "garbage"):
+        assert _search_with_version(conn, who, version) == {"status": "received"}                              # nothing was promised to it
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons'", (tenant, person))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND request->'prefetch' IS NOT NULL", (tenant, person))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
+        notes = cur.fetchall()
+    assert len(notes) == 1 and "/extension/voyage-assistant-" in notes[0][0] and notes[0][0].endswith(".xpi")   # once, not on every search, with the address of the newest signed version
+    assert _search_with_version(conn, who, "0.9.13")["followups"] and _search_with_version(conn, who, "0.9.14")["followups"]   # a version that can do it gets them
+
+
+def test_the_luggage_filter_reads_the_outbound_leg_and_the_message_says_each_way_when_they_differ():
+    from staff_bot_v2 import portal_format as fmt
+    leg = lambda airline, bag: {"airline": airline, "from": "MEX", "to": "CUN", "depart": "20:50", "arrive": "23:59", "stops": "Directo", "days_later": 0, "baggage": bag}   # noqa: E731
+    mixed = {"price_total": 49665.0, "currency": "MXN", "legs": [leg("Viva", ["Mochila", "Equipaje de mano"]), leg("Aeroméxico", ["Mochila"])]}
+    plain = {"price_total": 48897.0, "currency": "MXN", "legs": [leg("Viva", ["Mochila"]), leg("Aeroméxico", ["Mochila"])]}
+    assert portal_quotes.apply_flight_filters([plain, mixed], {"baggage": "carry_on"}) == [mixed]                 # met on the outbound: it is offered
+    assert portal_quotes.apply_flight_filters([plain, mixed], {"baggage": "checked"}) == []
+    assert fmt.baggage_lines(mixed["legs"]) == ["🎒 Ida: mochila y equipaje de mano · Vuelta: solo mochila"]       # and the return is never presented as having it
+    assert fmt.baggage_lines(plain["legs"]) == ["🎒 Solo mochila"] and fmt.baggage_lines([mixed["legs"][0]]) == ["🧳 Mochila y equipaje de mano"]

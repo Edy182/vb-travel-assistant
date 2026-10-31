@@ -12,6 +12,12 @@ XPI_NAME = re.compile(r"voyage-assistant-\d+\.\d+\.\d+\.xpi")
 CHROME_ZIP = re.compile(r"voyage-assistant-\d+\.\d+\.\d+-chrome\.zip")   # the Chrome build (Manifest V3), unsigned: to try it in a browser that takes Chrome extensions from a file (Orion on iOS); the Chrome Web Store signs its own copy
 
 
+def latest_xpi() -> str | None:
+    """The file name of the newest signed Firefox version, or None when there is none."""
+    found = [(tuple(int(n) for n in re.findall(r"\d+", path.name)), path.name) for path in SIGNED_DIR.glob("voyage-assistant-*.xpi") if XPI_NAME.fullmatch(path.name)]
+    return max(found)[1] if found else None
+
+
 def read(name: str) -> tuple[bytes, str] | None:
     """`(content, mimetype)` of the update manifest or of a signed version, `None` for anything else or a file that is not there."""
     if name == "updates.json":

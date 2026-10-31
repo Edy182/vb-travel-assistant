@@ -166,6 +166,27 @@ def main_origin(result: dict) -> str | None:
     return Counter(origins).most_common(1)[0][0] if origins else None
 
 
+def _baggage_words(kinds: set[str]) -> str:
+    included = [name for key, name in (("backpack", "mochila"), ("carry_on", "equipaje de mano"), ("checked", "maleta documentada")) if key in kinds]
+    if not included:
+        return "sin equipaje incluido"
+    if included == ["mochila"]:
+        return "solo mochila"
+    return included[0] if len(included) == 1 else ", ".join(included[:-1]) + " y " + included[-1]
+
+
+def baggage_lines(legs: list[dict]) -> list[str]:
+    """The luggage line of a flight: one line when every leg that says what it includes says the same (as always), and, when the outbound and the return differ (a combination of two fares, seen on 2026-10-31:
+    the outbound with carry-on and the return only with the backpack), one line that says each way, so a filter that is met on the outbound is never presented as met on both."""
+    first = baggage_line(legs[0].get("baggage"))
+    if len(legs) < 2:
+        return [first] if first else []
+    kinds = [baggage_kinds(leg.get("baggage")) for leg in legs[:2]]
+    if kinds[0] is None or kinds[1] is None or kinds[0] == kinds[1]:
+        return [first] if first else []
+    return ["🎒 Ida: " + _baggage_words(kinds[0]) + " · Vuelta: " + _baggage_words(kinds[1])]
+
+
 def flight_lines(legs: list[dict], check_in: str | None = None, check_out: str | None = None, *, origin: str | None = None, baggage: bool = True) -> list[str]:
     """The legs as phrases with their day, an airport note when there is one, and the luggage line."""
     lines = []
@@ -181,9 +202,7 @@ def flight_lines(legs: list[dict], check_in: str | None = None, check_out: str |
         lines.append(leg_line(leg, label, day_label(day) if day else None))
     lines += airport_notes(legs, origin)
     if baggage and legs:
-        extra = baggage_line(legs[0].get("baggage"))
-        if extra:
-            lines.append(extra)
+        lines += baggage_lines(legs)
     return lines
 
 

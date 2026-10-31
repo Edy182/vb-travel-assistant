@@ -309,10 +309,9 @@ def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
         if filters.get("airports") and option["legs"][0]["from"] not in filters["airports"]:
             return False
         if filters.get("baggage"):
-            for leg in option["legs"]:
-                kinds = fmt.baggage_kinds(leg.get("baggage"))
-                if kinds is not None and filters["baggage"] not in kinds:
-                    return False
+            kinds = fmt.baggage_kinds(option["legs"][0].get("baggage"))   # the OUTBOUND leg, like the portal's own filter and the message (2026-10-31: «con equipaje de mano» was refused for every flight because the return leg, a Light fare, only has the backpack: it is told apart in the message instead)
+            if kinds is not None and filters["baggage"] not in kinds:
+                return False
         return True
 
     return [o for o in options if meets(o)]
@@ -793,7 +792,15 @@ def agent_data(conn, tenant_id: int, person_id: int) -> dict:
     return {k: v for k, v in data.items() if v}
 
 
-def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | None = None, base_url: str | None = None) -> dict:
+MIN_PREFETCH_VERSION = (0, 9, 13)   # the first extension that walks the quotations a search asks for (document 55): older ones ignore the order, so nothing is promised to them
+
+
+def _version_tuple(text: str | None) -> tuple[int, int, int] | None:
+    found = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", (text or "").strip())
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | None = None, base_url: str | None = None, extension_version: str | None = None) -> dict:
     """The browser posts what it read. Every refusal is the same 404 for a missing job or a wrong token (nothing to learn by guessing); a job answered once or past its 30 minutes is refused as such."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
@@ -831,6 +838,11 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
     reply = {"status": "received" if result["ok"] else "failed"}
     if base_url and result["ok"] and request.get("mode") in ("hotels", "packages", "flights") and not request.get("faresFor"):
         from staff_bot_v2 import portal_prefetch
+        current = _version_tuple(extension_version)   # an extension that does not say its version (before 0.9.12) is an old one
+        if current is None or current < MIN_PREFETCH_VERSION:
+            if number:
+                portal_prefetch.enqueue_update_note(conn, tenant_id, person_id, number, base_url, extension_version)
+            return reply
         made = portal_prefetch.followups(conn, tenant_id, person_id, request, base_url, search_job=job_id, now=now)   # the quotations of the top options, for the browser to make next
         if made:
             reply["followups"] = made

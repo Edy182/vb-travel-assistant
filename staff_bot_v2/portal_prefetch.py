@@ -144,16 +144,38 @@ def _finder(conn, tenant_id: int, person_id: int, kind: str, number: int):
 STALE_BUTTON = "Esa opción ya no está vigente (pasaron más de 6 horas o hiciste otra búsqueda). Pídeme la búsqueda otra vez."
 
 
-def button_reply(conn, tenant_id: int, person_id: int, kind: str, number: int, base_url: str) -> str:
-    """What a tap on «Cotización N» answers, with no model: the same message as asking for it in words (`quote_message`), or a plain Spanish line when there is nothing to quote any more."""
-    text, error = quote_message(conn, tenant_id, person_id, _finder(conn, tenant_id, person_id, kind, number), base_url)
-    if text:
-        return text
-    if error and error[0] == "no_host":
-        return "Tu franquicia todavía no tiene la dirección de su HotelDO en el panel (Proveedores, el enlace «HOTEL DO»): sin ella no puedo armar el enlace."
-    if error and error[0] == "refused":
-        return error[1]
-    return STALE_BUTTON
+def button_reply(conn, tenant_id: int, person_id: int, kind: str, number: int, base_url: str) -> list[str]:
+    """What a tap on «Cotización N» answers, with no model, as the messages to send in order: the text for the client of that option (as picking it by number does; a flight has none) and then what asking for the quotation
+    gives (`quote_message`), or a plain Spanish line when there is nothing to quote any more."""
+    text, error = quote_message(conn, tenant_id, person_id, _finder(conn, tenant_id, person_id, kind, number), base_url, after_the_text=kind != "flight")
+    if not text:
+        if error and error[0] == "no_host":
+            return ["Tu franquicia todavía no tiene la dirección de su HotelDO en el panel (Proveedores, el enlace «HOTEL DO»): sin ella no puedo armar el enlace."]
+        return [error[1]] if error and error[0] == "refused" else [STALE_BUTTON]
+    client = None
+    if kind == "hotel":
+        client, _ = portal_packages.hotel_for_client(conn, tenant_id, person_id, number)
+    elif kind == "package":
+        client, _ = portal_packages.package_for_client(conn, tenant_id, person_id, number)
+    return [client, text] if client else [text]
+
+
+UPDATE_NOTE_START = "ℹ️ Tu extensión de Voyage está desactualizada"
+
+
+def enqueue_update_note(conn, tenant_id: int, person_id: int, number: str, base_url: str, version: str | None) -> None:
+    """The person's extension does not make the quotations ahead (it is older than `MIN_PREFETCH_VERSION`, or it does not say its version): the options reach them as always, and they are told once every twelve hours
+    to update it, with the address of the newest signed version. Auto-update is the browser's own schedule and cannot be forced from here."""
+    from staff_bot_v2 import extension_updates, outbound
+    with conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND created_at > now() - interval '12 hours' AND body->>'body' LIKE %s LIMIT 1", (tenant_id, person_id, UPDATE_NOTE_START + "%"))
+        if cur.fetchone():
+            return
+    latest = extension_updates.latest_xpi()
+    shown = f" (versión {version})" if version else ""
+    text = (f"{UPDATE_NOTE_START}{shown}. Con la nueva, las cotizaciones de HotelDO de las opciones te llegan ya hechas y con botones."
+            + (f" Ábrela en tu navegador para instalarla: {base_url.rstrip('/')}/extension/{latest}" if latest and base_url else ""))
+    outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": text}, sort_order=60, idempotency_key=f"extension_update_note:{person_id}:{int(datetime.now(timezone.utc).timestamp() // 43200)}", commit=True)
 
 
 def enqueue_buttons(conn, tenant_id: int, person_id: int, number: str, mode: str, count: int, search_job: int) -> None:
