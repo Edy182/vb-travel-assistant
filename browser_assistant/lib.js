@@ -204,7 +204,9 @@
 
   // The path the portal ends up on for each mode: a tab can still show the previous search for a moment after a navigation.
   function resultsPathPattern(mode, hotelOnly, flightOnly) {
-    return flightOnly && mode === "quote" ? "^/shop/flights/results/" : hotelOnly && mode === "quote" ? "^/accommodations/results/" : mode === "packages" || mode === "quote" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
+    // A package's quotation waits for the hotel list itself: «/trip/start/…» is the loading page the portal shows for 10 s or more before it moves to the list, and it also starts with «/trip/» (seen on 2026-10-31: six quotations
+    // failed «wrong_page» within two seconds each because the walk began on the loading page). The search itself may stay on «^/trip/»: it waits for the cards.
+    return flightOnly && mode === "quote" ? "^/shop/flights/results/" : hotelOnly && mode === "quote" ? "^/accommodations/results/" : mode === "quote" ? "^/trip/accommodations/results/" : mode === "packages" ? "^/trip/" : mode === "flights" ? "^/shop/flights/results/" : "^/accommodations/results/";
   }
 
   // ---- HotelDO's own quotation (document 55, «Generar cotización»): the clicks that take ONE package to the button that makes it, and nothing else.

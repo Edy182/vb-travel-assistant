@@ -157,7 +157,7 @@ test("a quotation link round-trips and keeps the hotel, the flight, the rate kin
   assert.deepStrictEqual(request.quote, { ...QUOTE, hotelOnly: false, flightOnly: false, agent: {} });
   assert.deepStrictEqual(request.query, { stars: ["5"] });
   assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { code: "CIT_1569" }, { code: "CIT_4474" }), "https://ag1.e-agencias.com/trip/start/FH/CIT_4474/CIT_1569/2026-11-12/2026-11-17/CIT_1569/2026-11-12/2026-11-17/2?from=PSB&nw=true&reSearch=true&stars=5");   // a package search first
-  assert.strictEqual(L.resultsPathPattern("quote"), "^/trip/");
+  assert.strictEqual(L.resultsPathPattern("quote"), "^/trip/accommodations/results/");
 });
 
 test("a quotation link without its package, with a malformed one, or on another kind of link is refused", () => {
