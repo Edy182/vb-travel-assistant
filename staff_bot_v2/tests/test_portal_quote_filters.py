@@ -5,6 +5,7 @@ import base64
 import itertools
 import json
 import os
+import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -19,6 +20,14 @@ BASE = "https://bot.example.test"
 HOST = "ag00098279-hoteldo.e-agencias.com"
 _numbers = itertools.count(1)
 ASK = {"mode": "hotels", "destination": "Cancún", "origin": None, "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": []}
+
+
+def payload_of(conn, text):
+    """The long link's payload that the short link in `text` opens (the server builds it from the job)."""
+    code = re.search(r"/q/(\S+)", text).group(1)
+    found, reason = portal_quotes.open_payload(conn, code, BASE)
+    assert reason is None, reason
+    return json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(found[1])))
 
 
 @pytest.fixture(scope="module")
@@ -241,7 +250,7 @@ def test_the_request_tool_keeps_the_filters_and_says_what_it_cannot_filter(conn,
         cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s", (tenant,))
         assert cur.fetchone()[0]["filters"] == {"min_stars": 5, "all_inclusive": True}
     said = " ".join(m["body"] for m in tools.verbatim)
-    assert "#v=" in said and "Filtros que aplicaré: 5 estrellas, todo incluido." in said and "No puedo filtrar por el aeropuerto de salida ni estar frente al mar: revísalo en el portal." in said
+    assert "/q/" in said and "Filtros que aplicaré: 5 estrellas, todo incluido." in said and "No puedo filtrar por el aeropuerto de salida ni estar frente al mar: revísalo en el portal." in said
 
 
 def test_the_refine_tool_filters_the_latest_result_and_refuses_what_is_not_sound(conn, who):
@@ -266,7 +275,7 @@ def test_a_refinement_wider_than_the_search_sends_a_new_link_for_the_same_trip(c
     out = tools.refine_portal_quote({"min_stars": 4})                                              # 4 stars were never asked of the portal
     assert out["sent_to_the_person"]
     said = [m["body"] for m in tools.verbatim]
-    assert "búsqueda nueva" in said[0] and "#v=" in said[1]
+    assert "búsqueda nueva" in said[0] and "/q/" in said[1]
     with conn.cursor() as cur:
         cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s ORDER BY id", (tenant,))
         jobs = [row[0] for row in cur.fetchall()]
@@ -595,8 +604,8 @@ def test_the_fares_tool_sends_a_link_by_code_and_refuses_what_it_cannot_find(con
     out = tools.request_flight_fares(2)
     assert out["sent_to_the_person"]
     said = " ".join(m["body"] for m in tools.verbatim)
-    assert "#v=" in said and "tarifas de ese vuelo" in said
-    payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(said.split("#v=")[1].split()[0])))
+    assert "/q/" in said and "tarifas de ese vuelo" in said
+    payload = payload_of(conn, said)
     assert payload["mode"] == "flights" and payload["faresFor"]["price_total"] == 5000.0 and "filters" not in payload
     assert "error" in tools.request_flight_fares(1)                                                  # one link per message
 
@@ -919,8 +928,8 @@ def test_the_quotation_tool_sends_one_link_that_carries_the_package_and_only_the
     out = tools.hoteldo_quote_link(2)
     assert out["sent_to_the_person"] and "error" in tools.hoteldo_quote_link(3)                # one link per message
     said = tools.verbatim[0]["body"]
-    assert f"{BASE}/abrir/{HOST}#v=" in said and "no compra nada" in said
-    payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(said.split("#v=")[1].split()[0])))
+    assert f"{BASE}/q/" in said and "no compra nada" in said
+    payload = payload_of(conn, said)
     assert payload["mode"] == "quote" and payload["quote"]["hotel"] == "Medio" and payload["quote"]["total"] == 10862.0 and "portal_host" not in payload and payload["callback"].endswith("/results")
     with conn.cursor() as cur:
         cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
@@ -1014,8 +1023,8 @@ def test_picking_a_package_gives_the_text_for_the_client_and_then_the_link_of_ho
     out = tools.package_text_for_client(2)
     assert out["sent_to_the_person"] and "and then the link" in out["note"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "#v=" not in bodies[0]     # the first message stays forwardable: no link in it
-    assert bodies[1].startswith("Y para la cotización de HotelDO de este paquete") and f"{BASE}/abrir/{HOST}#v=" in bodies[1] and "no compra nada" in bodies[1]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "/q/" not in bodies[0]     # the first message stays forwardable: no link in it
+    assert bodies[1].startswith("Y para la cotización de HotelDO de este paquete") and f"{BASE}/q/" in bodies[1] and "no compra nada" in bodies[1]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote'->>'hotel' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         assert cur.fetchone()[0] == "Medio"                                                          # the package they picked
@@ -1045,7 +1054,7 @@ def test_a_hotel_and_flight_combination_of_the_full_list_also_brings_the_link_of
     out = tools.choose_package_combo(2, 1)                                                           # the hotel 2 with the Viva flight, the way the full list numbers them
     assert out["sent_to_the_person"] and "and then the link" in out["note"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "#v=" in bodies[1]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "/q/" in bodies[1]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         quote = cur.fetchone()[0]
@@ -1091,7 +1100,7 @@ def test_picking_a_hotel_gives_the_text_and_then_the_link_of_its_quotation_and_t
     out = tools.hotel_text_for_client(2)
     assert out["sent_to_the_person"] and "and then the link" in out["note"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de hotel") and "#v=" not in bodies[0] and bodies[1].startswith("Y para la cotización de HotelDO de este hotel") and f"{BASE}/abrir/{HOST}#v=" in bodies[1]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de hotel") and "/q/" not in bodies[0] and bodies[1].startswith("Y para la cotización de HotelDO de este hotel") and f"{BASE}/q/" in bodies[1]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         quote = cur.fetchone()[0]
@@ -1139,3 +1148,50 @@ def test_a_quote_job_of_a_flight_is_never_the_latest_search(conn, who):
     job_id, token = portal_quotes.create_job(conn, tenant, person, {**request, "portal_host": "ag00000001-hoteldo.e-agencias.com"})
     assert job_id and token
     assert portal_quotes.flight_quote_request(conn, tenant, person, 1)[0]["quote"]["total"] == request["quote"]["total"]   # still the search, not the quote job
+
+
+# --- the short link (`/q/<job>.<token>`)
+
+def short_job(conn, who, **extra):
+    tenant, person, _ = who
+    request = {**request_for(mode="hotels"), "portal_host": HOST, **extra}
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request)
+    return job_id, token, request
+
+
+def test_a_short_link_opens_the_same_payload_the_long_link_carried(conn, who):
+    job_id, token, request = short_job(conn, who)
+    found, reason = portal_quotes.open_payload(conn, f"{job_id}.{token}", BASE)
+    assert reason is None and found[0] == HOST
+    with conn.cursor() as cur:
+        cur.execute("SELECT created_at FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        made = cur.fetchone()[0]
+    decode = lambda e: json.loads(base64.urlsafe_b64decode(e + "=" * (-len(e) % 4)))   # noqa: E731  (the database keeps the keys in its own order)
+    assert decode(found[1]) == decode(portal_quotes.build_link(HOST, job_id, token, request, BASE, now=made).split("#v=")[1])   # `exp` counted from when the job was made
+    assert len(portal_quotes.build_open_link(HOST, job_id, token, request, BASE)) < 120
+
+
+def test_a_short_link_that_is_not_ours_a_wrong_or_used_or_expired_one_and_one_without_a_host_open_nothing(conn, who):
+    tenant, person, _ = who
+    job_id, token, _ = short_job(conn, who)
+    assert portal_quotes.open_payload(conn, "nonsense", BASE) == (None, "bad") and portal_quotes.open_payload(conn, f"{job_id}.short", BASE) == (None, "bad")
+    assert portal_quotes.open_payload(conn, f"{job_id}.{'x' * 43}", BASE) == (None, "gone")                           # a wrong token
+    assert portal_quotes.open_payload(conn, f"{job_id}.{token}", BASE, now=datetime.now(timezone.utc) + timedelta(hours=7)) == (None, "gone")   # past its six hours
+    portal_quotes.receive_result(conn, job_id, token, {"ok": False, "reason": "error"})
+    assert portal_quotes.open_payload(conn, f"{job_id}.{token}", BASE) == (None, "gone")                              # already used
+    no_host_id, no_host_token = portal_quotes.create_job(conn, tenant, person, request_for(mode="hotels"))            # made before the host was kept
+    assert portal_quotes.open_payload(conn, f"{no_host_id}.{no_host_token}", BASE) == (None, "gone")
+
+
+def test_the_short_route_serves_the_page_with_the_payload_and_says_the_link_is_gone_otherwise(conn, who):
+    from staff_bot_v2.storage import LocalDiskStorage
+    import tempfile
+    from staff_bot_v2.webhook import create_app
+    client = create_app(get_conn=lambda: conn, storage=LocalDiskStorage(tempfile.mkdtemp()), auth_token="twilio-test-auth-token", public_base_url=BASE).test_client()
+    job_id, token, _ = short_job(conn, who)
+    reply = client.get(f"/q/{job_id}.{token}")
+    body = reply.get_data(as_text=True)
+    assert reply.status_code == 200 and f'var host = "{HOST}";' in body and "var payload = \"" in body and "no-store" in reply.headers["Cache-Control"]
+    assert client.get("/q/garbage").status_code == 404
+    gone = client.get(f"/q/{job_id}.{'y' * 43}")
+    assert gone.status_code == 410 and "ya no sirve" in gone.get_data(as_text=True)
