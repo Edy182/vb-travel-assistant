@@ -30,6 +30,57 @@ if (ext.sidePanel) {
   });
 }
 
+// Keeps the browser awake while a walk is in progress (document 55, 2026-10-31). Measured on Edgar's phone, Firefox for Android freezes a tab (its timers and workers too) a few seconds after the person leaves it, for
+// 3+ minutes, with the screen on or off; a page that plays a soft, audible sound (a silent one did NOT help) kept running with the screen off. The sound is played HERE, not in the portal page: the walk changes page
+// many times and a new page cannot start sound without a tap. It plays only while a job or a queue is in storage (`VoyageLib.walkActive`), at most MAX_MS after the last change, and never on Chrome (its worker has no audio).
+const Awake = (() => {
+  if (ext.sidePanel || typeof AudioContext === "undefined" || typeof Audio === "undefined") return null;
+  const MAX_MS = 15 * 60 * 1000;
+  let ctx = null, osc = null, element = null, timer = null, stopTimer = null;
+  const note = (patch) => ext.storage.local.get("awake").then((got) => ext.storage.local.set({ awake: { ...(got.awake || {}), ...patch, at: Date.now() } })).catch(() => {});
+  async function on() {
+    if (!stopTimer) await note({ worked: false, error: null });
+    clearTimeout(stopTimer);
+    stopTimer = setTimeout(off, MAX_MS);
+    if (osc) return;
+    try {
+      ctx = new AudioContext();
+      osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 220;
+      gain.gain.value = 0.04;   // the level that was measured
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      const dest = ctx.createMediaStreamDestination();
+      gain.connect(dest);
+      element = new Audio();
+      element.srcObject = dest.stream;
+      await element.play();
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: "Voyage está cotizando", artist: "Puedes salir de esta pantalla" }); } catch (e) { /* optional */ }
+      timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); }, 10000);   // the event page is kept from being stopped while it plays
+      await note({ on: true, worked: true });
+    } catch (e) {
+      await note({ on: false, worked: false, error: String(e && e.message || e).slice(0, 120) });   // «the screen must stay open» is then the truth, and the page says so
+      off(true);
+    }
+  }
+  function off(keepNote) {
+    clearTimeout(stopTimer); stopTimer = null; clearInterval(timer); timer = null;
+    try { if (osc) osc.stop(); } catch (e) { /* already stopped */ }
+    try { if (element) { element.pause(); element.srcObject = null; } } catch (e) { /* ignore */ }
+    try { if (ctx) ctx.close(); } catch (e) { /* ignore */ }
+    ctx = osc = element = null;
+    if (!keepNote) note({ on: false });
+  }
+  async function sync() {
+    const stored = await ext.storage.local.get(["job", "queue"]);
+    if (VoyageLib.walkActive(stored, Date.now())) await on();
+    else if (osc || stopTimer) off();
+  }
+  ext.storage.onChanged.addListener((changes, area) => { if (area === "local" && (changes.job || changes.queue)) sync().catch(() => {}); });
+  return { sync };
+})();
+
 // Posts a result to Voyage. Only a portal tab may ask, and only for the results route of a job on Voyage's own server
 // (the allowlist is `VoyageLib.allowedCallback`; the manifest's host permission is the second lock).
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
