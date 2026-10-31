@@ -1575,3 +1575,11 @@ def test_an_answer_whose_cards_carried_no_photos_is_the_one_text_as_before(conn,
     with conn.cursor() as cur:
         cur.execute("SELECT type FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
         assert [r[0] for r in cur.fetchall()] == ["text"]
+
+
+def test_when_the_portal_showed_no_flight_at_all_the_note_says_the_flights_could_not_be_read_not_that_none_meets_what_was_asked(conn, who):
+    """Edgar's package of 2026-10-31: the flight picker came up empty on the portal, and the answer said "Ningún vuelo del portal cumple lo que pediste", which was not true."""
+    request = package_request(filters={"baggage": "carry_on"})
+    result = portal_quotes.clean_result({"ok": True, "hotels": [{**card("Uno", stars=5, price=5000.0, basis="per_person"), "commission_amount": 300.0}], "flight": [], "flight_options": [], "base_hotel": "Uno"})
+    text = portal_quotes.render_messages(request, result)[0]   # the answer the person gets (the three packages)
+    assert "No pude leer los vuelos de HotelDO esta vez" in text and "Ningún vuelo del portal cumple" not in text

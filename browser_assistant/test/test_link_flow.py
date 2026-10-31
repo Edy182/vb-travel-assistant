@@ -262,7 +262,7 @@ def test_a_link_from_voyage_posts_what_it_read_to_voyage_with_its_token(world):
     page = ctx.new_page()
     page.goto(voyage_link())
     wait_overlay(page, "te llegan por WhatsApp")
-    wait_overlay(page, "Extensión 0.9.29 · segundo plano: no disponible en este navegador")      # the version and what the background does are always on the panel
+    assert "segundo plano" not in overlay_text(page) and "Extensión" not in overlay_text(page)      # nothing about the version or the tone while the tone is not running
     assert len(state["posted"]) == 1
     sent = state["posted"][0]
     assert sent["url"] == f"{SERVER}/api/portal-quotes/7/results" and sent["auth"] == f"Bearer {TOKEN}"
@@ -548,3 +548,18 @@ def test_a_queue_left_waiting_is_continued_by_the_next_portal_page_that_loads(wo
         page.wait_for_timeout(300)
         waited += 300
     assert state["posted"] and state["posted"][0]["url"].endswith("/api/portal-quotes/31/results") and state["posted"][0]["body"]["ok"] is True, (overlay_text(page), state["visited"][-6:])
+
+
+def test_the_panel_says_the_person_can_leave_as_soon_as_the_tone_runs_and_not_before(world):
+    """Edgar, 2026-10-31: not at the end of the walk, and no line about the version. The tone's state is what `Awake` in the background writes (`awake.worked`)."""
+    ctx, state = world
+    sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
+    sw.evaluate("() => chrome.storage.local.set({ awake: { worked: true, on: true } })")
+    try:
+        page = ctx.new_page()
+        page.goto(voyage_link())
+        wait_overlay(page, "Ya puedes salir de esta pantalla: sigo trabajando en segundo plano.")
+        assert "Extensión" not in overlay_text(page)
+    finally:
+        sw.evaluate("() => chrome.storage.local.remove('awake')")
+

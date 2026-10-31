@@ -169,10 +169,14 @@
   function footer(text) {
     ensure();
     let line = shadow.querySelector(".foot");
+    if (!text) {   // nothing to say: the line goes away
+      if (line) line.remove();
+      return;
+    }
     if (!line) {
       line = document.createElement("p");
       line.className = "foot";
-      line.style.cssText = "margin:6px 0 0;font-size:11px;opacity:.6";
+      line.style.cssText = "margin:8px 0 0;font-size:13px;font-weight:600;color:#0b6b57";
       shadow.querySelector(".box").append(line);
     }
     line.textContent = text;
