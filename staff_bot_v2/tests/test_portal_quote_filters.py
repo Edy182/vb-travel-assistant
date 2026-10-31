@@ -1550,7 +1550,8 @@ def test_only_the_ids_of_hoteldos_own_photos_are_kept_at_most_five_and_never_an_
     assert result_of(card("Dos", price=9000.0))["hotels"][0]["photos"] == []                  # a card without photos (an older extension)
 
 
-def test_the_photos_of_the_three_options_follow_their_text_in_order_with_the_first_of_each_captioned(conn, who):
+def test_each_option_is_its_own_text_followed_by_its_photos_in_order_between_a_heading_and_the_closing_line(conn, who):
+    """Edgar, 2026-10-31 (layout «A»): heading; option 1's text, its photos; option 2's text, its photos; option 3's; the closing line. Pictures have no caption (four in a row make an album on the phone)."""
     tenant, person, _ = who
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
     hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0, "photos": PHOTO_IDS[:2]}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0, "photos": PHOTO_IDS[:5]},
@@ -1559,10 +1560,18 @@ def test_the_photos_of_the_three_options_follow_their_text_in_order_with_the_fir
     with conn.cursor() as cur:
         cur.execute("SELECT type, body, sort_order FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
         rows = cur.fetchall()
-    kinds = [r[0] for r in rows]
-    assert kinds[0] == "text" and set(kinds[1:]) == {"attachment"} and len(rows) == 1 + 2 + 5 + 3          # the options' text first, then every photo
-    pictures = [r[1] for r in rows[1:]]
-    assert [p["name"] for p in pictures] == ["1-1.jpg", "1-2.jpg", "2-1.jpg", "2-2.jpg", "2-3.jpg", "2-4.jpg", "2-5.jpg", "3-1.jpg", "3-2.jpg", "3-3.jpg"]
-    assert pictures[0]["url"] == f"https://media.staticontent.com/media/pictures/{PHOTO_IDS[0]}/1200x800" and [("caption" in p) for p in pictures] == [True, False, True, False, False, False, False, True, False, False]
-    assert pictures[0]["caption"].startswith("1. ") and pictures[2]["caption"].startswith("2. ") and pictures[7]["caption"].startswith("3. ")
+    assert [r[0] for r in rows] == ["text", "text", "attachment", "attachment", "text", "attachment", "attachment", "attachment", "attachment", "attachment", "text", "attachment", "attachment", "attachment", "text"]
+    texts = [r[1]["body"] for r in rows if r[0] == "text"]
+    assert texts[0].startswith("*Hoteles en ") and texts[1].startswith("*1. ") and "Barato" in texts[1] and texts[2].startswith("*2. ") and "Medio" in texts[2] and texts[3].startswith("*3. ") and texts[4].startswith("Dime cuál hotel")
+    pictures = [r[1] for r in rows if r[0] == "attachment"]
+    assert [p["name"] for p in pictures] == ["1-1.jpg", "1-2.jpg", "2-1.jpg", "2-2.jpg", "2-3.jpg", "2-4.jpg", "2-5.jpg", "3-1.jpg", "3-2.jpg", "3-3.jpg"] and not any("caption" in p for p in pictures)
+    assert pictures[0]["url"] == f"https://media.staticontent.com/media/pictures/{PHOTO_IDS[0]}/1200x800"
     assert [r[2] for r in rows] == sorted(r[2] for r in rows) and len({r[2] for r in rows}) == len(rows)    # one sort order each: the outbox sends them in this order
+
+
+def test_an_answer_whose_cards_carried_no_photos_is_the_one_text_as_before(conn, who):
+    tenant, person, _ = who
+    _hotel_only_received(conn, who)
+    with conn.cursor() as cur:
+        cur.execute("SELECT type FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
+        assert [r[0] for r in cur.fetchall()] == ["text"]
