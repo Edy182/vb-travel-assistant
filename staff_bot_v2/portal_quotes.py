@@ -49,6 +49,7 @@ FAILURES = {
     "quote_room_not_found": "No encontré la tarifa de ese hotel en el portal, así que no armé la cotización de HotelDO.",
     "quote_flight_not_found": "No encontré ese vuelo entre las opciones del portal, así que no armé la cotización de HotelDO. Pídeme los paquetes otra vez.",
     "quote_fare_mismatch": "La tarifa que HotelDO tiene seleccionada para ese vuelo no es la del precio que te di, así que no armé la cotización de HotelDO. Hazla a mano en el portal.",
+    "quote_fare_not_found": "No encontré en el portal la tarifa de ese vuelo que lleva el equipaje que pediste, así que no armé la cotización de HotelDO (saldría sin ese equipaje). Hazla a mano en el portal.",
     "quote_form_empty": "El formulario de cotización de HotelDO no trae tus datos de agente. Llénalo tú en el portal y toca Generar.",
     "quote_not_created": "Toqué Generar pero HotelDO no mostró la cotización. Revisa «Mis cotizaciones» en el portal por si sí se creó.",
     "quote_stuck": "El portal no avanzó como esperaba y detuve el recorrido. No se compró nada. Vuelve a tocar el enlace o hazla a mano en el portal.",

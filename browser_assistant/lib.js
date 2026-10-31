@@ -218,6 +218,9 @@
     { label: "Seleccionar", path: /^\/(trip\/)?accommodations\/detail\// },
     { label: "Siguiente", path: /^\/(trip\/)?accommodations\/detail\// },   // a PACKAGE's rate on the phone is chosen with «Siguiente» (read with Chrome's device mode, 2026-10-31); only a button beside a «Final cliente» price is ever pressed: the code checks it
     { label: "Siguiente", path: /^\/trip\/flight\// },
+    { label: "Ver opciones", path: /^\/trip\/flight\// },   // a package's flight with a better fare (to have the luggage): its fares dialog (2026-10-31)
+    { label: "Seleccionar", path: /^\/trip\/flight\// },   // the card of THAT fare, told by its extra (the code checks it), and
+    { label: "Continuar", path: /^\/trip\/flight\// },   // the dialog's button, which goes on to the next step; it does not pay
     { label: "Comprar", path: /^\/trips\/xs\// },   // a package's summary
     { label: "Siguiente", path: /^\/trips\/xs\// },   // a hotel-only summary, and its insurance step (where «Seleccionar» is only ever pressed on «Sin asistencia»: the code checks it)
     { label: "Seleccionar", path: /^\/trips\/xs\/insurances\// },
@@ -286,7 +289,8 @@
       const email = clean(raw.agent.email, 120);
       if (/^[^\s@<>]{1,60}@[^\s@<>]{1,60}\.[^\s@<>]{2,20}$/.test(email)) agent.email = email;
     }
-    return { hotel, legs, hotelOnly, flightOnly, agent, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency };
+    const fareExtra = typeof raw.fareExtra === "number" && raw.fareExtra > 0 && raw.fareExtra < 1000000 ? raw.fareExtra : 0;   // the extra of the fare with the luggage, over the one the flight was listed with
+    return { hotel, legs, hotelOnly, flightOnly, agent, freeCancellation: raw.freeCancellation === true, total: raw.total, currency: raw.currency, ...(fareExtra ? { fareExtra } : {}) };
   }
 
   // A search can travel in a link's fragment ("#v=<base64url JSON>"): the fragment is never sent to the portal.
