@@ -9,7 +9,7 @@ import pathlib
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent
-SHARED = ["lib.js", "page_scripts.js", "content.js", "job.js", "overlay.js", "autorun.js", "runner.js", "background.js", "panel.html", "panel.js", "panel.css"]
+SHARED = ["lib.js", "page_scripts.js", "content.js", "job.js", "overlay.js", "autorun.js", "runner.js", "background.js", "panel.html", "panel.js", "panel.css", "offscreen.html", "offscreen.js"]
 
 
 def build(name, manifest):

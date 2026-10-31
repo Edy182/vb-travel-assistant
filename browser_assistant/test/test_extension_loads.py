@@ -86,3 +86,19 @@ def test_a_page_that_is_not_the_portal_gets_no_content_script(context):
     sw = context.service_workers[0]
     with pytest.raises(Exception):
         sw.evaluate("async (url) => { const [tab] = await chrome.tabs.query({ url }); return await chrome.tabs.sendMessage(tab.id, { cmd: 'resolveCity', hint: 'x', profile: 'sbox-flights' }); }", page.url)
+
+
+def test_the_offscreen_page_that_plays_the_tone_is_opened_answers_and_stops(context):
+    """The Chrome build's way to keep a browser awake while a walk runs (Orion on an iPhone: no audio in the service worker). Chrome desktop has the side panel and does not use it in production; here the same
+    calls are made from the service worker to prove the page exists, is accepted with the AUDIO_PLAYBACK reason, starts the tone and stops it."""
+    page = context.new_page()
+    page.goto(f"{HOST}/accommodations")
+    sw = context.service_workers[0] if context.service_workers else context.wait_for_event("serviceworker", timeout=15000)
+    out = sw.evaluate("""async () => {
+      await chrome.offscreen.createDocument({ url: 'offscreen.html', reasons: ['AUDIO_PLAYBACK'], justification: 'test' });
+      const on = await chrome.runtime.sendMessage({ type: 'voyage-tone', on: true });
+      const off = await chrome.runtime.sendMessage({ type: 'voyage-tone', on: false });
+      await chrome.offscreen.closeDocument();
+      return { on, off };
+    }""")
+    assert out["off"] == {"ok": True} and out["on"].get("ok") is True, out
