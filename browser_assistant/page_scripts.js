@@ -249,6 +249,22 @@
     });
     const same = (o) => Math.round(o.price_total) === Math.round(target.price_total) && o.legs.length === target.legs.length
       && o.legs.every((l, i) => l.from === target.legs[i].from && l.to === target.legs[i].to && l.depart === target.legs[i].depart && l.arrive === target.legs[i].arrive);
+    // The dialog is a route of the page on the phone (its address gets «#upselling»): its cross does not close it for a script (the whole mouse sequence on it did nothing, 2026-10-31), going back in the history
+    // does. A dialog left open made the next flight's read take the PREVIOUS flight's fares at once (the cards were still there), or find nothing: only the first flight of Edgar's search got fares.
+    const dialogOpen = () => cardsOf().length > 0;
+    const waitUntil = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await new Promise((r) => setTimeout(r, 150)); } return test(); };
+    const closeDialog = async () => {
+      if (!dialogOpen()) return true;
+      const cross = document.querySelector("i.modal-close");
+      if (cross) (cross.closest("label, button, a") || cross).click();   // the desktop's cross closes it
+      if (await waitUntil(() => !dialogOpen(), 1200)) return true;
+      for (let k = 0; k < 4 && dialogOpen() && /upselling/.test(location.hash); k++) {   // the phone's: one step back per dialog opened (only when the address says it is a route: going back from anywhere else would leave the page)
+        history.back();
+        await waitUntil(() => !dialogOpen(), 2500);
+      }
+      return !dialogOpen();
+    };
+    await closeDialog();
     stage("finding-the-flight");
     const cluster = Array.from(document.querySelectorAll(CLUSTER)).find((c) => { const o = readFlightCluster(c); return !!o && same(o); });
     const link = cluster && findFareOpener(cluster);
@@ -285,11 +301,7 @@
       take();
       if (items.length === before) break;
     }
-    if (closeAfter) {   // reading several flights one after another: the dialog is closed with its own cross (read on the live portal on 2026-10-31: `i.modal-close`), as a person would
-      const cross = document.querySelector("i.modal-close");
-      if (cross) cross.click();
-      await waitFor(() => cardsOf().length === 0);
-    }
+    if (closeAfter) await closeDialog();   // reading several flights one after another: each is closed before the next is opened
     stage("done");
     if (!items.length) return { ok: false, reason: "fare_option_not_found" };
     return { ok: true, fares: { base_total: target.price_total, currency: target.currency, items: items.map(({ currency, ...rest }) => rest) } };
