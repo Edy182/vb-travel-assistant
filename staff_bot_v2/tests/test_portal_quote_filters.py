@@ -1476,3 +1476,13 @@ def test_a_pick_whose_flight_was_priced_with_a_better_fare_carries_that_fares_ex
     with_fare = portal_packages._quote_job(request, {"hotel": hotel, "legs": [leg(2367.0)], "total": 38397})
     assert with_fare["quote"]["fareExtra"] == 2367.0
     assert "fareExtra" not in portal_packages._quote_job(request, {"hotel": hotel, "legs": [leg(None)], "total": 36032})["quote"]      # the listed fare already has what was asked: nothing to choose
+
+
+def test_the_version_of_the_extension_that_answered_is_kept_with_the_result(conn, who):
+    tenant, person, _ = who
+    job_id, token = quotation_job(conn, who)
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "quote_url": QUOTE_URL, "total": 10862}, base_url=BASE, extension_version="0.9.28")
+    with conn.cursor() as cur:
+        cur.execute("SELECT result->>'extension' FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        assert cur.fetchone()[0] == "0.9.28"
+

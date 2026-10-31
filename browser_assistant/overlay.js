@@ -165,5 +165,18 @@
     banner.append(el("a", { href: info.url, textContent: `Actualizar la extensión a la versión ${info.version}` }));
   }
 
-  root.VoyageOverlay = { status, results, flights, fares, quote, updateBanner };
+  // A small line under everything: the version of the extension and what its background is doing (the tone that keeps the browser awake), so a phone that does not do what the latest version does says why (2026-10-31).
+  function footer(text) {
+    ensure();
+    let line = shadow.querySelector(".foot");
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "foot";
+      line.style.cssText = "margin:6px 0 0;font-size:11px;opacity:.6";
+      shadow.querySelector(".box").append(line);
+    }
+    line.textContent = text;
+  }
+
+  root.VoyageOverlay = { status, results, flights, fares, quote, updateBanner, footer };
 })(typeof globalThis !== "undefined" ? globalThis : this);

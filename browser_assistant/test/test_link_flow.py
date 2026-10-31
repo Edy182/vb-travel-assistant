@@ -259,6 +259,7 @@ def test_a_link_from_voyage_posts_what_it_read_to_voyage_with_its_token(world):
     page = ctx.new_page()
     page.goto(voyage_link())
     wait_overlay(page, "te llegan por WhatsApp")
+    wait_overlay(page, "Extensión 0.9.29 · segundo plano: no disponible en este navegador")      # the version and what the background does are always on the panel
     assert len(state["posted"]) == 1
     sent = state["posted"][0]
     assert sent["url"] == f"{SERVER}/api/portal-quotes/7/results" and sent["auth"] == f"Bearer {TOKEN}"
