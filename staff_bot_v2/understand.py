@@ -136,6 +136,10 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
         elif route == "stale_button":
             update.update(route="respond", result=_result(
                 ResultType.NOT_DONE, reason="esa opción ya no está vigente. Dime qué necesitas."))
+        elif route == "quote_link":   # a tap on «Cotización N»: the quotation made ahead, «being prepared» or the one-tap link, by code (document 55)
+            from staff_bot_v2 import portal_prefetch
+            text = portal_prefetch.button_reply(get_conn(), state["user"]["tenant_id"], state["user"]["salesperson_id"], shortcut.data["kind"], shortcut.data["number"], base_url)
+            update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=text))
         elif route == "queue_drop":
             update.update(route="respond", request_queue=[], result=_result(
                 ResultType.GENERAL_ANSWER, text="Listo, lo dejo. Dime qué necesitas."))
