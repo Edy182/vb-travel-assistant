@@ -832,3 +832,15 @@ def test_a_selector_the_server_replaces_makes_the_walk_find_a_renamed_part_of_th
     assert _step(page) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]
     page.evaluate("VoyageLib.applyConfig({})")
 
+
+def test_the_first_five_distinct_photo_ids_of_the_cards_carousel_are_kept_in_order_and_a_card_without_photos_has_none(browser):
+    """Read on the live portal (2026-10-31): the card's carousel carries about fourteen pictures as media.staticontent.com/media/pictures/<id>/<w>x<h>, each in two sizes."""
+    ids = [f"{n:08x}-0000-4000-8000-{n:012x}" for n in range(1, 8)]
+    pics = "".join(f'<img src="https://media.staticontent.com/media/pictures/{i}/316x311?t=1"><img src="https://media.staticontent.com/media/pictures/{i}/51x50?t=1">' for i in ids)
+    card = lambda name, extra: (f'<div class="results-cluster-container accommodation-cluster">{extra}<h2 class="accommodation-name">{name}</h2><p class="first-message">5 noches, 2 personas</p>'   # noqa: E731
+                                '<span class="base-price-value">13,309</span><span class="revenue-value">4,080</span><span class="main-value">17,389</span></div>')
+    page = _page(browser, card("Con Fotos", pics) + card("Sin Fotos", ""))
+    out = page.evaluate("VoyagePage.waitAndExtract(3000)")
+    by_name = {h["hotel_name"]: h for h in out["hotels"]}
+    assert by_name["Con Fotos"]["photos"] == ids[:5] and by_name["Sin Fotos"]["photos"] == []
+

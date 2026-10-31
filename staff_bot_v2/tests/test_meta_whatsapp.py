@@ -387,3 +387,9 @@ def test_a_template_counts_as_configured_through_meta_only_when_the_worker_uses_
     assert twilio_content.template_configured("checkin_vuelo_v1") is True and twilio_content.template_configured("recordatorio_v1") is False   # now Meta's list decides
     monkeypatch.setenv("META_APPROVED_TEMPLATES", "not json")
     assert twilio_content.template_configured("checkin_vuelo_v1") is False   # a malformed list sends nothing
+
+
+def test_a_picture_with_a_caption_goes_as_an_image_with_that_caption():
+    http = FakeHttp()
+    provider(http).send({"type": "attachment", "destination": "525518542255", "body": {"url": "https://x.example/p/1", "name": "1-1.jpg", "caption": "1. Riu Cancun"}})
+    assert http.calls[0]["json"]["image"] == {"link": "https://x.example/p/1", "caption": "1. Riu Cancun"}

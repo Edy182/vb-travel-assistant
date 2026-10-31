@@ -1538,3 +1538,31 @@ def test_a_person_whose_last_extension_is_older_than_the_newest_is_told_to_updat
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
         assert cur.fetchone()[0] == 1                                                              # not again within twelve hours
+
+
+PHOTO_IDS = ["e81ca247-946d-48da-aa49-7f2973ddbf35", "54672821-babb-4c92-8e02-e21107b3bc3b", "f5189ed3-413a-4df9-b192-63a21dcfe556", "0f24101d-d3e2-4629-a7e6-137fc9a913c9", "7503b6ac-409e-43f3-b747-64f31ce74959", "3ad97b54-604d-42f0-bd8f-c97dd036ea33"]
+
+
+def test_only_the_ids_of_hoteldos_own_photos_are_kept_at_most_five_and_never_an_address():
+    dirty = {**card("Uno", price=9000.0), "photos": PHOTO_IDS + ["https://evil.example/x.jpg", 5, "not-an-id"]}
+    kept = result_of(dirty)["hotels"][0]["photos"]
+    assert kept == PHOTO_IDS[:5]
+    assert result_of(card("Dos", price=9000.0))["hotels"][0]["photos"] == []                  # a card without photos (an older extension)
+
+
+def test_the_photos_of_the_three_options_follow_their_text_in_order_with_the_first_of_each_captioned(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0, "photos": PHOTO_IDS[:2]}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0, "photos": PHOTO_IDS[:5]},
+              {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0, "photos": PHOTO_IDS[1:4]}]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    with conn.cursor() as cur:
+        cur.execute("SELECT type, body, sort_order FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
+        rows = cur.fetchall()
+    kinds = [r[0] for r in rows]
+    assert kinds[0] == "text" and set(kinds[1:]) == {"attachment"} and len(rows) == 1 + 2 + 5 + 3          # the options' text first, then every photo
+    pictures = [r[1] for r in rows[1:]]
+    assert [p["name"] for p in pictures] == ["1-1.jpg", "1-2.jpg", "2-1.jpg", "2-2.jpg", "2-3.jpg", "2-4.jpg", "2-5.jpg", "3-1.jpg", "3-2.jpg", "3-3.jpg"]
+    assert pictures[0]["url"] == f"https://media.staticontent.com/media/pictures/{PHOTO_IDS[0]}/1200x800" and [("caption" in p) for p in pictures] == [True, False, True, False, False, False, False, True, False, False]
+    assert pictures[0]["caption"].startswith("1. ") and pictures[2]["caption"].startswith("2. ") and pictures[7]["caption"].startswith("3. ")
+    assert [r[2] for r in rows] == sorted(r[2] for r in rows) and len({r[2] for r in rows}) == len(rows)    # one sort order each: the outbox sends them in this order
