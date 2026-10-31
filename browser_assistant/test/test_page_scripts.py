@@ -773,3 +773,12 @@ def test_on_the_phone_the_dialog_stays_open_after_generating_and_the_quotation_i
     page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot", stays)
     out = _step(page, HOTEL_ONLY)
     assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]
+
+
+def test_the_checkout_page_that_is_only_passed_through_is_waited_out_until_it_settles_on_the_form(browser):
+    page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364", FORM.format(name="Edgar Duarte", phone="5512345678")
+                    + "<script>setTimeout(() => history.pushState(null, '', '/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot'), 1200)</script>")   # the portal moves to the phone's form a moment later
+    out = _step(page, HOTEL_ONLY)
+    assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]
+    never = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364", "<p>cargando</p>")
+    assert _step(never, HOTEL_ONLY) == {"ok": False, "reason": "quote_stuck"} and _pressed(never) == []                      # it never settles: it stops, pressing nothing

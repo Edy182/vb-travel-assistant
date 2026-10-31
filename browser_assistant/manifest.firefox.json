@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Voyage Assistant (prototype)",
-  "version": "0.9.21",
+  "version": "0.9.22",
   "description": "Runs a HotelDO search in the agent's own logged-in browser and turns the results into a quote message. A search link from Voyage sends the options back to Voyage.",
   "browser_specific_settings": {
     "gecko": {

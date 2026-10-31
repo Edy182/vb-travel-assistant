@@ -527,3 +527,17 @@ def test_an_update_notice_that_is_not_a_plain_version_with_an_address_on_voyages
         assert page.evaluate("() => !!document.getElementById('voyage-overlay').shadowRoot.querySelector('.update')") is False, bad
         page.close()
 
+
+def test_a_queue_left_waiting_is_continued_by_the_next_portal_page_that_loads(world):
+    ctx, state = world
+    state["quote_flow"], state["hotel_only"] = True, True
+    token = _fragment({**REQUEST, "mode": "quote", "origin": "", "query": {}, "quote": HOTEL_ONLY_QUOTE, "job": 31, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/31/results"})
+    sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker", timeout=15000)
+    sw.evaluate("(t) => chrome.storage.local.set({ queue: { items: [t], at: Date.now() } })", token)   # as if the browser had been frozen between two quotations
+    page = ctx.new_page()
+    page.goto(HOST + "/")                                                                                 # the person comes back and any portal page loads
+    waited = 0
+    while waited < 120000 and not state["posted"]:
+        page.wait_for_timeout(300)
+        waited += 300
+    assert state["posted"] and state["posted"][0]["url"].endswith("/api/portal-quotes/31/results") and state["posted"][0]["body"]["ok"] is True, (overlay_text(page), state["visited"][-6:])

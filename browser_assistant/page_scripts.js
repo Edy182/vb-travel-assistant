@@ -450,7 +450,7 @@
   async function quoteStepInner(quote, timeoutMs) {
     const L = root.VoyageLib;
     const limit = timeoutMs || 30000;
-    const path = location.pathname;
+    let path = location.pathname;
     const visible = (e) => !!(e.offsetWidth || e.offsetHeight);
     const text = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
     const until = async (test, ms) => {   // the first truthy answer of `test` (it may be async), or null when the time is up
@@ -470,6 +470,14 @@
     };
     const buttonsLabeled = (label, scope) => Array.from((scope || document).querySelectorAll("button, a")).filter((e) => visible(e) && text(e) === label);
     if (challenged()) return { ok: false, reason: "challenge" };
+
+    // «/checkout/<id>» alone is the page the portal passes through before it settles on the form («/form» on the desktop, «/step/pivot» on the phone): the walk reached it right after the insurance step and said
+    // «wrong_page» (Edgar's job 46, 2026-10-31, while two other tries of the same search got through by luck of timing). It waits for the form's address, as it waits for the list after a search.
+    if (/^\/checkout\/[A-Za-z0-9]+\/?$/.test(path)) {
+      stage("quote-checkout-loading");
+      if (!(await until(() => /^\/checkout\/[A-Za-z0-9]+\/(form|step\/pivot)$/.test(location.pathname), 25000))) return { ok: false, reason: "quote_stuck" };
+      path = location.pathname;
+    }
 
     if (/^\/shop\/flights\/results\//.test(path)) {
       // A flight-only quotation: the option is told apart by its airports, times and price; «Ver opciones» opens its fares dialog, where the fare that comes SELECTED is the one the listed price is for (the one Voyage

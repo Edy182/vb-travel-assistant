@@ -19,6 +19,20 @@
     return;
   }
 
+  // A queue of quotations that was left waiting (the browser was in the background and Android froze or killed the page, or the tab was reloaded): any portal page that loads continues with its head. Only a
+  // queue touched in the last half hour, only with no link being followed and no walk in progress, and never on the login page.
+  if (!stored.pendingLink && !stored.job && stored.queue && Array.isArray(stored.queue.items) && stored.queue.items.length && Date.now() - (stored.queue.at || 0) < JOB_TTL_MS && !location.pathname.startsWith("/login")) {
+    const head = stored.queue.items[0];
+    const asRequest = L.parseJobFragment(head);
+    if (asRequest && asRequest.mode === "quote" && asRequest.post && !(asRequest.exp && Date.now() / 1000 > asRequest.exp)) {
+      O.status("Retomando las cotizaciones que quedaron pendientes…");
+      await ext.storage.local.set({ pendingLink: { token: head, at: Date.now() } });   // as `job.js` would store a followed link; a reload (not a navigation to an address that differs only by its fragment) makes this script pick it up
+      location.reload();
+      return;
+    }
+    await ext.storage.local.remove("queue");   // its head is no longer usable: the rest would wait for nothing
+  }
+
   let job = stored.job;
   if (stored.pendingLink) {
     await ext.storage.local.remove("pendingLink");

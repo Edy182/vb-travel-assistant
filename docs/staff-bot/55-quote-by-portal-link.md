@@ -553,3 +553,13 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Not done:** listing the extension on Mozilla's store (AMO), which would put it on Firefox's own schedule (still once a day, with Mozilla's review); a notice that does not depend on the person searching (the notice rides on the answer to a search). **Tests:** the server's notice for old / newest / newer versions and the once-per-12-hours rule; the panel's banner and its link; a notice with another host, a non-version or another path is dropped.
 
+## The page the checkout passes through, and a queue left waiting (2026-10-31, extension 0.9.22)
+
+**What Edgar saw.** With 0.9.21 installed, a package search made its three quotations; number 2 and number 3 were made (jobs 47 and 48), number 1 failed `wrong_page` (job 46) and its retry (job 49) was still open six minutes later. He tapped «Cotización 1» and was told it was being prepared; no link came.
+
+**Cause of the failure of number 1 (from its own snapshot).** The walk reached `/checkout/<id>` (no `/form`, no `/step/pivot`: width 378, phone, no quotation button on the page) right after the insurance step. That address is a page the portal passes through before it settles on the form (the same shape as `/trip/start/…` before the hotel list); the walk knew only the settled addresses and said `wrong_page`. The other two tries got through by the timing of their redirect. **Changed:** on `/checkout/<id>` alone the walk waits up to 25 s for the form's address (`quote_stuck` if it never comes) and goes on.
+
+**The retry that did not run (cause not confirmed).** The retry was queued behind numbers 2 and 3 and never posted. Most probable: the browser went to the background (he had left the tab) and Android froze it (see the earlier note on timers and background tabs); not verified. What was missing and had been promised: **a queue left waiting is now continued** by the next portal page that loads (any page; not the login page; only a queue touched in the last half hour, with no link being followed and no walk in progress): the head of the queue is stored as a followed link and the page reloaded. It does not wake a frozen page; it takes over when the tab is loaded again.
+
+**Tests:** the transitional checkout page settles on the form and the walk goes on (and stops pressing nothing if it never does); a queue left in storage is continued when a portal page loads. **Not run:** on a phone.
+
