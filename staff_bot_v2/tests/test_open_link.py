@@ -23,13 +23,10 @@ def site():
     return create_app(get_conn=lambda: None, storage=LocalDiskStorage(tempfile.mkdtemp()), auth_token="twilio-test-auth-token", public_base_url=BASE).test_client()
 
 
-def test_the_link_the_bot_sends_goes_through_the_page_and_keeps_the_payload_in_the_fragment():
+def test_the_link_the_bot_sends_is_short_and_carries_only_the_job_and_its_token():
     request = portal_quotes.clean_request({"mode": "hotels", "destination": "Cancún", "origin": None, "check_in": "2026-11-12", "check_out": "2026-11-17", "adults": 2, "child_ages": []}, today=__import__("datetime").date(2026, 10, 28))
-    plain = portal_quotes.build_link(HOST, 7, "t" * 24, request, BASE)
-    opened = portal_quotes.build_open_link(HOST, 7, "t" * 24, request, BASE)
-    assert opened == f"{BASE}/abrir/{HOST}#v=" + plain.split("#v=")[1] and plain.startswith(f"https://{HOST}/#v=")
-    payload = json.loads(base64.urlsafe_b64decode((lambda e: e + "=" * (-len(e) % 4))(opened.split("#v=")[1])))
-    assert payload["job"] == 7 and payload["token"] == "t" * 24 and "?" not in opened          # nothing in the query string: a server would see it
+    opened = portal_quotes.build_open_link(HOST, 7, "t" * 43, request, BASE)
+    assert opened == f"{BASE}/q/7." + "t" * 43 and len(opened) < 120 and "#" not in opened and "?" not in opened
 
 
 def test_the_route_serves_the_page_for_an_agencys_host_and_refuses_any_other():
@@ -41,3 +38,11 @@ def test_the_route_serves_the_page_for_an_agencys_host_and_refuses_any_other():
     for bad in ("evil.com", f"{HOST}.evil.com", "a.e-agencias.com.evil.com", "-x.e-agencias.com", "x.e-agencias.com%22;alert(1)//", "UPPER.e-agencias.com"):
         assert client.get(f"/abrir/{bad}").status_code == 404, bad
     assert open_link.page("evil.com") is None and open_link.valid_host("es-hoteldo.e-agencias.com")
+
+
+def test_a_page_given_a_payload_writes_it_as_json_and_refuses_one_that_is_not_base64url():
+    body = open_link.page(HOST, "abc_DEF-" * 4)
+    assert 'var payload = "abc_DEF-abc_DEF-abc_DEF-abc_DEF-";' in body and "location.hash" in body       # a long link without payload still reads the fragment
+    assert 'var payload = null;' in open_link.page(HOST)
+    for bad in ('x";alert(1)//' * 3, "short", "a" * 6001, "with space " * 5):
+        assert open_link.page(HOST, bad) is None, bad

@@ -440,9 +440,34 @@ def build_link(host: str, job_id: int, token: str, request: dict, base_url: str,
 
 
 def build_open_link(host: str, job_id: int, token: str, request: dict, base_url: str) -> str:
-    """The link the bot sends: the same search as `build_link`, behind the page that opens it in Firefox (`open_link`). The payload keeps travelling in the fragment, so no server sees it."""
-    plain = build_link(host, job_id, token, request, base_url)
-    return f"{base_url.rstrip('/')}/abrir/{host}#v={plain.split('#v=', 1)[1]}"
+    """The link the bot sends: SHORT (`/q/<job>.<token>`, about 100 characters; Edgar, 2026-10-30: the long one, about 1,000, did not fit three to a message). The server already holds the job, so it builds the long
+    link when this one is opened (`open_payload`) and hands it to the page that opens it in Firefox (`open_link`). `host` and `request` are kept in the signature of the old long form."""
+    return f"{base_url.rstrip('/')}/q/{job_id}.{token}"
+
+
+SHORT_CODE = re.compile(r"^(\d{1,9})\.([A-Za-z0-9_-]{20,100})$")
+
+
+def open_payload(conn, code: str, base_url: str, *, now: datetime | None = None) -> tuple[tuple[str, str] | None, str | None]:
+    """What a short link opens: `((host, payload), None)` where `payload` is the long link's fragment (the search, the job, the single-use token, the moment it stops working, where to post), or `(None, reason)`:
+    `bad` (not a short link of ours: nothing is looked up), `gone` (no such job, a wrong token, already used or expired: the person asks for another). The token travels in the path, so it is in the server's access log:
+    it only lets the browser post the result of THIS job once, and the job lives six hours.
+    A job made before the host was kept in its request has none: it is `gone` too."""
+    found = SHORT_CODE.match(code or "")
+    if not found:
+        return None, "bad"
+    job_id, token = int(found.group(1)), found.group(2)
+    now = now or datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute("SELECT request, token_hash, status, expires_at, created_at FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        row = cur.fetchone()
+    if row is None or not hmac.compare_digest(_hash(token), row[1]) or row[2] != "link_sent" or row[3] <= now:
+        return None, "gone"
+    request, host = row[0], row[0].get("portal_host")
+    if not isinstance(host, str) or not HOTELDO_HOST.match(host):
+        return None, "gone"
+    plain = build_link(host, job_id, token, request, base_url, now=row[4])   # `exp` counted from the moment the job was made, as the long link always did
+    return (host, plain.split("#v=", 1)[1]), None
 
 
 # ----------------------------------------------------------------------------- the result

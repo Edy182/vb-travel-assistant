@@ -334,6 +334,7 @@ class AgentTools:
         host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
         if host is None:
             return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address). Tell the person to set it there; without it there is no link to send."}
+        request["portal_host"] = host   # the short link builds the long one from the job: it needs the address the job belongs to (the page never puts it in the payload)
         try:
             job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
         except portal_quotes.PortalQuoteError as error:
@@ -461,6 +462,7 @@ class AgentTools:
         host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
         if host is None:
             return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address)."}
+        request["portal_host"] = host
         try:
             job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
         except portal_quotes.PortalQuoteError as error:

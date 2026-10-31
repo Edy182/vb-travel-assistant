@@ -51,7 +51,8 @@ p{line-height:1.45;margin:0 0 16px}
 (function () {
   var host = __HOST__;
   var el = function (id) { return document.getElementById(id); };
-  var found = /^#v=([A-Za-z0-9_-]{20,6000})$/.exec(location.hash);
+  var payload = __PAYLOAD__;   // a short link hands the payload over here; a long one carries it in the fragment
+  var found = payload ? [null, payload] : /^#v=([A-Za-z0-9_-]{20,6000})$/.exec(location.hash);
   if (!found) { el("msg").textContent = "Este enlace está incompleto. Pídele a Voyage que te mande otro."; return; }
   var plain = "https://" + host + "/#v=" + found[1];
   var ua = navigator.userAgent || "";
@@ -82,8 +83,17 @@ def valid_host(host: str) -> bool:
     return bool(HOTELDO_HOST.match(host or ""))
 
 
-def page(host: str) -> str | None:
-    """The page for an agency's HotelDO host, or None when the host is not one (nothing is written into the page that was not validated)."""
-    if not valid_host(host):
+PAYLOAD = re.compile(r"^[A-Za-z0-9_-]{20,6000}$")
+
+
+def page(host: str, payload: str | None = None) -> str | None:
+    """The page for an agency's HotelDO host, or None when the host (or the payload) is not valid (nothing is written into the page that was not validated). With `payload` (a short link) it is
+    written into the page as JSON; without it the page reads the fragment as before."""
+    if not valid_host(host) or (payload is not None and not PAYLOAD.match(payload)):
         return None
-    return _PAGE.replace("__HOST__", json.dumps(host)).replace("__PACKAGE__", FIREFOX_PACKAGE)
+    return _PAGE.replace("__HOST__", json.dumps(host)).replace("__PAYLOAD__", json.dumps(payload)).replace("__PACKAGE__", FIREFOX_PACKAGE)
+
+
+GONE_PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Enlace vencido</title></head>
+<body style="font-family:system-ui,sans-serif;padding:24px 16px;background:#f6f4ef;color:#1d1d1b"><main style="max-width:420px;margin:0 auto"><h1 style="font-size:1.35rem">Este enlace ya no sirve</h1>
+<p>Venció o ya se usó. Pídele a Voyage que te mande otro.</p></main></body></html>"""

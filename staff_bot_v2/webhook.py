@@ -352,6 +352,15 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
             return Response("not found", status=404)
         return Response(html, mimetype="text/html", headers=open_link.HEADERS)
 
+    @app.get("/q/<code>")
+    def open_short_link(code: str):
+        """The short form of the one-tap link (`/q/<job>.<token>`): the server builds the long link from the job it holds and serves the page that opens it in Firefox (document 55)."""
+        found, reason = portal_quotes.open_payload(db(), code, base)
+        if found is None:
+            return Response(open_link.GONE_PAGE, status=404 if reason == "bad" else 410, mimetype="text/html", headers=open_link.HEADERS)
+        html = open_link.page(*found)
+        return Response(html, mimetype="text/html", headers=open_link.HEADERS) if html else Response(open_link.GONE_PAGE, status=410, mimetype="text/html", headers=open_link.HEADERS)
+
     @app.get("/extension/<name>")
     def extension_file(name: str):
         """What an installed Firefox asks for to update the Voyage extension by itself: the update manifest and the signed versions (public by design; only those names exist)."""
