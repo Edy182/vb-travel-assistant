@@ -25,6 +25,8 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
     button.act { font: inherit; padding: 12px 14px; border: 0; border-radius: 8px; background: #e11d48; color: #fff; cursor: pointer; }
     button.act.secondary { background: transparent; color: inherit; border: 1px solid #c9ccd6; }
+    .update { margin: 8px 0 0; padding: 8px 10px; border-radius: 6px; background: #fde68a; color: #1c1917; }
+    .update a { color: inherit; font-weight: 600; }
     pre { white-space: pre-wrap; margin: 8px 0 0; padding: 8px; border-radius: 6px; background: rgba(128,128,128,.12); max-height: 200px; overflow: auto; font: 13px/1.4 system-ui, sans-serif; }
   `;
 
@@ -150,5 +152,18 @@
     body.append(el("p", {}, [link]), el("div", { className: "row" }, [copy]));
   }
 
-  root.VoyageOverlay = { status, results, flights, fares, quote };
+  // A newer signed version exists: a banner of its own (it survives the panel being redrawn) with the address that installs it; a tap on it is all Firefox needs.
+  function updateBanner(info) {
+    ensure();
+    let banner = shadow.querySelector(".update");
+    if (!banner) {
+      banner = document.createElement("p");
+      banner.className = "update";
+      shadow.querySelector(".box").append(banner);
+    }
+    banner.textContent = "";
+    banner.append(el("a", { href: info.url, textContent: `Actualizar la extensión a la versión ${info.version}` }));
+  }
+
+  root.VoyageOverlay = { status, results, flights, fares, quote, updateBanner };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -271,7 +271,7 @@ def test_the_route_takes_the_bearer_token_and_answers_without_cors_headers(conn,
     site = Site(conn)
     assert site.post(job_id, "wrong", {"ok": True, "hotels": [hotel()]}).status_code == 404
     reply = site.post(job_id, token, {"ok": True, "hotels": [hotel()], "flight": []})
-    assert reply.status_code == 200 and reply.get_json() == {"status": "received"} and "Access-Control-Allow-Origin" not in reply.headers
+    assert reply.status_code == 200 and reply.get_json()["status"] == "received" and "Access-Control-Allow-Origin" not in reply.headers
     assert site.post(job_id, token, {"ok": True, "hotels": [hotel()]}).status_code == 409
     assert len(outbox(conn, tenant, person)) == 2                                   # the options, and (the extension did not say its version) the note to update it
     assert "desactualizada" in outbox(conn, tenant, person)[1][2]["body"]

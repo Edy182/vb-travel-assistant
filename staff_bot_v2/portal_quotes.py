@@ -861,6 +861,16 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
     reply = {"status": "received" if result["ok"] else "failed"}
+    current = _version_tuple(extension_version)   # an extension that does not say its version (before 0.9.15) is an old one
+    if base_url:
+        from staff_bot_v2 import extension_updates, portal_prefetch
+        newest = extension_updates.latest_version()
+        if newest and (current is None or current < newest[0]):
+            # Firefox cannot be made to update an extension (no button on Android, no API to ask, a check once a day at most): so the server says it every time, in the answer for the browser (a button on the panel) and,
+            # at most every twelve hours, to the person by WhatsApp, both with the one-tap install address of the newest signed version (Edgar, 2026-10-31).
+            reply["update"] = {"version": ".".join(str(n) for n in newest[0]), "url": f"{base_url.rstrip('/')}/extension/{newest[1]}"}
+            if number and not request.get("prefetch"):
+                portal_prefetch.enqueue_update_note(conn, tenant_id, person_id, number, base_url, extension_version)
     if retrying:
         from staff_bot_v2 import portal_prefetch
         again = portal_prefetch.retry(conn, tenant_id, person_id, request, base_url, now=now)
@@ -868,10 +878,7 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             reply["followups"] = [again]   # the browser that is making the quotations makes this one next
     if base_url and result["ok"] and request.get("mode") in ("hotels", "packages", "flights") and not request.get("faresFor"):
         from staff_bot_v2 import portal_prefetch
-        current = _version_tuple(extension_version)   # an extension that does not say its version (before 0.9.12) is an old one
-        if current is None or current < MIN_PREFETCH_VERSION:
-            if number:
-                portal_prefetch.enqueue_update_note(conn, tenant_id, person_id, number, base_url, extension_version)
+        if current is None or current < MIN_PREFETCH_VERSION:   # it cannot make the quotations ahead (the note to update was written above)
             return reply
         made = portal_prefetch.followups(conn, tenant_id, person_id, request, base_url, search_job=job_id, now=now)   # the quotations of the top options, for the browser to make next
         if made:

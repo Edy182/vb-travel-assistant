@@ -180,6 +180,8 @@ def world():
             req = route.request
             state["posted"].append({"url": req.url, "auth": req.headers.get("authorization"), "body": req.post_data_json if req.post_data else None})
             reply = {"status": "received"}
+            if state.get("update"):   # the server says a newer version exists
+                reply["update"] = state["update"]
             if state.get("followups") and "/30/results" in req.url:   # the answer to a search may carry the quotations to make next; from then on the fake portal serves the hotel-only trip
                 reply["followups"] = state["followups"]
                 state["quote_flow"], state["hotel_only"] = True, True
@@ -498,4 +500,30 @@ def test_a_package_whose_luggage_was_asked_reads_the_fares_of_its_flights_and_po
     from staff_bot_v2 import portal_quotes
     clean = portal_quotes.clean_result(state["posted"][0]["body"])
     assert all(o.get("fares") for o in clean["flight_options"])                                                         # and the server keeps them
+
+
+NEW_VERSION = {"version": "0.9.99", "url": f"{SERVER}/extension/voyage-assistant-0.9.99.xpi"}
+
+
+def test_when_the_server_says_a_newer_version_exists_the_panel_gets_a_button_with_its_install_address_that_stays(world):
+    ctx, state = world
+    state["update"] = NEW_VERSION
+    page = ctx.new_page()
+    page.goto(voyage_link())
+    wait_overlay(page, "Los mandé a Voyage")
+    link = page.evaluate("() => { const a = document.getElementById('voyage-overlay').shadowRoot.querySelector('.update a'); return a ? [a.href, a.textContent] : null; }")
+    assert link == [NEW_VERSION["url"], "Actualizar la extensión a la versión 0.9.99"]                       # and it is still there after the panel was redrawn with the results
+
+
+def test_an_update_notice_that_is_not_a_plain_version_with_an_address_on_voyages_server_is_dropped(world):
+    ctx, state = world
+    for bad in ({"version": "0.9.99", "url": "https://evil.example/extension/voyage-assistant-0.9.99.xpi"}, {"version": "x<script>", "url": NEW_VERSION["url"]},
+                {"version": "0.9.99", "url": f"{SERVER}/other/voyage-assistant-0.9.99.xpi"}, {"version": "0.9.99", "url": f"{SERVER}/extension/voyage-assistant-0.9.99.exe"}):
+        state["update"] = bad
+        state["posted"].clear()
+        page = ctx.new_page()
+        page.goto(voyage_link())
+        wait_overlay(page, "Los mandé a Voyage")
+        assert page.evaluate("() => !!document.getElementById('voyage-overlay').shadowRoot.querySelector('.update')") is False, bad
+        page.close()
 

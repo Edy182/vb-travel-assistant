@@ -44,7 +44,11 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
     .then((r) => (r.ok ? r.json().catch(() => null) : Promise.resolve(null)).then((body) => {
       // A search's answer may carry the one-tap payloads of the quotations to make next (document 55): only strings of the link alphabet, at most three.
       const followups = body && Array.isArray(body.followups) ? body.followups.filter((t) => typeof t === "string" && /^[A-Za-z0-9_-]{8,4000}$/.test(t)).slice(0, 3) : [];
-      sendResponse({ ok: r.ok, status: r.status, followups });
+      // The server may say a newer signed version exists (document 55): only a plain version and an address on Voyage's own server under /extension/ are passed on to the page.
+      const update = body && body.update && typeof body.update === "object" && /^\d+\.\d+\.\d+$/.test(String(body.update.version))
+        && typeof body.update.url === "string" && body.update.url.startsWith(VoyageLib.CALLBACK_ORIGINS[0] + "/extension/voyage-assistant-") && /\.xpi$/.test(body.update.url) && body.update.url.length < 160
+        ? { version: String(body.update.version), url: body.update.url } : null;
+      sendResponse({ ok: r.ok, status: r.status, followups, update });
     }))
     .catch(() => sendResponse({ ok: false, status: 0 }));
   return true; // the answer is asynchronous
