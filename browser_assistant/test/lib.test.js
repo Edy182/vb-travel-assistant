@@ -85,7 +85,7 @@ test("only the buttons of the walk are pressed, each on its own page, and never 
   assert.ok(!ok("Comprar", "/trip/flight/PR1") && !ok("Comprar", "/trip/accommodations/detail/PR1"));
   assert.ok(!ok("Siguiente", "/checkout/PRabc123/form") && !ok("Seleccionar", "/trips/xs/PR1"));
   assert.ok(!ok("Pagar", "/checkout/PRabc123/form") && !ok("Generar cotización", "/checkout/PRabc123/form/payment") && !ok("Generar", undefined));
-  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Comprar", "Siguiente", "Seleccionar", "Ver opciones", "Continuar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
+  assert.deepStrictEqual(L.CLICKS.map((c) => c.label), ["Ver detalle", "Seleccionar", "Siguiente", "Siguiente", "Comprar", "Siguiente", "Seleccionar", "Ver opciones", "Continuar", "Generar cotización", "Generar"]);   // the whole list: adding a button is a change of this test
 });
 
 test("the quotation's address is the checkout's id on the agency's own portal, and nothing else", () => {

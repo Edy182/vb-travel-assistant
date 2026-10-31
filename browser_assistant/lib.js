@@ -216,14 +216,15 @@
   const CLICKS = [
     { label: "Ver detalle", path: /^\/(trip\/)?accommodations\/results\// },   // a package's results live under /trip/, a hotel-only search's do not
     { label: "Seleccionar", path: /^\/(trip\/)?accommodations\/detail\// },
+    { label: "Siguiente", path: /^\/(trip\/)?accommodations\/detail\// },   // a PACKAGE's rate on the phone is chosen with «Siguiente» (read with Chrome's device mode, 2026-10-31); only a button beside a «Final cliente» price is ever pressed: the code checks it
     { label: "Siguiente", path: /^\/trip\/flight\// },
     { label: "Comprar", path: /^\/trips\/xs\// },   // a package's summary
     { label: "Siguiente", path: /^\/trips\/xs\// },   // a hotel-only summary, and its insurance step (where «Seleccionar» is only ever pressed on «Sin asistencia»: the code checks it)
     { label: "Seleccionar", path: /^\/trips\/xs\/insurances\// },
     { label: "Ver opciones", path: /^\/shop\/flights\/results\// },   // a flight-only option: its fares dialog (the selected fare is the one the price was said for)
     { label: "Continuar", path: /^\/shop\/flights\/results\// },   // that dialog's button: it opens the checkout form, it does not pay
-    { label: "Generar cotización", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
-    { label: "Generar", path: /^\/checkout\/[A-Za-z0-9]+\/form$/ },
+    { label: "Generar cotización", path: /^\/checkout\/[A-Za-z0-9]+\/(form|step\/pivot)$/ },   // «/form» on the desktop, «/step/pivot» on the phone (the form's own «Comprar» is on both and on no list)
+    { label: "Generar", path: /^\/checkout\/[A-Za-z0-9]+\/(form|step\/pivot)$/ },
   ];
 
   function clickAllowed(label, pathname) {
@@ -232,7 +233,7 @@
 
   // The public page HotelDO makes for a quotation has the id of the checkout it came from (seen on 2026-10-29: /checkout/<id>/form -> /quotations/<id>).
   function quotationUrl(origin, pathname) {
-    const m = /^\/checkout\/([A-Za-z0-9]+)\/form$/.exec(pathname || "");
+    const m = /^\/checkout\/([A-Za-z0-9]+)\/(?:form|step\/pivot)$/.exec(pathname || "");
     return m && /^https:\/\/[a-z0-9-]+\.e-agencias\.com$/.test(origin || "") ? `${origin}/quotations/${m[1]}` : null;
   }
 

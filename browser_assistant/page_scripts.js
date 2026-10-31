@@ -229,8 +229,15 @@
   // `.cards-wrapper upselling-card` that shows three cards at a time and moves one card per click on the last `.eva-3-nav-slider`. Each card: its name, «Cabina X», «+ MXN$ n»
   // per traveller over the fare the flight was listed with (0 for the selected one) and three luggage icons whose class says INCLUDED or NOT_INCLUDED.
   // `target` is the option as the server remembers it (price and legs): it is how the page's option is told apart. Nothing is selected or continued: the dialog is only read.
+  // What opens a flight's fare dialog: «Ver opciones» (an <a>) on the desktop; on the phone (read with Chrome's device mode on 2026-10-31) the same row, «Agrega equipaje cambiando de categoría», has a
+  // «Ver más» that is a span button (`.eva-3-btn -link`), and its dialog is the same «Selecciona tu tarifa». A «Ver más» outside that row is not it.
+  function findFareOpener(cluster) {
+    const t = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+    return Array.from(cluster.querySelectorAll("a, .eva-3-btn")).find((e) => !e.closest("buy-button") && (/^ver opciones$/i.test(t(e)) || (/^ver m[aá]s$/i.test(t(e)) && /equipaje/i.test(t(e.closest(".middle-text") || {}))))) || null;
+  }
+
   async function readFares(target, timeoutMs, closeAfter) {
-    const CLUSTER = ".cluster-container.COMMON";
+    const CLUSTER = ".cluster-container";   // every kind: «COMMON», «SELECTED» and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines: the combinations that most often have to be priced with another fare)
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const cardsOf = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
     const waitFor = (test) => new Promise((resolve) => {
@@ -244,7 +251,7 @@
       && o.legs.every((l, i) => l.from === target.legs[i].from && l.to === target.legs[i].to && l.depart === target.legs[i].depart && l.arrive === target.legs[i].arrive);
     stage("finding-the-flight");
     const cluster = Array.from(document.querySelectorAll(CLUSTER)).find((c) => { const o = readFlightCluster(c); return !!o && same(o); });
-    const link = cluster && Array.from(cluster.querySelectorAll("a")).find((a) => /ver opciones/i.test(a.textContent));
+    const link = cluster && findFareOpener(cluster);
     if (!link) return { ok: false, reason: "fare_option_not_found" };
     stage("opening-the-fares");
     link.click();
@@ -422,7 +429,25 @@
   // a label is pressed only on the page it belongs to) and says what it did; the portal loads the next page and the content script runs again there. Nothing is typed anywhere: the form's fields
   // come filled with the agent's own data, and when they do not, the walk stops and says so.
   // Read from the live portal on 2026-10-29 (the steps up to the trip summary; «Comprar», the form and «Generar» are from earlier readings of the agent's own checkout and are NOT yet run end to end).
+  // What the page in front of the walk looks like, in one line: where it is, how wide, and the labels of the buttons and links a person can see. A failure carries it (Edgar, 2026-10-31: the walk was built on the
+  // desktop layout, and the phone's pages were never seen), so every step that stops says what the phone showed there, and the labels it was waiting for can be compared with the ones that are.
+  function pageSnapshot() {
+    const visible = (e) => !!(e.offsetWidth || e.offsetHeight);
+    const labels = [];
+    document.querySelectorAll("button, a, [role=button]").forEach((e) => {
+      const t = (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 26);
+      if (t && visible(e) && !labels.includes(t)) labels.push(t);
+    });
+    return `${location.pathname.slice(0, 44)} · ancho ${window.innerWidth} · ${/Mobi|Android/i.test(navigator.userAgent) ? "móvil" : "escritorio"} · botones: ${labels.slice(0, 18).join(" | ")}`;
+  }
+
   async function quoteStep(quote, timeoutMs) {
+    const out = await quoteStepInner(quote, timeoutMs);
+    if (out && out.ok === false) out.hint = [out.hint, pageSnapshot()].filter(Boolean).join(" ‖ ");   // every stop says what the page showed
+    return out;
+  }
+
+  async function quoteStepInner(quote, timeoutMs) {
     const L = root.VoyageLib;
     const limit = timeoutMs || 30000;
     const path = location.pathname;
@@ -450,13 +475,13 @@
       // A flight-only quotation: the option is told apart by its airports, times and price; «Ver opciones» opens its fares dialog, where the fare that comes SELECTED is the one the listed price is for (the one Voyage
       // said), and «Continuar» opens the checkout form. Any other selected fare, or a total that is not the one said, stops the walk: nothing is guessed.
       stage("quote-flight");
-      const clusters = () => Array.from(document.querySelectorAll(".cluster-container.COMMON"));
+      const clusters = () => Array.from(document.querySelectorAll(".cluster-container"));
       if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
       const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option && L.totalsAgree(x.option.price_total, quote.total));
       const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
       const found = wanted && options.find((x) => x.option === wanted);
-      const open = found && buttonsLabeled("Ver opciones", found.cluster)[0];
+      const open = found && findFareOpener(found.cluster);
       if (!open) return { ok: false, reason: "quote_flight_not_found" };
       press(open, "Ver opciones");
       stage("quote-fare");
@@ -490,28 +515,49 @@
         still = cards().length === seen ? still + 1 : 0;
         seen = cards().length;
       }
-      const button = card && buttonsLabeled("Ver detalle", card)[0];
+      // The card is found by its name; what opens its page is, on the desktop layout, a button «Ver detalle». The phone layout may not have it (2026-10-31: the hotel WAS among the cards the extension listed and the walk still
+      // said «no encontré ese hotel», on Edgar's and on Gisela's phone, never on a desktop): then, in this order, any visible control of the card that says detail / offer, and the card's own name, which is what a person
+      // taps (a click on it reaches the card's handler). All of them only open that hotel's page; the purchase is on a page the walk never presses anything on but the two buttons that make a quotation.
+      let button = card && buttonsLabeled("Ver detalle", card)[0];
+      let how = "botón";
+      if (card && !button) {
+        button = Array.from(card.querySelectorAll("a, button, [role=button]")).find((e) => visible(e) && /^(ver\s+)?(detalle|oferta|hotel|habitaci)/i.test(text(e)));
+        how = "otro control de la tarjeta";
+      }
+      if (card && !button) {
+        button = card.querySelector(".accommodation-name-wrapper") || card.querySelector("h2.accommodation-name, h5.accommodation-name") || card.querySelector("[class*=accommodation-name]");   // the phone's card has no «Ver detalle» (its only button is the cart's, with an icon and no text); tapping the name wrapper opened the hotel's page live on 2026-10-31
+        how = "el nombre";
+      }
       if (!button) {
         const names = cards().map((c) => text(c.querySelector("[class*=accommodation-name]") || {})).filter(Boolean);
-        return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas, ${names.length} con nombre: ${names.slice(0, 3).join(" / ").slice(0, 120)}` };   // what the page showed, so the cause can be read from the failure message
+        return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas, ${names.length} con nombre: ${names.slice(0, 3).join(" / ").slice(0, 120)}; ese hotel ${card ? "sí estaba" : "no estaba"}` };   // what the page showed, so the cause can be read from the failure message
       }
       press(button, "Ver detalle");
-      return { ok: true, step: "hotel" };
+      return how === "botón" ? { ok: true, step: "hotel" } : { ok: true, step: "hotel", how };
     }
 
     if (/^\/(trip\/)?accommodations\/detail\//.test(path)) {
       stage("quote-rate");
-      const rates = () => buttonsLabeled("Seleccionar").map((button) => {
+      const rateButtons = (scope) => buttonsLabeled("Seleccionar", scope).concat(buttonsLabeled("Siguiente", scope));   // «Siguiente» is a package's rate button on the phone; only the ones beside a «Final cliente» price count (below)
+      const rates = () => rateButtons().map((button) => {
+        // The rate's own box: the largest ancestor that holds ONLY this rate's «Seleccionar» and its «Final cliente». On the desktop the price box already carried the cancellation text; on the phone it is
+        // a sibling of the price box (read with Chrome's device mode on 2026-10-31: the price box had 123 characters and no «cancelar», its parent 231 and the text), so stopping at the first «Final cliente» lost it.
         let up = button;
-        for (let i = 0; i < 8 && up.parentElement; i++) { up = up.parentElement; if (/Final cliente/.test(text(up)) && text(up).length < 900) break; }
-        const t = text(up);
+        let box = null;
+        for (let i = 0; i < 12 && up.parentElement; i++) {
+          up = up.parentElement;
+          const tx = text(up);
+          if (tx.length > 900 || rateButtons(up).length > 1) break;
+          if (/Final cliente/.test(tx)) box = up;
+        }
+        const t = box ? text(box) : "";   // a button with no «Final cliente» price of its own (a page-level «Siguiente») is not a rate: it reads no price and is never chosen
         const final = /Final cliente\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(t);
-        return { button, final: final ? parseInt(final[1].replace(/,/g, ""), 10) : 0, cancel: /cancelar gratis/i.test(t) };
+        return { button, label: text(button), final: final ? parseInt(final[1].replace(/,/g, ""), 10) : 0, cancel: /cancelar gratis/i.test(t) };
       });
       if (!(await until(() => rates().length))) return { ok: false, reason: "quote_room_not_found" };
       const rate = L.chooseRate(rates(), quote.freeCancellation);
       if (!rate) return { ok: false, reason: "quote_room_not_found" };
-      press(rate.button, "Seleccionar");
+      press(rate.button, rate.label);
       return { ok: true, step: "rate", rate: rate.final };
     }
 
@@ -548,9 +594,16 @@
 
     if (/^\/trips\/xs\//.test(path)) {
       stage("quote-summary");
-      const total = () => { const m = /(?:Final\s+\d+\s+personas?|Precio final para \d+ personas?)\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; };
-      const label = quote.hotelOnly ? "Siguiente" : "Comprar";   // a package's summary has «Comprar» (it only opens the form); a hotel-only one has «Siguiente»
-      if (!(await until(() => total() && buttonsLabeled(label).length))) return { ok: false, reason: "quote_stuck" };
+      const total = () => {   // «Precio final para N personas» is the trip's; «Final N personas» is the package's header AND the price of an upsell card (an activity: 2,752 on the phone against the 1,755 of the hotel), so it is only the fallback
+        const body = text(document.body);
+        const m = /(?:Precio final|Paquete) para \d+ personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(body) || /Final\s+\d+\s+personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(body);
+        return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0;
+      };
+      // A package's summary has «Comprar» on the desktop (it only opens the form); a hotel-only one has «Siguiente», and so does a package on the phone (read with Chrome's device mode on 2026-10-31: «Siguiente», then
+      // the insurance step, then the form). «Comprar» is pressed only when it is the one and only button that goes on and there is no «Siguiente».
+      const goOn = () => (buttonsLabeled("Siguiente").length ? "Siguiente" : quote.hotelOnly ? "Siguiente" : "Comprar");
+      if (!(await until(() => total() && buttonsLabeled(goOn()).length))) return { ok: false, reason: "quote_stuck" };
+      const label = goOn();
       const next = buttonsLabeled(label);
       if (next.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
       const portalTotal = total();
@@ -558,7 +611,7 @@
       return { ok: true, step: "summary", total: portalTotal };
     }
 
-    if (/^\/checkout\/[A-Za-z0-9]+\/form$/.test(path)) {
+    if (/^\/checkout\/[A-Za-z0-9]+\/(form|step\/pivot)$/.test(path)) {
       stage("quote-form");
       const open = await until(() => buttonsLabeled("Generar cotización")[0]);
       if (!open) return { ok: false, reason: "quote_stuck" };
@@ -586,11 +639,22 @@
       press(generate, "Generar");
       stage("quote-created");
       const url = L.quotationUrl(location.origin, path);
-      // The form's dialog goes away when the portal has made the quotation (and opens it in a new tab). The page is a single-page app that answers 200 for any address, so the fetch only proves the address
-      // is reachable by this session, not that the quotation exists: the dialog closing is the sign of it.
-      if (!(await until(() => !generate.isConnected || !visible(generate), 20000))) return { ok: false, reason: "quote_not_created" };
-      const reachable = await until(async () => { try { return (await fetch(url, { credentials: "same-origin" })).ok; } catch (e) { return false; } }, 10000);
-      return reachable ? { ok: true, step: "quote", done: true, quote_url: url } : { ok: false, reason: "quote_not_created" };
+      // Whether the quotation exists is told by its own address (read on 2026-10-31 with Chrome's device mode): HotelDO answers 404 «Pagina no encontrada» for a checkout where «Generar» was not pressed and for a
+      // made-up id, and 200 with the page «Cotización para …» once it was made. The dialog is NOT the sign: on the desktop it goes away, on the phone it stays open and the address does not change either (and no new tab).
+      const exists = async () => {
+        try {
+          const reply = await fetch(url, { credentials: "same-origin" });
+          return reply.ok && /<title>[^<]*Cotizaci[oó]n/i.test(await reply.text());
+        } catch (e) {
+          return false;
+        }
+      };
+      const end = Date.now() + 25000;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1200));
+        if (await exists()) return { ok: true, step: "quote", done: true, quote_url: url };
+        if (Date.now() > end) return { ok: false, reason: "quote_not_created" };
+      }
     }
     return { ok: false, reason: "wrong_page", url: path.slice(0, 60) };
   }

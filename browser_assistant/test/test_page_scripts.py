@@ -396,20 +396,35 @@ def test_the_narrow_layout_row_with_the_arrival_airport_between_the_stops_and_th
 LIB = SCRIPT.parent / "lib.js"
 QUOTE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",
          "legs": [{"from": "MEX", "to": "CUN", "depart": "18:55", "arrive": "22:31", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "06:01", "arrive": "07:35", "airline": "Aeroméxico"}]}
-RECORD = "<script>window.__pressed = []; document.addEventListener('click', (e) => { const t = e.target.closest('button, a'); if (t) window.__pressed.push((t.dataset.mark || t.innerText || '').trim()); });</script>"
+RECORD = "<script>window.__pressed = []; document.addEventListener('click', (e) => { const t = e.target.closest('button, a, [data-mark]'); if (t) window.__pressed.push((t.dataset.mark || t.innerText || '').trim()); });</script>"
 
 
 def _page_at(browser, path, body):
     page = browser.new_page()
-    page.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{RECORD}{body}</body></html>"))
+    made = {"yes": False}   # like the real portal (2026-10-31): a quotation's address answers 404 until «Generar» was pressed (the fake button pings /__generated), then 200 with «Cotización para …»
+
+    def serve(route):
+        where = route.request.url.split("e-agencias.com", 1)[-1].split("?")[0]
+        if where == "/__generated":
+            made["yes"] = True
+            return route.fulfill(status=200, content_type="text/plain", body="ok")
+        if where.startswith("/quotations/"):
+            return route.fulfill(status=200 if made["yes"] else 404, content_type="text/html; charset=utf-8",
+                                 body="<html><head><title>Cotización para Cancún | X</title></head><body></body></html>" if made["yes"] else "<html><head><title>Pagina no encontrada</title></head><body></body></html>")
+        return route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{RECORD}{body}</body></html>")
+
+    page.route("**/*", serve)
     page.goto("https://ag00098279-hoteldo.e-agencias.com" + path)
     page.add_script_tag(path=str(LIB))
     page.add_script_tag(path=str(SCRIPT))
     return page
 
 
-def _step(page, quote=None):
-    return page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", quote or QUOTE)
+def _step(page, quote=None, hint=False):
+    out = page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", quote or QUOTE)
+    if not hint and isinstance(out, dict) and out.get("ok") is False:
+        out = {k: v for k, v in out.items() if k != "hint"}   # every stop also carries a snapshot of the page (`pageSnapshot`): the tests that are about it ask for it
+    return out
 
 
 def _pressed(page):
@@ -426,7 +441,7 @@ def test_the_hotel_of_the_package_is_opened_by_its_name_and_a_hotel_that_is_not_
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
     assert _step(page) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
-    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún"} and _pressed(page) == []
+    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}, hint=True)["hint"].startswith("vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún; ese hotel no estaba") and _pressed(page) == []
 
 
 def _rate(final, cancel, mark):
@@ -472,7 +487,7 @@ FORM = """
 <button data-mark="open" onclick="document.getElementById('m').hidden = false">Generar cotización</button>
 <button data-mark="PURCHASE">Comprar</button>
 <div id="m" hidden><input type="text" value="{name}"><input type="tel" value="{phone}"><input type="email" value="agente@example.test"><input type="checkbox">
-  <button data-mark="generate" onclick="document.getElementById('m').remove()">Generar</button></div>
+  <button data-mark="generate" onclick="fetch('/__generated'); document.getElementById('m').remove()">Generar</button></div>
 """
 
 
@@ -489,9 +504,9 @@ def test_a_form_that_does_not_carry_the_agents_data_is_left_for_the_person_to_fi
 
 
 def test_a_dialog_that_never_closes_is_not_reported_as_a_quotation(browser):
-    stuck = FORM.format(name="Edgar Duarte", phone="5512345678").replace(" onclick=\"document.getElementById('m').remove()\"", "")
+    stuck = FORM.format(name="Edgar Duarte", phone="5512345678").replace(" onclick=\"fetch('/__generated'); document.getElementById('m').remove()\"", "")   # «Generar» does nothing: no quotation exists
     page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", stuck)
-    assert page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", QUOTE) == {"ok": False, "reason": "quote_not_created"} and _pressed(page) == ["open", "generate"]
+    assert _step(page) == {"ok": False, "reason": "quote_not_created"} and _pressed(page) == ["open", "generate"]
 
 
 def test_the_form_page_offers_nothing_else_to_press_not_even_when_only_the_purchase_is_there(browser):
@@ -501,7 +516,9 @@ def test_the_form_page_offers_nothing_else_to_press_not_even_when_only_the_purch
 
 def test_any_other_page_is_not_walked(browser):
     page = _page_at(browser, "/mis-reservas", "<button>Comprar</button>")
-    assert _step(page) == {"ok": False, "reason": "wrong_page", "url": "/mis-reservas"} and _pressed(page) == []
+    out = _step(page, hint=True)
+    assert out["ok"] is False and out["reason"] == "wrong_page" and out["url"] == "/mis-reservas" and _pressed(page) == []
+    assert out["hint"].startswith("/mis-reservas · ancho ") and "· escritorio · botones: Comprar" in out["hint"]            # a stop says where it was, how wide, and the labels it saw
 
 
 # --- a hotel-only trip, and the agent's own data typed into the quotation form ---
@@ -543,7 +560,7 @@ EMPTY_FORM = """
 <button data-mark="open" onclick="document.getElementById('m').hidden = false">Generar cotización</button>
 <button data-mark="PURCHASE">Comprar</button>
 <div id="m" hidden><input type="text" placeholder="Ingresa nombre y apellido del cliente"><input type="text" placeholder="Ingresa el telefono del cliente"><input type="text" placeholder="Ingresa las direcciones de email separadas por coma">
-  <button data-mark="generate" onclick="window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); document.getElementById('m').remove()">Generar</button></div>
+  <button data-mark="generate" onclick="window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); fetch('/__generated'); document.getElementById('m').remove()">Generar</button></div>
 """
 
 
@@ -633,7 +650,7 @@ def test_a_hotel_that_the_list_loads_only_after_scrolling_is_found_and_a_missing
     page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
     assert _step(page, {**HOTEL_ONLY, "hotel": "Urban Hotel"}) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-urban"]
     page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
-    out = _step(page, {**HOTEL_ONLY, "hotel": "Hotel Que No Esta"})
+    out = _step(page, {**HOTEL_ONLY, "hotel": "Hotel Que No Esta"}, hint=True)
     assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"].startswith("vi 3 tarjetas, 3 con nombre: ") and _pressed(page) == []
 
 
@@ -656,3 +673,103 @@ def test_the_fares_of_a_flight_are_read_and_the_dialog_is_closed_for_the_next_on
     assert out["ok"] is True and [(i["name"], i["extra"]) for i in out["fares"]["items"]][:2] == [("Light", 0), ("Basic", 725)] and out["fares"]["items"][1]["perPerson"] is True
     assert page.evaluate("document.querySelectorAll('.cards-wrapper upselling-card').length") == 0                # closed, ready for the next flight
 
+
+NARROW_CARDS = """
+<div class="accommodation-cluster"><div class="accommodation-name-wrapper" data-mark="name-grand"><h5 class="eva-3-h5 accommodation-name">Grand Park Royal Cancún</h5></div><span class="main-value">18,530</span><button data-mark="CART"><i class="btn-icon eva-3-icon-multi-product"></i></button></div>
+<div class="accommodation-cluster"><div class="accommodation-name-wrapper"><h5 class="eva-3-h5 accommodation-name">Otro Hotel</h5></div><span class="main-value">7,500</span><a data-mark="offer-otro">Ver oferta</a><button data-mark="CART"><i class="btn-icon"></i></button></div>
+"""
+
+
+def test_a_card_without_the_detail_button_of_the_desktop_layout_is_opened_by_its_name_and_the_failure_says_whether_the_hotel_was_there(browser):
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
+    assert _step(page, {**QUOTE, "hotel": "Grand Park Royal Cancún"}) == {"ok": True, "step": "hotel", "how": "el nombre"} and _pressed(page) == ["name-grand"]   # the phone's card (read live): its only button is the cart's, with an icon and no text: the name wrapper is what opens the page, and the cart is never pressed
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
+    assert _step(page, {**QUOTE, "hotel": "Otro Hotel"}) == {"ok": True, "step": "hotel", "how": "otro control de la tarjeta"} and _pressed(page) == ["offer-otro"]   # a control that says «Ver oferta»
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
+    out = _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}, hint=True)
+    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and "ese hotel no estaba" in out["hint"] and _pressed(page) == []
+
+
+
+PHONE_RATES = """
+<div class="room"><div class="pack"><span>Desayuno</span><span>Cancelación gratis: Puedes cancelar gratis hasta el 10 de diciembre</span>
+  <div class="price"><div class="box">3 noches, 2 personas Impuestos incluidos Desde MXN$ 1,473 Tu Comisión MXN$ 281 Final cliente MXN$ 1,755 <button data-mark="free-1755">Seleccionar</button> <button>Agregar</button></div></div></div></div>
+<div class="room"><div class="pack"><span>Sin cancelación</span><span>No reembolsable</span>
+  <div class="price"><div class="box">3 noches, 2 personas Impuestos incluidos Desde MXN$ 1,200 Tu Comisión MXN$ 200 Final cliente MXN$ 1,400 <button data-mark="plain-1400">Seleccionar</button> <button>Agregar</button></div></div></div></div>
+"""
+
+
+def test_on_the_phone_the_cancellation_text_is_beside_the_price_box_and_the_rate_of_the_kind_the_card_showed_is_still_chosen(browser):
+    page = _page_at(browser, "/accommodations/detail/6138989/2026-12-17/2026-12-20/2", PHONE_RATES)
+    assert _step(page, {**HOTEL_ONLY, "freeCancellation": True})["rate"] == 1755 and _pressed(page) == ["free-1755"]       # the dearer rate is the one that cancels free
+    page = _page_at(browser, "/accommodations/detail/6138989/2026-12-17/2026-12-20/2", PHONE_RATES)
+    assert _step(page, {**HOTEL_ONLY, "freeCancellation": False})["rate"] == 1400 and _pressed(page) == ["plain-1400"]
+
+
+def test_the_total_of_the_summary_is_the_trips_not_an_upsell_cards_that_also_says_final_n_personas(browser):
+    body = "<p>Cenote desde Mérida Cancelación gratis 52% de descuento Final 2 personas MXN$ 2,752</p><p>Precio final para 2 personas MXN$ 1,755</p><button>Siguiente</button>"
+    page = _page_at(browser, "/trips/xs/PR1", body)
+    assert _step(page, HOTEL_ONLY) == {"ok": True, "step": "summary", "total": 1755}
+
+
+def test_the_phones_checkout_page_is_walked_like_the_desktops_form(browser):
+    page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot", FORM.format(name="Edgar Duarte", phone="5512345678"))
+    out = _step(page, HOTEL_ONLY)
+    assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]   # the purchase is never pressed
+
+
+PHONE_PACKAGE_RATES = """
+<div class="r"><span>All inclusive</span><span>No puedes cancelar ni realizar cambios</span><div class="box">Precio final por persona Incluye impuestos Desde MXN$ 6,380 Tu Comisión MXN$ 2,987 Final cliente MXN$ 9,367 <button data-mark="plain-9367">Siguiente</button></div></div>
+<div class="r"><span>All inclusive</span><span>Cancelación gratis: Puedes cancelar gratis hasta el 10 de diciembre</span><div class="box">Precio final por persona Incluye impuestos Desde MXN$ 6,900 Tu Comisión MXN$ 3,000 Final cliente MXN$ 9,900 <button data-mark="free-9900">Siguiente</button></div></div>
+<button data-mark="PAGE-NEXT">Siguiente</button>
+"""
+
+
+def test_a_packages_rate_on_the_phone_is_chosen_with_its_next_button_beside_a_price_and_no_other_next_button_is_pressed(browser):
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", PHONE_PACKAGE_RATES)
+    assert _step(page, {**QUOTE, "freeCancellation": True})["rate"] == 9900 and _pressed(page) == ["free-9900"]
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", PHONE_PACKAGE_RATES)
+    assert _step(page, {**QUOTE, "freeCancellation": False})["rate"] == 9367 and _pressed(page) == ["plain-9367"]            # a «Siguiente» with no «Final cliente» beside it is never a rate
+
+
+def test_a_packages_summary_on_the_phone_goes_on_with_its_next_button_and_reads_the_packages_price_not_an_upsell_cards(browser):
+    body = "<p>Cenote Cancelación gratis 45% de descuento Final 3 personas MXN$ 2,646</p><p>Paquete para 3 personas MXN$ 28,103 Incluye impuestos</p><button data-mark=\"next\">Siguiente</button>"
+    page = _page_at(browser, "/trips/xs/PR1", body)
+    assert _step(page) == {"ok": True, "step": "summary", "total": 28103} and _pressed(page) == ["next"]
+    desktop = "<p>Final 3 personas MXN$ 28,103</p><button data-mark=\"buy\">Comprar</button>"
+    page = _page_at(browser, "/trips/xs/PR1", desktop)
+    assert _step(page) == {"ok": True, "step": "summary", "total": 28103} and _pressed(page) == ["buy"]                      # the desktop's package summary is as before
+
+
+PHONE_FARES_PAGE = """
+<div id="list"><div class="cluster-container VIRTUAL_INTERLINING_2OW">
+  <div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>TLC</b> <b>CUN</b><div data-sfa-id="airline-container">Volaris</div><div><b>08:25</b> <span data-sfa-id="stops-text">Directo</span> <b>11:42</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>NLU</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>10:34</b> <span data-sfa-id="stops-text">Directo</span> <b>11:56</b></div></div>
+  <div class="middle-text">Agrega equipaje cambiando de categoría <span class="eva-3-btn -eva-3-valign -link" id="opener"><em class="btn-text">Ver más</em></span></div>
+  <span data-sfa-id="total-desglose-mobile">Final 3 personasMXN$28,103</span><buy-button><a><em>Siguiente</em></a></buy-button></div></div>
+<div id="modal"></div>
+<script>
+const FARES = [["Zero", "0", [1, 0, 0]], ["Plus", "5,178", [1, 1, 1]], ["Plus", "5,385", [1, 1, 1]]];
+const icon = (k, on) => '<i class="eva-3-icon-' + k + '-filled ' + (on ? 'INCLUDED' : 'NOT_INCLUDED') + '"></i>';
+document.querySelector('#opener').addEventListener('click', () => {
+  document.querySelector('#modal').innerHTML = '<i class="modal-close"></i><div class="cards-wrapper">' + FARES.map((f, i) => '<upselling-card><div class="upselling-card' + (i === 0 ? ' -selected' : '') + '"><b>' + f[0] + '</b> <span>Cabina Económica</span> <span>+ MXN$' + f[1] + '</span> <span>Adicional por 3 personas</span>' + icon('backpack', f[2][0]) + icon('handbag', f[2][1]) + icon('suitcase', f[2][2]) + '</div></upselling-card>').join('') + '</div>';
+  document.querySelector('.modal-close').addEventListener('click', () => { document.querySelector('#modal').innerHTML = ''; });
+});
+</script>
+"""
+
+
+def test_on_the_phone_the_fares_of_a_mixed_airline_flight_are_read_from_its_ver_mas_and_fares_with_the_same_name_are_kept(browser):
+    page = _page(browser, PHONE_FARES_PAGE)
+    page.evaluate("document.querySelectorAll('script').forEach(() => {})")
+    out = page.evaluate("(t) => VoyagePage.readFares(t, 3000, true)", {"price_total": 28103.0, "currency": "MXN", "legs": [{"from": "TLC", "to": "CUN", "depart": "08:25", "arrive": "11:42"}, {"from": "CUN", "to": "NLU", "depart": "10:34", "arrive": "11:56"}]})
+    assert out["ok"] is True, out
+    assert [(i["name"], i["extra"], i["baggage"]) for i in out["fares"]["items"]] == [("Zero", 0, ["Mochila"]), ("Plus", 5178, ["Mochila", "Equipaje de mano", "Equipaje documentado"]), ("Plus", 5385, ["Mochila", "Equipaje de mano", "Equipaje documentado"])]
+    assert page.evaluate("document.querySelectorAll('.cards-wrapper upselling-card').length") == 0
+
+
+def test_on_the_phone_the_dialog_stays_open_after_generating_and_the_quotation_is_still_reported_because_its_own_address_exists(browser):
+    stays = FORM.format(name="Edgar Duarte", phone="5512345678").replace("; document.getElementById('m').remove()", "")   # the quotation is made, the dialog does not go away (seen on the phone)
+    page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot", stays)
+    out = _step(page, HOTEL_ONLY)
+    assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]

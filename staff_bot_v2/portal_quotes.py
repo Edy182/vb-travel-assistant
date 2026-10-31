@@ -575,7 +575,7 @@ def clean_result(raw, mode: str = "hotels") -> dict:
         failed = {"ok": False, "reason": reason if reason in FAILURES else "error"}
         detail = raw.get("detail")
         if isinstance(detail, str) and detail.strip():   # what the page showed when the walk could not go on: it travels so the cause is read from the message (text only, cut, no markup)
-            failed["detail"] = re.sub(r"[\u0000-\u001f<>]", " ", detail).strip()[:200]
+            failed["detail"] = re.sub(r"[\u0000-\u001f<>]", " ", detail).strip()[:700]
         return failed
     if mode == "quote":   # the address of the quotation HotelDO made, and the total the portal showed for the trip
         url = raw.get("quote_url")
