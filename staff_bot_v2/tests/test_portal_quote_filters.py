@@ -9,6 +9,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from staff_bot_v2 import download_links, portal_format, portal_packages, portal_prefetch, portal_quotes
 from staff_bot_v2.portal_quotes import PortalQuoteError
@@ -1399,7 +1400,7 @@ def test_an_extension_that_does_not_say_its_version_or_is_older_makes_no_quotati
         assert cur.fetchone()[0] == 0
         cur.execute("SELECT body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
         notes = cur.fetchall()
-    assert len(notes) == 1 and "/extension/voyage-assistant-" in notes[0][0] and notes[0][0].endswith(".xpi")   # once, not on every search, with the address of the newest signed version
+    assert len(notes) == 1 and "/extension/voyage-assistant-" in notes[0][0] and ".xpi" in notes[0][0]   # once, not on every search, with the address of the newest signed version
     assert _search_with_version(conn, who, "0.9.13")["followups"] and _search_with_version(conn, who, "0.9.14")["followups"]   # a version that can do it gets them
 
 
@@ -1492,3 +1493,23 @@ def test_the_server_publishes_the_selector_config_and_it_ships_empty():
     content, mime = extension_updates.read("config.json")
     assert mime == "application/json" and json.loads(content) == {"selectors": {}}      # empty: every copy uses its built-in selectors until one is published here
 
+
+def test_a_person_whose_last_extension_is_older_than_the_newest_is_told_to_update_along_with_the_link_once_every_twelve_hours(conn, who):
+    from staff_bot_v2 import extension_updates
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    job_id, token = quotation_job(conn, who)
+    with conn.cursor() as cur:   # an old extension answered that job (what the server keeps since 0.9.29), with no note of its own: what is measured is the one that goes with the NEXT link
+        cur.execute("UPDATE portal_quote_jobs SET status = 'received', result = %s, received_at = now() WHERE id = %s", (Jsonb({"ok": True, "extension": "0.9.1"}), job_id))
+    conn.commit()
+    tools = tools_for(conn, who)
+    assert tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)["sent_to_the_person"] is True
+    with conn.cursor() as cur:
+        cur.execute("SELECT body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
+        notes = [row[0] for row in cur.fetchall()]
+    assert len(notes) == 1 and "versión 0.9.1" in notes[0] and f"/extension/{extension_updates.latest_xpi()}" in notes[0] and "Orion (iPhone)" in notes[0]
+    again = tools_for(conn, who)
+    again.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-18", 2)
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
+        assert cur.fetchone()[0] == 1                                                              # not again within twelve hours
