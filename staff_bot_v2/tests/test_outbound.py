@@ -299,3 +299,20 @@ def test_after_each_picture_the_next_message_waits_so_the_answer_keeps_its_order
     outbound.process_outbound_batch(tenant_id, salesperson_id, batch, FakeProvider(), conn)
     assert slept == [outbound.PICTURE_GAP_SECONDS, outbound.PICTURE_GAP_SECONDS]     # after each of the two pictures, never after a text and never after the last message
 
+
+def test_a_provider_that_can_say_when_a_picture_has_left_is_waited_for_instead_of_a_fixed_time(conn, tenant_id, monkeypatch):
+    slept, waited = [], []
+    monkeypatch.setattr(outbound.time, "sleep", lambda seconds: slept.append(seconds))
+
+    class Provider(FakeProvider):
+        def wait_until_sent(self, sid):
+            waited.append(sid)
+            return True
+
+    salesperson_id = _new_salesperson(conn, tenant_id, "5212000098")
+    for n, (kind, body) in enumerate([("attachment", {"url": "https://x.example/1.jpg", "name": "1.jpg"}), ("text", {"text": "after"})], 1):
+        outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", kind, body, sort_order=n, idempotency_key=f"W{n}")
+    batch = outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)
+    outbound.process_outbound_batch(tenant_id, salesperson_id, batch, Provider(), conn)
+    assert len(waited) == 1 and slept == []             # it waited for the picture's own status, not a fixed time
+
