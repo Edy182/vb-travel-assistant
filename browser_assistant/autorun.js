@@ -105,7 +105,7 @@
   const backNote = async () => {
     try {
       const got = await ext.storage.local.get("awake");
-      return got.awake && got.awake.worked ? " Ya puedes regresar a WhatsApp." : "";
+      return got.awake && got.awake.worked ? " Ya puedes salir de esta pantalla." : "";
     } catch (e) {
       return "";
     }

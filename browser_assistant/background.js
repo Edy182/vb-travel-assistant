@@ -56,7 +56,7 @@ const Awake = (() => {
       element = new Audio();
       element.srcObject = dest.stream;
       await element.play();
-      try { navigator.mediaSession.metadata = new MediaMetadata({ title: "Voyage está cotizando", artist: "Puedes regresar a WhatsApp" }); } catch (e) { /* optional */ }
+      try { navigator.mediaSession.metadata = new MediaMetadata({ title: "Voyage está cotizando", artist: "Puedes salir de esta pantalla" }); } catch (e) { /* optional */ }
       timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); }, 10000);   // the event page is kept from being stopped while it plays
       await note({ on: true, worked: true });
     } catch (e) {
