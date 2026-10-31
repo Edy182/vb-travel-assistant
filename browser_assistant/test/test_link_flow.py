@@ -258,7 +258,7 @@ def test_a_link_from_voyage_posts_what_it_read_to_voyage_with_its_token(world):
     ctx, state = world
     page = ctx.new_page()
     page.goto(voyage_link())
-    wait_overlay(page, "Los mandé a Voyage")
+    wait_overlay(page, "te llegan por WhatsApp")
     assert len(state["posted"]) == 1
     sent = state["posted"][0]
     assert sent["url"] == f"{SERVER}/api/portal-quotes/7/results" and sent["auth"] == f"Bearer {TOKEN}"
@@ -315,7 +315,7 @@ def test_a_link_built_by_the_server_with_filters_is_understood_by_the_extension(
                                            "filters": {"min_stars": 4, "all_inclusive": True, "min_rating": 9, "max_total": 40000}}, today=date(2026, 10, 28))
     page = ctx.new_page()
     page.goto(portal_quotes.build_link("t2.e-agencias.com", 7, TOKEN, request, SERVER))
-    wait_overlay(page, "Los mandé a Voyage")
+    wait_overlay(page, "te llegan por WhatsApp")
     results = [u for u in state["urls"] if "/accommodations/results/" in u]
     from urllib.parse import parse_qs, urlsplit
     asked = parse_qs(urlsplit(results[0]).query)   # the budget now goes to the portal too (hotel-only): every filter is a parameter of the address
@@ -393,8 +393,8 @@ def test_a_quotation_link_walks_the_portal_to_the_quotation_and_posts_its_addres
     assert not any(page_.evaluate("() => window.__purchased === true") for page_ in ctx.pages)      # the form's own «Comprar» was never pressed
     from staff_bot_v2 import portal_quotes   # the contract between the two sides: what the extension sent is what the server accepts
     assert portal_quotes.clean_result(sent["body"], "quote")["quote"]["url"] == f"{HOST}/quotations/{QUOTATION_ID}"
-    wait_overlay(page, "Cotización de HotelDO lista")
-    assert "Total del portal: $37,902 MXN" in overlay_text(page) and f"{HOST}/quotations/{QUOTATION_ID}" in overlay_text(page)
+    wait_overlay(page, "la cotización te llega por WhatsApp")
+    assert f"{HOST}/quotations/{QUOTATION_ID}" not in overlay_text(page) and "37,902" not in overlay_text(page)      # everything happens on WhatsApp: the panel is one line, not the quotation
 
 
 def test_a_quotation_whose_hotel_is_not_on_the_page_stops_at_once_and_says_so_to_voyage(world):
@@ -513,7 +513,7 @@ def test_when_the_server_says_a_newer_version_exists_the_panel_gets_a_button_wit
     state["update"] = NEW_VERSION
     page = ctx.new_page()
     page.goto(voyage_link())
-    wait_overlay(page, "Los mandé a Voyage")
+    wait_overlay(page, "te llegan por WhatsApp")
     link = page.evaluate("() => { const a = document.getElementById('voyage-overlay').shadowRoot.querySelector('.update a'); return a ? [a.href, a.textContent] : null; }")
     assert link == [NEW_VERSION["url"], "Actualizar la extensión a la versión 0.9.99"]                       # and it is still there after the panel was redrawn with the results
 
@@ -526,7 +526,7 @@ def test_an_update_notice_that_is_not_a_plain_version_with_an_address_on_voyages
         state["posted"].clear()
         page = ctx.new_page()
         page.goto(voyage_link())
-        wait_overlay(page, "Los mandé a Voyage")
+        wait_overlay(page, "te llegan por WhatsApp")
         assert page.evaluate("() => !!document.getElementById('voyage-overlay').shadowRoot.querySelector('.update')") is False, bad
         page.close()
 
