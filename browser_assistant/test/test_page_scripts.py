@@ -807,3 +807,15 @@ def test_a_package_fare_the_portal_does_not_offer_stops_the_walk_instead_of_quot
     page = _package_fare_picker(browser)
     assert _step(page, {**QUOTE, "fareExtra": 999.0}) == {"ok": False, "reason": "quote_fare_not_found"} and "continue" not in _pressed(page) and "aero" not in _pressed(page)
 
+
+def test_the_new_tab_hoteldo_opens_for_the_finished_quotation_is_not_opened_and_the_page_gets_its_open_back(browser):
+    """HotelDO's checkout runs window.open(<origin>/quotations/<id>, "_blank") after the answer of its call, which the pop-up blocker stops and asks about when the press was not a person's (2026-10-31).
+    The page's `window.open` here only records its calls (a headless browser does not report the blocked ones)."""
+    opens_a_tab = FORM.format(name="Edgar Duarte", phone="5512345678").replace("fetch('/__generated');", "fetch('/__generated'); setTimeout(() => window.open('/quotations/x', '_blank'), 300);")
+    recorder = "<script>window.__opens = []; window.__mine = function () { window.__opens.push(1); return {}; }; window.open = window.__mine;</script>"
+    page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot", recorder + opens_a_tab)
+    out = _step(page, HOTEL_ONLY)
+    page.wait_for_timeout(1500)
+    assert out.get("ok") is True and page.evaluate("window.__opens.length") == 0               # the page asked for a new tab and got nothing
+    page.wait_for_timeout(15000)
+    assert page.evaluate("window.open === window.__mine")                                       # and its own window.open is back
