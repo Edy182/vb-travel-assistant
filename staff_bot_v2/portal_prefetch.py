@@ -11,13 +11,14 @@ It is best effort: anything that fails here is logged and the search result is r
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from staff_bot_v2 import portal_flights, portal_packages, portal_quotes  # noqa: F401  (portal_flights: the flight picks `flight_quote_request` reads)
 
 log = logging.getLogger(__name__)
 
 TOP = 3   # the options of every answer (cheapest, best, most commission): the ones the person receives first
+PENDING_WAIT = timedelta(minutes=10)   # HEURISTIC, not measured: a quotation made ahead is «being prepared» for this long after its job was made (the three walks are estimated at 2 to 3 minutes); after it the browser is taken as not having done it and the one-tap link is sent
 _SAME_TRIP = ("destination", "origin", "checkIn", "checkOut", "adults", "childAges")
 
 
@@ -80,3 +81,21 @@ def ready(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetime |
         if result.get("ok") and result.get("quote") and _same(request, wanted):
             return portal_quotes.render_quote(request, result)
     return None
+
+
+def wait_for(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetime | None = None) -> bool:
+    """The quotation of `wanted` is being prepared right now (its job is open and recent): the person is told it will arrive by itself and the job is marked so that its result is written to them when it comes
+    (`receive_result`). A one-tap link must NOT be sent meanwhile: tapping it would take the browser away from the quotations it is making. False when there is nothing being prepared for that option."""
+    now = now or datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute("SELECT id, request FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'link_sent' AND expires_at > %s AND created_at > %s AND request->>'mode' = 'quote' "
+                    "AND request->'prefetch' IS NOT NULL ORDER BY id DESC LIMIT 12", (tenant_id, person_id, now, now - PENDING_WAIT))
+        rows = cur.fetchall()
+        for job_id, request in rows:
+            if _same(request, wanted):
+                cur.execute("UPDATE portal_quote_jobs SET request = request || '{\"notify\": true}'::jsonb WHERE id = %s AND tenant_id = %s AND status = 'link_sent'", (job_id, tenant_id))
+                done = cur.rowcount == 1   # false: its result came between the look and the mark, and the caller looks again
+                conn.commit()
+                return done
+    conn.commit()
+    return False

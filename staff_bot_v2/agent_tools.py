@@ -386,6 +386,14 @@ class AgentTools:
             return {"error": portal_packages.NO_PACKAGE_REASONS.get(problem, problem)}
         from staff_bot_v2 import portal_prefetch
         made = portal_prefetch.ready(self.conn, self.tenant, self.person, request)   # one of the top options whose quotation was made ahead: it is sent at once, no link to tap
+        if made is None and portal_prefetch.wait_for(self.conn, self.tenant, self.person, request):
+            made = portal_prefetch.ready(self.conn, self.tenant, self.person, request)   # it may have arrived while we looked
+            if made is None:
+                kind = "del vuelo" if request["quote"].get("flightOnly") else "de este hotel" if request["quote"].get("hotelOnly") else "de este paquete"
+                self._say_as_is(f"Ya estoy preparando la cotización de HotelDO {kind}. Te la mando por aquí en cuanto esté lista.")   # no link to tap meanwhile: it would take the browser away from the quotations it is making
+                self.changed = True
+                self.portal_link_sent = True
+                return True
         if made:
             self._say_as_is(made)
             self.changed = True

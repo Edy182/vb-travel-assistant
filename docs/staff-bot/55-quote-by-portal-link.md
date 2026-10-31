@@ -459,3 +459,13 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Tests:** the answer carries the three payloads; they do not use up the person's links; a quotation made ahead writes nothing to the person; it is sent at once for its option and the one-tap link for a not-finished one; found by what the option is, never another trip, price or person; the extension walks the queue in order and posts each (fake portal). **Not run:** the queue on a phone and on the real HotelDO; a link tapped in the middle dropping the queue (a timing test was racy and was removed: it is by reading); `test_a_package_whose_results_page_has_no_flight_header…` failed once in the whole-file run under load and passes alone and on master (flaky).
 
+## A quotation still being prepared is promised, not replaced by a link (2026-10-30, Edgar)
+
+**What was wrong.** If the person asked for the link of one of the top three while its quotation was still being made, the bot sent the one-tap link. Tapping it would take the browser away from the queue of quotations it was walking (the queue is dropped when another link starts) and make the same quotation twice.
+
+**What changed.** `portal_prefetch.wait_for`: when that option's job is open and recent, the bot says «Ya estoy preparando la cotización de HotelDO de este hotel. Te la mando por aquí en cuanto esté lista.», marks the job (`notify`) and the server writes the quotation to the person when its result arrives (`receive_result`; a failure arrives as the usual failure text). The one-tap link is sent only when nothing is being prepared for that option: it failed, it expired, or its job is older than `PENDING_WAIT`.
+
+**Heuristic, named.** `PENDING_WAIT` = 10 minutes, not measured (the three walks are estimated at 2 to 3 minutes); what would replace it: the real time from the answer to the third quotation, once there is use. Past it, the browser is taken as not having made it (tab closed, extension not updated).
+
+**Tests:** promised while preparing, no new job, written on arrival; a failed or never-started one gets the link. **Not run:** on a phone / the real HotelDO.
+
