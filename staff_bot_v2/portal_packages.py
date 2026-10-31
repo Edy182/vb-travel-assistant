@@ -225,23 +225,38 @@ def _hotel_reason(label: str, pick: dict) -> str:
     return "El mejor equilibrio entre precio y calidad" + (f": {_list_words(facts)}." if facts else ".")
 
 
-def render_curated_hotels(request: dict, result: dict, picks: list[dict]) -> str:
-    """The person's own message for a hotel-only search: the hotels with their reason, their total and what each leaves them, and how to go on."""
+def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[str], list[list[str]], list[str]]:
+    """The hotel-only answer in its three parts: the heading lines, one block of lines per option and the closing lines (joined with a blank line before each block and the closing: `render_curated_hotels`).
+    The parts exist so that, when the cards carried photos, each option can travel as its own message followed by its photos (Edgar, 2026-10-31)."""
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
-    lines = [f"*Hoteles en {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
+    head = [f"*Hoteles en {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
     filters = request.get("filters") or {}
     if filters:
         met, notes = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))
         counted = f" De {len(result['hotels'])} opciones, {len(met)} cumplen." if len(met) != len(result["hotels"]) else ""   # when the portal already applied them, every option met them
-        lines += [f"Filtros: {pq.describe_filters(filters)}.{counted}"] + notes
+        head += [f"Filtros: {pq.describe_filters(filters)}.{counted}"] + notes
+    blocks = []
     for i, pick in enumerate(picks, start=1):
         hotel = pick["hotel"]
         taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
-        lines += ["", f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {pq._money(pick['total'], hotel['price_currency'])} en total{taxes}"] + _hotel_lines(hotel)
+        block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {pq._money(pick['total'], hotel['price_currency'])} en total{taxes}"] + _hotel_lines(hotel)
         if pick["commission"] > 0:
-            lines.append(f"🧾 Tu comisión {pq._money(pick['commission'], hotel['price_currency'])} ({round(pick['commission'] / pick['total'] * 100)} %)")
-    lines += ["", "Dime cuál hotel y te mando el texto para tu cliente. Si prefieres ver todos los hoteles, pídemelo.", "", "Precio vigente hoy; se confirma al reservar."]
-    return "\n".join(lines)
+            block.append(f"🧾 Tu comisión {pq._money(pick['commission'], hotel['price_currency'])} ({round(pick['commission'] / pick['total'] * 100)} %)")
+        blocks.append(block)
+    foot = ["Dime cuál hotel y te mando el texto para tu cliente. Si prefieres ver todos los hoteles, pídemelo.", "", "Precio vigente hoy; se confirma al reservar."]
+    return head, blocks, foot
+
+
+def _joined(head: list[str], blocks: list[list[str]], foot: list[str]) -> str:
+    lines = list(head)
+    for block in blocks:
+        lines += [""] + block
+    return "\n".join(lines + [""] + foot)
+
+
+def render_curated_hotels(request: dict, result: dict, picks: list[dict]) -> str:
+    """The person's own message for a hotel-only search: the hotels with their reason, their total and what each leaves them, and how to go on."""
+    return _joined(*curated_hotels_parts(request, result, picks))
 
 
 def _relaxed_note(request: dict) -> str:
@@ -293,20 +308,27 @@ def _flight_lines(request: dict, result: dict, legs: list[dict]) -> list[str]:
     return [f"✈️ {fmt.header(legs)}"] + fmt.flight_lines(legs, request["checkIn"], request["checkOut"], origin=fmt.main_origin(result))
 
 
+def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[str], list[list[str]], list[str]]:
+    """The package answer in its three parts (see `curated_hotels_parts`)."""
+    nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
+    head = [f"*Paquetes para {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
+    if request.get("filters"):
+        head.append(f"Filtros: {pq.describe_all_filters(request['filters'])}.")
+    if picks and picks[0].get("relaxed"):
+        head.append(_relaxed_note(request))
+    blocks = []
+    for i, pick in enumerate(picks, start=1):
+        block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
+        if pick["commission"] > 0:
+            block.append(f"🧾 Comisión {_peso(pick['commission'])}")
+        blocks.append(block)
+    foot = ["Dime cuál paquete y te mando el texto para tu cliente. Si prefieres ver todos los hoteles y vuelos, pídemelo.", "", "Precios vigentes hoy; se confirman al reservar."]
+    return head, blocks, foot
+
+
 def render_curated(request: dict, result: dict, picks: list[dict]) -> str:
     """The person's own message: the packages with their reason, their total and what each leaves them, and how to go on."""
-    nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
-    lines = [f"*Paquetes para {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
-    if request.get("filters"):
-        lines.append(f"Filtros: {pq.describe_all_filters(request['filters'])}.")
-    if picks and picks[0].get("relaxed"):
-        lines.append(_relaxed_note(request))
-    for i, pick in enumerate(picks, start=1):
-        lines += ["", f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
-        if pick["commission"] > 0:
-            lines.append(f"🧾 Comisión {_peso(pick['commission'])}")
-    lines += ["", "Dime cuál paquete y te mando el texto para tu cliente. Si prefieres ver todos los hoteles y vuelos, pídemelo.", "", "Precios vigentes hoy; se confirman al reservar."]
-    return "\n".join(lines)
+    return _joined(*curated_parts(request, result, picks))
 
 
 def render_client_copy(request: dict, result: dict, pick: dict) -> str:

@@ -375,7 +375,7 @@ class TwilioSendProvider:
             result = self._send_text(text, destination)
         elif message_type == "attachment":
             result = self._client.messages.create(
-                body="", from_=self._from, to=destination,
+                body=str(body.get("caption") or "")[:1024], from_=self._from, to=destination,   # a picture's caption (the options' photos); a document has none
                 media_url=[body["url"]], **self._extra,
             )
         elif message_type in ("buttons", "list"):

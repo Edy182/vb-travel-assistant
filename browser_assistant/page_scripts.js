@@ -124,7 +124,16 @@
       else if (meal.includes("pension completa") || meal.includes("full board")) board = "Pension Completa";
       else board = text(mealEl);
 
+      // The card's carousel already carries the hotel's pictures (read on the live portal, 2026-10-31: about 14 per card, as `media.staticontent.com/media/pictures/<id>/<w>x<h>`): only their ids are kept, the
+      // first five in the carousel's order (the main one first); the server builds the address of the size it sends.
+      const photos = [];
+      for (const m of (card.outerHTML || "").matchAll(/media\.staticontent\.com\/media\/pictures\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//g)) {
+        if (!photos.includes(m[1])) photos.push(m[1]);
+        if (photos.length === 5) break;
+      }
+
       hotels.push({
+        photos,
         hotel_name: name,
         stars: card.querySelectorAll("i.eva-3-icon-star-filled, [class*=icon-star-filled]").length,
         rating: text(card.querySelector(".rating-text, [class*=rating-text]")),

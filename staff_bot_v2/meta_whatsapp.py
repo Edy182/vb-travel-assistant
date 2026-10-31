@@ -262,7 +262,7 @@ class MetaSendProvider:
         if kind == "attachment":
             url, name = body["url"], body.get("name") or ""
             if name.lower().endswith(IMAGE_EXTENSIONS):
-                return self._post({"to": destination, "type": "image", "image": {"link": url}})
+                return self._post({"to": destination, "type": "image", "image": {"link": url, **({"caption": body["caption"][:1024]} if body.get("caption") else {})}})
             document = {"link": url, **({"filename": name} if name else {})}
             return self._post({"to": destination, "type": "document", "document": document})
         if kind in ("buttons", "list"):

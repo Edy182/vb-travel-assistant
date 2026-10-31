@@ -1538,3 +1538,40 @@ def test_a_person_whose_last_extension_is_older_than_the_newest_is_told_to_updat
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
         assert cur.fetchone()[0] == 1                                                              # not again within twelve hours
+
+
+PHOTO_IDS = ["e81ca247-946d-48da-aa49-7f2973ddbf35", "54672821-babb-4c92-8e02-e21107b3bc3b", "f5189ed3-413a-4df9-b192-63a21dcfe556", "0f24101d-d3e2-4629-a7e6-137fc9a913c9", "7503b6ac-409e-43f3-b747-64f31ce74959", "3ad97b54-604d-42f0-bd8f-c97dd036ea33"]
+
+
+def test_only_the_ids_of_hoteldos_own_photos_are_kept_at_most_five_and_never_an_address():
+    dirty = {**card("Uno", price=9000.0), "photos": PHOTO_IDS + ["https://evil.example/x.jpg", 5, "not-an-id"]}
+    kept = result_of(dirty)["hotels"][0]["photos"]
+    assert kept == PHOTO_IDS[:5]
+    assert result_of(card("Dos", price=9000.0))["hotels"][0]["photos"] == []                  # a card without photos (an older extension)
+
+
+def test_each_option_is_its_own_text_followed_by_its_photos_in_order_between_a_heading_and_the_closing_line(conn, who):
+    """Edgar, 2026-10-31 (layout «A»): heading; option 1's text, its photos; option 2's text, its photos; option 3's; the closing line. Pictures have no caption (four in a row make an album on the phone)."""
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0, "photos": PHOTO_IDS[:2]}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0, "photos": PHOTO_IDS[:5]},
+              {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0, "photos": PHOTO_IDS[1:4]}]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    with conn.cursor() as cur:
+        cur.execute("SELECT type, body, sort_order FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
+        rows = cur.fetchall()
+    assert [r[0] for r in rows] == ["text", "text", "attachment", "attachment", "text", "attachment", "attachment", "attachment", "attachment", "attachment", "text", "attachment", "attachment", "attachment", "text"]
+    texts = [r[1]["body"] for r in rows if r[0] == "text"]
+    assert texts[0].startswith("*Hoteles en ") and texts[1].startswith("*1. ") and "Barato" in texts[1] and texts[2].startswith("*2. ") and "Medio" in texts[2] and texts[3].startswith("*3. ") and texts[4].startswith("Dime cuál hotel")
+    pictures = [r[1] for r in rows if r[0] == "attachment"]
+    assert [p["name"] for p in pictures] == ["1-1.jpg", "1-2.jpg", "2-1.jpg", "2-2.jpg", "2-3.jpg", "2-4.jpg", "2-5.jpg", "3-1.jpg", "3-2.jpg", "3-3.jpg"] and not any("caption" in p for p in pictures)
+    assert pictures[0]["url"] == f"https://media.staticontent.com/media/pictures/{PHOTO_IDS[0]}/1200x800"
+    assert [r[2] for r in rows] == sorted(r[2] for r in rows) and len({r[2] for r in rows}) == len(rows)    # one sort order each: the outbox sends them in this order
+
+
+def test_an_answer_whose_cards_carried_no_photos_is_the_one_text_as_before(conn, who):
+    tenant, person, _ = who
+    _hotel_only_received(conn, who)
+    with conn.cursor() as cur:
+        cur.execute("SELECT type FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
+        assert [r[0] for r in cur.fetchall()] == ["text"]

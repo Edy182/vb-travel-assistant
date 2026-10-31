@@ -492,6 +492,31 @@ def _number(value, low: float, high: float) -> float:
     return float(value)
 
 
+PHOTO_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+PHOTO_URL = "https://media.staticontent.com/media/pictures/{id}/1200x800"   # a public address (read without cookies, 2026-10-31); the size is part of the path, so the bigger one is asked for here
+MAX_PHOTOS = 5
+
+
+def answer_with_photos(request: dict, result: dict) -> list[tuple[str, dict]] | None:
+    """The answer of a hotel or package search as the messages the person gets WHEN THE CARDS CARRIED PHOTOS (Edgar, 2026-10-31: «las 4 o 5 de cada una desde el principio», to help choose; and, of the layouts shown, «A»):
+    the heading, then each of the three options as its own text followed by its photos, then the closing line. `[(type, body)]`; None when no option has photos (the answer is then the one text of `render_messages`).
+    The photos are one message each, with no caption: WhatsApp takes a single file per message and groups four or more in a row as an album on the phone."""
+    if not result.get("ok") or request.get("mode") not in ("hotels", "packages"):
+        return None
+    from staff_bot_v2 import portal_packages
+    packages = request["mode"] == "packages"
+    picks = portal_packages.curate(request, result) if packages else portal_packages.curate_hotels(request, result)
+    if not picks or not any(p["hotel"].get("photos") for p in picks):
+        return None
+    head, blocks, foot = (portal_packages.curated_parts if packages else portal_packages.curated_hotels_parts)(request, result, picks)
+    out = [("text", {"body": "\n".join(head)})]
+    for number, (block, pick) in enumerate(zip(blocks, picks), 1):
+        out.append(("text", {"body": "\n".join(block)}))
+        out += [("attachment", {"url": PHOTO_URL.format(id=photo), "name": f"{number}-{position + 1}.jpg"}) for position, photo in enumerate(pick["hotel"].get("photos") or [])]
+    out.append(("text", {"body": "\n".join(foot)}))
+    return out
+
+
 def _hotel(raw) -> dict:
     if not isinstance(raw, dict):
         raise PortalQuoteError("resultado inválido")
@@ -511,7 +536,8 @@ def _hotel(raw) -> dict:
         rating = None
     if rating is not None and not 0 <= rating <= 10:
         rating = None
-    return {"hotel_name": name, "stars": stars, "rating": rating, "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
+    photos = [p for p in (raw.get("photos") if isinstance(raw.get("photos"), list) else []) if isinstance(p, str) and PHOTO_ID.fullmatch(p)][:MAX_PHOTOS]   # only the ids of HotelDO's own pictures, never an address
+    return {"hotel_name": name, "photos": photos, "stars": stars, "rating": rating, "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
             "price_base": _number(raw.get("price_base", 0), 0, 10_000_000), "commission_amount": _number(raw.get("commission_amount", 0), 0, 10_000_000),
             "price_currency": currency, "price_basis": basis, "taxes_included": raw.get("taxes_included") is True, "free_cancellation": raw.get("free_cancellation") is True,
             "sponsored": raw.get("sponsored") is True}
@@ -866,7 +892,12 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             found = cur.fetchone()
             number = found[0] if found else None
     retrying = bool(request.get("prefetch")) and not result["ok"] and (request["prefetch"].get("attempt", 1) < 2) and bool(base_url) and bool(request.get("portal_host"))   # a failed quotation made ahead is tried once more before anyone is told
-    if number and (not request.get("prefetch") or (request.get("notify") and not retrying)):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
+    sequence = answer_with_photos(request, result) if not request.get("prefetch") else None
+    if number and sequence:   # the options with their photos: each option's text, then its photos, in order (the outbox sends by sort order)
+        for i, (kind, body) in enumerate(sequence):
+            outbound.enqueue_message(conn, tenant_id, person_id, number, kind, body, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
+        conn.commit()
+    elif number and (not request.get("prefetch") or (request.get("notify") and not retrying)):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
         parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
         for i, body in enumerate(parts):
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
