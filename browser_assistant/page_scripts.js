@@ -50,9 +50,9 @@
   async function waitAndExtract(timeoutMs, options) {
     const opts = options || {};
     const FLIGHT_WAIT_MS = opts.flightWaitMs || 15000; // the flight header can load well after the hotel cards
-    const SELECTOR = ".accommodation-cluster, .results-cluster-container";
+    const SELECTOR = root.VoyageLib.sel("hotelCard");
     const cards = () => document.querySelectorAll(SELECTOR);
-    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
+    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector(root.VoyageLib.sel("captcha"));
     const priced = () => Array.from(cards()).some((c) => ((c.querySelector(".main-value, .tertiary-price") || {}).textContent || "").trim());
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
@@ -184,7 +184,7 @@
   // One flight option of the flight page (also the package picker): its price and legs, from the selected row of each direction.
   function readFlightCluster(cluster) {
     const text = (el) => (el ? (el.textContent || "").trim() : "");
-    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]') || cluster.querySelector('[data-sfa-id^="total-desglose"]')));
+    const price = /(MXN|USD)\$?\s*([\d,.]+)/.exec(text(cluster.querySelector('[data-sfa-id="total-desglose-desktop"]') || cluster.querySelector(root.VoyageLib.sel("flightTotal"))));
     if (!price) return null;
     const legs = [];
     const ROW = /(\d{2}:\d{2})\s+(Directo|\d+\s+Escalas?)\s+(\d{2}:\d{2})(?:\s*\+\s*(\d))?/i;
@@ -237,9 +237,9 @@
   }
 
   async function readFares(target, timeoutMs, closeAfter) {
-    const CLUSTER = ".cluster-container";   // every kind: «COMMON», «SELECTED» and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines: the combinations that most often have to be priced with another fare)
+    const CLUSTER = root.VoyageLib.sel("flightCard");   // every kind: «COMMON», «SELECTED» and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines: the combinations that most often have to be priced with another fare)
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
-    const cardsOf = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
+    const cardsOf = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("fareCard")));
     const waitFor = (test) => new Promise((resolve) => {
       if (test()) return resolve(true);
       const done = (ok) => { observer.disconnect(); clearTimeout(timer); resolve(ok); };
@@ -255,7 +255,7 @@
     const waitUntil = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await new Promise((r) => setTimeout(r, 150)); } return test(); };
     const closeDialog = async () => {
       if (!dialogOpen()) return true;
-      const cross = document.querySelector("i.modal-close");
+      const cross = document.querySelector(root.VoyageLib.sel("dialogClose"));
       if (cross) (cross.closest("label, button, a") || cross).click();   // the desktop's cross closes it
       if (await waitUntil(() => !dialogOpen(), 1200)) return true;
       for (let k = 0; k < 4 && dialogOpen() && /upselling/.test(location.hash); k++) {   // the phone's: one step back per dialog opened (only when the address says it is a route: going back from anywhere else would leave the page)
@@ -280,7 +280,7 @@
         name: t.split(/\s+Cabina\b/i)[0].trim().slice(0, 40), cabin: ((/Cabina\s+(.+?)\s+\+/i.exec(t) || [])[1] || "").trim().slice(0, 40),
         extra: extra ? parseFloat(extra[2].replace(/,/g, "")) : 0, currency: extra ? extra[1] : target.currency,
         baggage: [included("backpack") && "Mochila", included("handbag") && "Equipaje de mano", included("suitcase") && "Equipaje documentado"].filter(Boolean),
-        selected: !!card.querySelector(".upselling-card.-selected"),
+        selected: !!card.querySelector(root.VoyageLib.sel("fareSelected")),
         perPerson: /por persona/i.test(t),   // «Por persona» (a flight-only search) or «Adicional por 3 personas» (a package): the extra is for one traveller or for the whole party
       };
     };
@@ -291,7 +291,7 @@
     const sameFare = (a, b) => a.name === b.name && a.extra === b.extra && a.baggage.join("+") === b.baggage.join("+");
     const take = () => cardsOf().forEach((c) => { const item = readCard(c); if (item.name && !items.some((x) => sameFare(x, item))) items.push(item); });
     take();
-    const navs = document.querySelectorAll(".eva-3-nav-slider");
+    const navs = document.querySelectorAll(root.VoyageLib.sel("fareNav"));
     const next = navs[navs.length - 1];
     for (let i = 0; next && i < 14; i++) {
       const before = items.length;
@@ -324,7 +324,7 @@
     // The portal answers a click with a loader that stays until the list is redrawn (measured on the live portal on 2026-10-29: the loader shows within 250 ms and the list is redrawn about 10 s later; the only DOM
     // changes in between are the box itself and the loader). Resuming at the FIRST change read the old, unfiltered list: «solo equipaje de mano» came back with backpack-only options. So: wait for the loader to
     // show and then to go; a click that makes no request shows none and the wait ends soon. The cap is only a safety.
-    const loaderUp = () => !!document.querySelector(".loader-modal-content, .eva-3-loader, .spinner-circle");
+    const loaderUp = () => !!document.querySelector(root.VoyageLib.sel("loader"));
     const redrawn = () => new Promise((resolve) => {
       let sawLoader = loaderUp();
       const finish = () => { observer.disconnect(); clearTimeout(cap); clearTimeout(noLoader); resolve(); };
@@ -356,9 +356,9 @@
   // Same rules as waitAndExtract: nothing depends on timers, the portal's own render wakes the observer.
   async function waitAndExtractFlights(timeoutMs, options) {
     const opts = options || {};
-    const CLUSTER = ".cluster-container";   // «COMMON» are most of them; the package picker also has «SELECTED» (the combination the portal chose) and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines)
-    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
-    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector('[data-sfa-id^="total-desglose"]') || {}).textContent || "")));
+    const CLUSTER = root.VoyageLib.sel("flightCard");   // «COMMON» are most of them; the package picker also has «SELECTED» (the combination the portal chose) and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines)
+    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector(root.VoyageLib.sel("captcha"));
+    const priced = () => Array.from(document.querySelectorAll(CLUSTER)).some((c) => /(MXN|USD)\$?\s*\d/.test(((c.querySelector(root.VoyageLib.sel("flightTotal")) || {}).textContent || "")));
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const turn = () => new Promise((resolve) => { const ch = new MessageChannel(); ch.port1.onmessage = () => { ch.port1.close(); resolve(); }; ch.port2.postMessage(0); });
     const turns = async (n) => { for (let i = 0; i < n; i++) await turn(); };
@@ -409,7 +409,7 @@
     return {
       path: location.pathname.slice(0, 40),
       readyState: document.readyState,
-      clusters: count(".cluster-container"),
+      clusters: count(root.VoyageLib.sel("flightCard")),
       clustersCommon: count(".cluster-container.COMMON"),
       prices: count('[data-sfa-id="total-desglose-desktop"]'),
       subClusters: count(".sub-cluster"),
@@ -430,7 +430,7 @@
       path: location.pathname.slice(0, 80),
       stage: root.__voyageStage ? `${root.__voyageStage.name} hace ${Math.round((Date.now() - root.__voyageStage.at) / 1000)} s` : "sin empezar",
       readyState: document.readyState,
-      cards: document.querySelectorAll(".accommodation-cluster, .results-cluster-container").length,
+      cards: document.querySelectorAll(root.VoyageLib.sel("hotelCard")).length,
       width: window.innerWidth,
       mobileUA: /Mobi|Android/i.test(navigator.userAgent),
       text: (document.body ? document.body.innerText || "" : "").replace(/\s+/g, " ").slice(0, 140),
@@ -474,7 +474,7 @@
         await new Promise((r) => setTimeout(r, 250));
       }
     };
-    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector('iframe[src*="captcha-delivery.com"]');
+    const challenged = () => /captcha-delivery\.com/.test(location.href) || !!document.querySelector(root.VoyageLib.sel("captcha"));
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const press = (el, label) => {
       if (!L.clickAllowed(label, location.pathname)) throw new Error(`pressing «${label}» is not allowed on ${location.pathname.slice(0, 40)}`);
@@ -495,8 +495,8 @@
       // A flight-only quotation: the option is told apart by its airports, times and price; «Ver opciones» opens its fares dialog, where the fare that comes SELECTED is the one the listed price is for (the one Voyage
       // said), and «Continuar» opens the checkout form. Any other selected fare, or a total that is not the one said, stops the walk: nothing is guessed.
       stage("quote-flight");
-      const clusters = () => Array.from(document.querySelectorAll(".cluster-container"));
-      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
+      const clusters = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("flightCard")));
+      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector(root.VoyageLib.sel("flightTotal")) || {})))))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
       const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option && L.totalsAgree(x.option.price_total, quote.total));
       const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
@@ -505,9 +505,9 @@
       if (!open) return { ok: false, reason: "quote_flight_not_found" };
       press(open, "Ver opciones");
       stage("quote-fare");
-      const cards = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
+      const cards = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("fareCard")));
       if (!(await until(() => cards().length))) return { ok: false, reason: "quote_stuck" };
-      const selected = cards().filter((c) => c.querySelector(".upselling-card.-selected"));
+      const selected = cards().filter((c) => c.querySelector(root.VoyageLib.sel("fareSelected")));
       const extra = selected.length === 1 ? /\+\s*(?:MXN|USD)\$?\s*([\d,.]+)/i.exec(text(selected[0])) : null;
       const dialogTotal = (() => { const m = /Precio final del vuelo para \d+ personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/i.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; })();
       if (!extra || parseFloat(extra[1].replace(/,/g, "")) !== 0 || !L.totalsAgree(dialogTotal, quote.total)) return { ok: false, reason: "quote_fare_mismatch" };
@@ -519,7 +519,7 @@
 
     if (/^\/(trip\/)?accommodations\/results\//.test(path)) {
       stage("quote-hotel");
-      const cards = () => Array.from(document.querySelectorAll(".accommodation-cluster, .results-cluster-container"));
+      const cards = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("hotelCard")));
       if (!(await until(() => cards().some((c) => (c.querySelector(".main-value, .tertiary-price") || {}).textContent)))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
       // The list may load only some of its cards at first (on a phone, 2026-10-30: «No encontré ese hotel» for the 21st of a price-sorted list, which a desktop shows whole). Like a person, scroll down until the hotel
@@ -583,13 +583,13 @@
 
     if (/^\/trip\/flight\//.test(path)) {
       stage("quote-flight");
-      const clusters = () => Array.from(document.querySelectorAll(".cluster-container"));
-      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
+      const clusters = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("flightCard")));
+      if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector(root.VoyageLib.sel("flightTotal")) || {})))))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
       const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option);
       const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
       const found = wanted && options.find((x) => x.option === wanted);
-      const next = found && found.cluster.querySelector("buy-button a");
+      const next = found && found.cluster.querySelector(root.VoyageLib.sel("flightBuy"));
       if (!next || text(next) !== "Siguiente") return { ok: false, reason: "quote_flight_not_found" };
       if (quote.fareExtra > 0) {
         // The flight was priced with a better fare to have the luggage that was asked for (`fareExtra` over the fare it is listed with): that fare is chosen in the flight's dialog, «Mejora tu tarifa» (read on the live
@@ -599,18 +599,18 @@
         if (!open) return { ok: false, reason: "quote_fare_not_found" };
         press(open, "Ver opciones");
         stage("quote-fare");
-        const cards = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
+        const cards = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("fareCard")));
         if (!(await until(() => cards().length))) return { ok: false, reason: "quote_fare_not_found" };
         const extraOf = (c) => { const m = /\+\s*(?:MXN|USD)\$?\s*([\d,.]+)/i.exec(text(c)); return m ? parseFloat(m[1].replace(/,/g, "")) : null; };
         const matching = () => cards().find((c) => { const e = extraOf(c); return e !== null && Math.abs(e - quote.fareExtra) < 1; });
         let card = matching();
-        const navs = document.querySelectorAll(".eva-3-nav-slider");   // the carousel shows three cards at a time
+        const navs = document.querySelectorAll(root.VoyageLib.sel("fareNav"));   // the carousel shows three cards at a time
         const more = navs[navs.length - 1];
         for (let i = 0; !card && more && i < 10; i++) { more.click(); await new Promise((r) => setTimeout(r, 400)); card = matching(); }
         const choose = card && Array.from(card.querySelectorAll("button, a, span, div")).filter((e) => text(e) === "Seleccionar" || text(e) === "Seleccionado").slice(-1)[0];
         if (!card || !choose) return { ok: false, reason: "quote_fare_not_found" };
         if (text(choose) === "Seleccionar") press(choose, "Seleccionar");
-        if (!(await until(() => { const c = matching(); return c && c.querySelector(".upselling-card.-selected"); }, 6000))) return { ok: false, reason: "quote_fare_not_found" };
+        if (!(await until(() => { const c = matching(); return c && c.querySelector(root.VoyageLib.sel("fareSelected")); }, 6000))) return { ok: false, reason: "quote_fare_not_found" };
         const dialogTotal = (() => { const m = /Precio final del (?:paquete|vuelo) para \d+ personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/i.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; })();
         const go = buttonsLabeled("Continuar");
         if (go.length !== 1) return { ok: false, reason: "quote_stuck" };

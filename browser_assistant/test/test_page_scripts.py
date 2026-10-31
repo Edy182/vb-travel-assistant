@@ -67,6 +67,7 @@ def browser():
 def _page(browser, body):
     page = browser.new_page()
     page.set_content(f"<html><body>{body}</body></html>")
+    page.add_script_tag(path=str(SCRIPT.parent / "lib.js"))   # the page scripts take the portal's selectors from VoyageLib (the manifest loads lib.js first)
     page.add_script_tag(path=str(SCRIPT))
     return page
 
@@ -819,3 +820,15 @@ def test_the_new_tab_hoteldo_opens_for_the_finished_quotation_is_not_opened_and_
     assert out.get("ok") is True and page.evaluate("window.__opens.length") == 0               # the page asked for a new tab and got nothing
     page.wait_for_timeout(15000)
     assert page.evaluate("window.open === window.__mine")                                       # and its own window.open is back
+
+
+def test_a_selector_the_server_replaces_makes_the_walk_find_a_renamed_part_of_the_portal_and_the_kill_switch_goes_back(browser):
+    """HotelDO renames «cluster-container»: with the built-in selector the flight is not found; with the server's config the walk goes on, without a new version of the extension (document 55)."""
+    renamed = _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Aeroméxico", 37902, "aero").replace("cluster-container", "vuelo-card")
+    page = _page_at(browser, "/trip/flight/PR1", renamed)
+    assert _step(page) == {"ok": False, "reason": "no_results"} or _step(page).get("ok") is False
+    page = _page_at(browser, "/trip/flight/PR1", renamed)
+    page.evaluate("VoyageLib.applyConfig({ selectors: { flightCard: '.vuelo-card' } })")
+    assert _step(page) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]
+    page.evaluate("VoyageLib.applyConfig({})")
+
