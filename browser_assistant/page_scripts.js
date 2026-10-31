@@ -229,8 +229,15 @@
   // `.cards-wrapper upselling-card` that shows three cards at a time and moves one card per click on the last `.eva-3-nav-slider`. Each card: its name, «Cabina X», «+ MXN$ n»
   // per traveller over the fare the flight was listed with (0 for the selected one) and three luggage icons whose class says INCLUDED or NOT_INCLUDED.
   // `target` is the option as the server remembers it (price and legs): it is how the page's option is told apart. Nothing is selected or continued: the dialog is only read.
+  // What opens a flight's fare dialog: «Ver opciones» (an <a>) on the desktop; on the phone (read with Chrome's device mode on 2026-10-31) the same row, «Agrega equipaje cambiando de categoría», has a
+  // «Ver más» that is a span button (`.eva-3-btn -link`), and its dialog is the same «Selecciona tu tarifa». A «Ver más» outside that row is not it.
+  function findFareOpener(cluster) {
+    const t = (e) => (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim();
+    return Array.from(cluster.querySelectorAll("a, .eva-3-btn")).find((e) => !e.closest("buy-button") && (/^ver opciones$/i.test(t(e)) || (/^ver m[aá]s$/i.test(t(e)) && /equipaje/i.test(t(e.closest(".middle-text") || {}))))) || null;
+  }
+
   async function readFares(target, timeoutMs, closeAfter) {
-    const CLUSTER = ".cluster-container.COMMON";
+    const CLUSTER = ".cluster-container";   // every kind: «COMMON», «SELECTED» and «VIRTUAL_INTERLINING_2OW» (two one-way flights of different airlines: the combinations that most often have to be priced with another fare)
     const stage = (name) => { root.__voyageStage = { name, at: Date.now() }; };
     const cardsOf = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
     const waitFor = (test) => new Promise((resolve) => {
@@ -244,7 +251,7 @@
       && o.legs.every((l, i) => l.from === target.legs[i].from && l.to === target.legs[i].to && l.depart === target.legs[i].depart && l.arrive === target.legs[i].arrive);
     stage("finding-the-flight");
     const cluster = Array.from(document.querySelectorAll(CLUSTER)).find((c) => { const o = readFlightCluster(c); return !!o && same(o); });
-    const link = cluster && Array.from(cluster.querySelectorAll("a")).find((a) => /ver opciones/i.test(a.textContent));
+    const link = cluster && findFareOpener(cluster);
     if (!link) return { ok: false, reason: "fare_option_not_found" };
     stage("opening-the-fares");
     link.click();
@@ -468,13 +475,13 @@
       // A flight-only quotation: the option is told apart by its airports, times and price; «Ver opciones» opens its fares dialog, where the fare that comes SELECTED is the one the listed price is for (the one Voyage
       // said), and «Continuar» opens the checkout form. Any other selected fare, or a total that is not the one said, stops the walk: nothing is guessed.
       stage("quote-flight");
-      const clusters = () => Array.from(document.querySelectorAll(".cluster-container.COMMON"));
+      const clusters = () => Array.from(document.querySelectorAll(".cluster-container"));
       if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector('[data-sfa-id^="total-desglose"]') || {})))))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
       const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option && L.totalsAgree(x.option.price_total, quote.total));
       const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
       const found = wanted && options.find((x) => x.option === wanted);
-      const open = found && buttonsLabeled("Ver opciones", found.cluster)[0];
+      const open = found && findFareOpener(found.cluster);
       if (!open) return { ok: false, reason: "quote_flight_not_found" };
       press(open, "Ver opciones");
       stage("quote-fare");
@@ -518,7 +525,7 @@
         how = "otro control de la tarjeta";
       }
       if (card && !button) {
-        button = card.querySelector("h2.accommodation-name") || card.querySelector("[class*=accommodation-name]");   // the heading itself, not its wrapper (a selector list returns whichever comes first in the page)
+        button = card.querySelector(".accommodation-name-wrapper") || card.querySelector("h2.accommodation-name, h5.accommodation-name") || card.querySelector("[class*=accommodation-name]");   // the phone's card has no «Ver detalle» (its only button is the cart's, with an icon and no text); tapping the name wrapper opened the hotel's page live on 2026-10-31
         how = "el nombre";
       }
       if (!button) {
@@ -531,17 +538,26 @@
 
     if (/^\/(trip\/)?accommodations\/detail\//.test(path)) {
       stage("quote-rate");
-      const rates = () => buttonsLabeled("Seleccionar").map((button) => {
+      const rateButtons = (scope) => buttonsLabeled("Seleccionar", scope).concat(buttonsLabeled("Siguiente", scope));   // «Siguiente» is a package's rate button on the phone; only the ones beside a «Final cliente» price count (below)
+      const rates = () => rateButtons().map((button) => {
+        // The rate's own box: the largest ancestor that holds ONLY this rate's «Seleccionar» and its «Final cliente». On the desktop the price box already carried the cancellation text; on the phone it is
+        // a sibling of the price box (read with Chrome's device mode on 2026-10-31: the price box had 123 characters and no «cancelar», its parent 231 and the text), so stopping at the first «Final cliente» lost it.
         let up = button;
-        for (let i = 0; i < 8 && up.parentElement; i++) { up = up.parentElement; if (/Final cliente/.test(text(up)) && text(up).length < 900) break; }
-        const t = text(up);
+        let box = null;
+        for (let i = 0; i < 12 && up.parentElement; i++) {
+          up = up.parentElement;
+          const tx = text(up);
+          if (tx.length > 900 || rateButtons(up).length > 1) break;
+          if (/Final cliente/.test(tx)) box = up;
+        }
+        const t = box ? text(box) : "";   // a button with no «Final cliente» price of its own (a page-level «Siguiente») is not a rate: it reads no price and is never chosen
         const final = /Final cliente\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(t);
-        return { button, final: final ? parseInt(final[1].replace(/,/g, ""), 10) : 0, cancel: /cancelar gratis/i.test(t) };
+        return { button, label: text(button), final: final ? parseInt(final[1].replace(/,/g, ""), 10) : 0, cancel: /cancelar gratis/i.test(t) };
       });
       if (!(await until(() => rates().length))) return { ok: false, reason: "quote_room_not_found" };
       const rate = L.chooseRate(rates(), quote.freeCancellation);
       if (!rate) return { ok: false, reason: "quote_room_not_found" };
-      press(rate.button, "Seleccionar");
+      press(rate.button, rate.label);
       return { ok: true, step: "rate", rate: rate.final };
     }
 
@@ -578,9 +594,16 @@
 
     if (/^\/trips\/xs\//.test(path)) {
       stage("quote-summary");
-      const total = () => { const m = /(?:Final\s+\d+\s+personas?|Precio final para \d+ personas?)\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; };
-      const label = quote.hotelOnly ? "Siguiente" : "Comprar";   // a package's summary has «Comprar» (it only opens the form); a hotel-only one has «Siguiente»
-      if (!(await until(() => total() && buttonsLabeled(label).length))) return { ok: false, reason: "quote_stuck" };
+      const total = () => {   // «Precio final para N personas» is the trip's; «Final N personas» is the package's header AND the price of an upsell card (an activity: 2,752 on the phone against the 1,755 of the hotel), so it is only the fallback
+        const body = text(document.body);
+        const m = /(?:Precio final|Paquete) para \d+ personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(body) || /Final\s+\d+\s+personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/.exec(body);
+        return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0;
+      };
+      // A package's summary has «Comprar» on the desktop (it only opens the form); a hotel-only one has «Siguiente», and so does a package on the phone (read with Chrome's device mode on 2026-10-31: «Siguiente», then
+      // the insurance step, then the form). «Comprar» is pressed only when it is the one and only button that goes on and there is no «Siguiente».
+      const goOn = () => (buttonsLabeled("Siguiente").length ? "Siguiente" : quote.hotelOnly ? "Siguiente" : "Comprar");
+      if (!(await until(() => total() && buttonsLabeled(goOn()).length))) return { ok: false, reason: "quote_stuck" };
+      const label = goOn();
       const next = buttonsLabeled(label);
       if (next.length !== 1) return { ok: false, reason: "quote_stuck" };   // more than one: the page is not the one that was read
       const portalTotal = total();
@@ -588,7 +611,7 @@
       return { ok: true, step: "summary", total: portalTotal };
     }
 
-    if (/^\/checkout\/[A-Za-z0-9]+\/form$/.test(path)) {
+    if (/^\/checkout\/[A-Za-z0-9]+\/(form|step\/pivot)$/.test(path)) {
       stage("quote-form");
       const open = await until(() => buttonsLabeled("Generar cotización")[0]);
       if (!open) return { ok: false, reason: "quote_stuck" };

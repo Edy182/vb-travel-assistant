@@ -663,17 +663,94 @@ def test_the_fares_of_a_flight_are_read_and_the_dialog_is_closed_for_the_next_on
 
 
 NARROW_CARDS = """
-<div class="accommodation-cluster"><div class="accommodation-name-wrapper"><h2 class="accommodation-name" data-mark="name-grand">Grand Park Royal Cancún</h2></div><span class="main-value">18,530</span><span class="x-link" data-mark="not-it">Compartir</span></div>
-<div class="accommodation-cluster"><div class="accommodation-name-wrapper"><h2 class="accommodation-name">Otro Hotel</h2></div><span class="main-value">7,500</span><a data-mark="offer-otro">Ver oferta</a></div>
+<div class="accommodation-cluster"><div class="accommodation-name-wrapper" data-mark="name-grand"><h5 class="eva-3-h5 accommodation-name">Grand Park Royal Cancún</h5></div><span class="main-value">18,530</span><button data-mark="CART"><i class="btn-icon eva-3-icon-multi-product"></i></button></div>
+<div class="accommodation-cluster"><div class="accommodation-name-wrapper"><h5 class="eva-3-h5 accommodation-name">Otro Hotel</h5></div><span class="main-value">7,500</span><a data-mark="offer-otro">Ver oferta</a><button data-mark="CART"><i class="btn-icon"></i></button></div>
 """
 
 
 def test_a_card_without_the_detail_button_of_the_desktop_layout_is_opened_by_its_name_and_the_failure_says_whether_the_hotel_was_there(browser):
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
-    assert _step(page, {**QUOTE, "hotel": "Grand Park Royal Cancún"}) == {"ok": True, "step": "hotel", "how": "el nombre"} and _pressed(page) == ["name-grand"]   # no button: the name of the card, never another control
+    assert _step(page, {**QUOTE, "hotel": "Grand Park Royal Cancún"}) == {"ok": True, "step": "hotel", "how": "el nombre"} and _pressed(page) == ["name-grand"]   # the phone's card (read live): its only button is the cart's, with an icon and no text: the name wrapper is what opens the page, and the cart is never pressed
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
     assert _step(page, {**QUOTE, "hotel": "Otro Hotel"}) == {"ok": True, "step": "hotel", "how": "otro control de la tarjeta"} and _pressed(page) == ["offer-otro"]   # a control that says «Ver oferta»
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
     out = _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}, hint=True)
     assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and "ese hotel no estaba" in out["hint"] and _pressed(page) == []
 
+
+
+PHONE_RATES = """
+<div class="room"><div class="pack"><span>Desayuno</span><span>Cancelación gratis: Puedes cancelar gratis hasta el 10 de diciembre</span>
+  <div class="price"><div class="box">3 noches, 2 personas Impuestos incluidos Desde MXN$ 1,473 Tu Comisión MXN$ 281 Final cliente MXN$ 1,755 <button data-mark="free-1755">Seleccionar</button> <button>Agregar</button></div></div></div></div>
+<div class="room"><div class="pack"><span>Sin cancelación</span><span>No reembolsable</span>
+  <div class="price"><div class="box">3 noches, 2 personas Impuestos incluidos Desde MXN$ 1,200 Tu Comisión MXN$ 200 Final cliente MXN$ 1,400 <button data-mark="plain-1400">Seleccionar</button> <button>Agregar</button></div></div></div></div>
+"""
+
+
+def test_on_the_phone_the_cancellation_text_is_beside_the_price_box_and_the_rate_of_the_kind_the_card_showed_is_still_chosen(browser):
+    page = _page_at(browser, "/accommodations/detail/6138989/2026-12-17/2026-12-20/2", PHONE_RATES)
+    assert _step(page, {**HOTEL_ONLY, "freeCancellation": True})["rate"] == 1755 and _pressed(page) == ["free-1755"]       # the dearer rate is the one that cancels free
+    page = _page_at(browser, "/accommodations/detail/6138989/2026-12-17/2026-12-20/2", PHONE_RATES)
+    assert _step(page, {**HOTEL_ONLY, "freeCancellation": False})["rate"] == 1400 and _pressed(page) == ["plain-1400"]
+
+
+def test_the_total_of_the_summary_is_the_trips_not_an_upsell_cards_that_also_says_final_n_personas(browser):
+    body = "<p>Cenote desde Mérida Cancelación gratis 52% de descuento Final 2 personas MXN$ 2,752</p><p>Precio final para 2 personas MXN$ 1,755</p><button>Siguiente</button>"
+    page = _page_at(browser, "/trips/xs/PR1", body)
+    assert _step(page, HOTEL_ONLY) == {"ok": True, "step": "summary", "total": 1755}
+
+
+def test_the_phones_checkout_page_is_walked_like_the_desktops_form(browser):
+    page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot", FORM.format(name="Edgar Duarte", phone="5512345678"))
+    out = _step(page, HOTEL_ONLY)
+    assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]   # the purchase is never pressed
+
+
+PHONE_PACKAGE_RATES = """
+<div class="r"><span>All inclusive</span><span>No puedes cancelar ni realizar cambios</span><div class="box">Precio final por persona Incluye impuestos Desde MXN$ 6,380 Tu Comisión MXN$ 2,987 Final cliente MXN$ 9,367 <button data-mark="plain-9367">Siguiente</button></div></div>
+<div class="r"><span>All inclusive</span><span>Cancelación gratis: Puedes cancelar gratis hasta el 10 de diciembre</span><div class="box">Precio final por persona Incluye impuestos Desde MXN$ 6,900 Tu Comisión MXN$ 3,000 Final cliente MXN$ 9,900 <button data-mark="free-9900">Siguiente</button></div></div>
+<button data-mark="PAGE-NEXT">Siguiente</button>
+"""
+
+
+def test_a_packages_rate_on_the_phone_is_chosen_with_its_next_button_beside_a_price_and_no_other_next_button_is_pressed(browser):
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", PHONE_PACKAGE_RATES)
+    assert _step(page, {**QUOTE, "freeCancellation": True})["rate"] == 9900 and _pressed(page) == ["free-9900"]
+    page = _page_at(browser, "/trip/accommodations/detail/PR1", PHONE_PACKAGE_RATES)
+    assert _step(page, {**QUOTE, "freeCancellation": False})["rate"] == 9367 and _pressed(page) == ["plain-9367"]            # a «Siguiente» with no «Final cliente» beside it is never a rate
+
+
+def test_a_packages_summary_on_the_phone_goes_on_with_its_next_button_and_reads_the_packages_price_not_an_upsell_cards(browser):
+    body = "<p>Cenote Cancelación gratis 45% de descuento Final 3 personas MXN$ 2,646</p><p>Paquete para 3 personas MXN$ 28,103 Incluye impuestos</p><button data-mark=\"next\">Siguiente</button>"
+    page = _page_at(browser, "/trips/xs/PR1", body)
+    assert _step(page) == {"ok": True, "step": "summary", "total": 28103} and _pressed(page) == ["next"]
+    desktop = "<p>Final 3 personas MXN$ 28,103</p><button data-mark=\"buy\">Comprar</button>"
+    page = _page_at(browser, "/trips/xs/PR1", desktop)
+    assert _step(page) == {"ok": True, "step": "summary", "total": 28103} and _pressed(page) == ["buy"]                      # the desktop's package summary is as before
+
+
+PHONE_FARES_PAGE = """
+<div id="list"><div class="cluster-container VIRTUAL_INTERLINING_2OW">
+  <div class="sub-cluster"><span data-sfa-id="sense">Ida</span> <b>TLC</b> <b>CUN</b><div data-sfa-id="airline-container">Volaris</div><div><b>08:25</b> <span data-sfa-id="stops-text">Directo</span> <b>11:42</b></div></div>
+  <div class="sub-cluster"><span data-sfa-id="sense">Regreso</span> <b>CUN</b> <b>NLU</b><div data-sfa-id="airline-container">Aeroméxico</div><div><b>10:34</b> <span data-sfa-id="stops-text">Directo</span> <b>11:56</b></div></div>
+  <div class="middle-text">Agrega equipaje cambiando de categoría <span class="eva-3-btn -eva-3-valign -link" id="opener"><em class="btn-text">Ver más</em></span></div>
+  <span data-sfa-id="total-desglose-mobile">Final 3 personasMXN$28,103</span><buy-button><a><em>Siguiente</em></a></buy-button></div></div>
+<div id="modal"></div>
+<script>
+const FARES = [["Zero", "0", [1, 0, 0]], ["Plus", "5,178", [1, 1, 1]], ["Plus", "5,385", [1, 1, 1]]];
+const icon = (k, on) => '<i class="eva-3-icon-' + k + '-filled ' + (on ? 'INCLUDED' : 'NOT_INCLUDED') + '"></i>';
+document.querySelector('#opener').addEventListener('click', () => {
+  document.querySelector('#modal').innerHTML = '<i class="modal-close"></i><div class="cards-wrapper">' + FARES.map((f, i) => '<upselling-card><div class="upselling-card' + (i === 0 ? ' -selected' : '') + '"><b>' + f[0] + '</b> <span>Cabina Económica</span> <span>+ MXN$' + f[1] + '</span> <span>Adicional por 3 personas</span>' + icon('backpack', f[2][0]) + icon('handbag', f[2][1]) + icon('suitcase', f[2][2]) + '</div></upselling-card>').join('') + '</div>';
+  document.querySelector('.modal-close').addEventListener('click', () => { document.querySelector('#modal').innerHTML = ''; });
+});
+</script>
+"""
+
+
+def test_on_the_phone_the_fares_of_a_mixed_airline_flight_are_read_from_its_ver_mas_and_fares_with_the_same_name_are_kept(browser):
+    page = _page(browser, PHONE_FARES_PAGE)
+    page.evaluate("document.querySelectorAll('script').forEach(() => {})")
+    out = page.evaluate("(t) => VoyagePage.readFares(t, 3000, true)", {"price_total": 28103.0, "currency": "MXN", "legs": [{"from": "TLC", "to": "CUN", "depart": "08:25", "arrive": "11:42"}, {"from": "CUN", "to": "NLU", "depart": "10:34", "arrive": "11:56"}]})
+    assert out["ok"] is True, out
+    assert [(i["name"], i["extra"], i["baggage"]) for i in out["fares"]["items"]] == [("Zero", 0, ["Mochila"]), ("Plus", 5178, ["Mochila", "Equipaje de mano", "Equipaje documentado"]), ("Plus", 5385, ["Mochila", "Equipaje de mano", "Equipaje documentado"])]
+    assert page.evaluate("document.querySelectorAll('.cards-wrapper upselling-card').length") == 0
