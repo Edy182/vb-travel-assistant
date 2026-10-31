@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from staff_bot_v2 import download_links, portal_format, portal_packages, portal_quotes
+from staff_bot_v2 import download_links, portal_format, portal_packages, portal_prefetch, portal_quotes
 from staff_bot_v2.portal_quotes import PortalQuoteError
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
 
@@ -1195,3 +1195,73 @@ def test_the_short_route_serves_the_page_with_the_payload_and_says_the_link_is_g
     assert client.get("/q/garbage").status_code == 404
     gone = client.get(f"/q/{job_id}.{'y' * 43}")
     assert gone.status_code == 410 and "ya no sirve" in gone.get_data(as_text=True)
+
+
+# --- the quotations of the top three options, made ahead and kept for a while (Edgar, 2026-10-30)
+
+QUOTATION = f"https://{HOST}/quotations/PR555b90a0da1b4cf2af901768aef4458529797889"
+
+
+def _hotel_search_with_followups(conn, who):
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    request = {**request_for(), "portal_host": HOST}
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request)
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0}, {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}]
+    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE)
+
+
+def _decode_fragment(fragment):
+    return json.loads(base64.urlsafe_b64decode(fragment + "=" * (-len(fragment) % 4)))
+
+
+def test_a_search_result_answers_with_the_one_tap_payloads_of_the_quotations_of_its_three_options(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    assert reply["status"] == "received" and len(reply["followups"]) == 3
+    jobs = [_decode_fragment(f) for f in reply["followups"]]
+    assert [j["quote"]["hotel"] for j in jobs] == ["Barato", "Medio", "Caro"] and all(j["mode"] == "quote" and j["quote"]["hotelOnly"] and j["token"] and j["callback"].endswith("/results") for j in jobs)
+    assert all("prefetch" not in j and "portal_host" not in j for j in jobs)   # what the server keeps for itself does not travel
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND request->'prefetch' IS NOT NULL AND status = 'link_sent'", (tenant, person))
+        assert cur.fetchone()[0] == 3
+    for _ in range(portal_quotes.MAX_OPEN_JOBS):   # the quotations made ahead are not links sent to the person: they never use up the person's open links
+        portal_quotes.create_job(conn, tenant, person, request_for())
+
+
+def test_a_quotation_made_ahead_writes_nothing_to_the_person_and_is_sent_at_once_when_they_ask_for_that_option(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    medio = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Medio")
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        before = cur.fetchone()[0]
+    assert portal_quotes.receive_result(conn, medio["job"], medio["token"], {"ok": True, "quote_url": QUOTATION, "total": 9000})["status"] == "received"
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        assert cur.fetchone()[0] == before                                                    # nothing was written to the person
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        jobs_before = cur.fetchone()[0]
+    tools = tools_for(conn, who)
+    assert tools.hoteldo_quote_link(hotel=2)["sent_to_the_person"] is True
+    said = tools.verbatim[0]["body"]
+    assert "Cotización de HotelDO lista: Medio" in said and QUOTATION in said and "/q/" not in said
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        assert cur.fetchone()[0] == jobs_before                                                # no new job: the quotation was already there
+    other = tools_for(conn, who)
+    assert other.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True                    # the third was not finished: the one-tap link, as before
+    assert "/q/" in other.verbatim[0]["body"] and "Cotización de HotelDO lista" not in other.verbatim[0]["body"]
+
+
+def test_the_quotation_made_ahead_is_found_by_what_the_option_is_not_by_its_number(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    jobs = list(map(_decode_fragment, reply["followups"]))
+    for job in jobs:
+        portal_quotes.receive_result(conn, job["job"], job["token"], {"ok": True, "quote_url": QUOTATION, "total": job["quote"]["total"]})
+    barato, _ = portal_packages.hotel_quote_request(conn, tenant, person, 1)
+    assert "Barato" in portal_prefetch.ready(conn, tenant, person, barato)
+    assert portal_prefetch.ready(conn, tenant, person, {**barato, "adults": 3}) is None                                   # another trip
+    assert portal_prefetch.ready(conn, tenant, person, {**barato, "quote": {**barato["quote"], "total": 1.0}}) is None   # another price: another quotation
+    assert portal_prefetch.ready(conn, tenant, person + 999, barato) is None                                              # another person's is never used

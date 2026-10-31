@@ -340,7 +340,7 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
         if request.content_length is None or request.content_length > portal_quotes.MAX_RESULT_BYTES:
             return jsonify({"error": "demasiado grande"}), 413
         try:
-            return jsonify(portal_quotes.receive_result(db(), job_id, token, request.get_json(silent=True)))
+            return jsonify(portal_quotes.receive_result(db(), job_id, token, request.get_json(silent=True), base_url=base))
         except portal_quotes.PortalQuoteError as error:
             return jsonify({"error": str(error)}), error.status
 

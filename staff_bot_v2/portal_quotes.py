@@ -418,8 +418,8 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
     """A job and its token (returned once; only its hash is kept). Refused when the person already has too many open."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'link_sent' AND expires_at > %s", (tenant_id, person_id, now))
-        if cur.fetchone()[0] >= MAX_OPEN_JOBS:
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND status = 'link_sent' AND expires_at > %s AND request->'prefetch' IS NULL", (tenant_id, person_id, now))
+        if not request.get("prefetch") and cur.fetchone()[0] >= MAX_OPEN_JOBS:
             raise PortalQuoteError("Tienes varias búsquedas abiertas. Toca los enlaces que ya te mandé o espera unos minutos.", 429)
         token = secrets.token_urlsafe(32)
         cur.execute("INSERT INTO portal_quote_jobs (tenant_id, vendedor_id, portal, request, token_hash, expires_at) VALUES (%s, %s, 'hoteldo', %s, %s, %s) RETURNING id",
@@ -432,7 +432,7 @@ def create_job(conn, tenant_id: int, person_id: int, request: dict, *, now: date
 def build_link(host: str, job_id: int, token: str, request: dict, base_url: str, *, now: datetime | None = None) -> str:
     """The link the person taps: the search, the job and the token travel in the fragment (it never reaches the portal's server), and so does the moment it stops working (`exp`, seconds since 1970): the extension
     says it expired and reads nothing, instead of searching the portal for an answer the server will refuse."""
-    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query", "portal_host")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "exp": int(((now or datetime.now(timezone.utc)) + JOB_TTL).timestamp()), "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    payload = {**{k: v for k, v in request.items() if k not in ("filters", "portal_query", "flight_query", "portal_host", "prefetch")}, "query": request.get("portal_query") or {}, "job": job_id, "token": token, "exp": int(((now or datetime.now(timezone.utc)) + JOB_TTL).timestamp()), "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
     if request.get("flight_query"):
         payload["flightQuery"] = request["flight_query"]
     encoded = base64.urlsafe_b64encode(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).decode().rstrip("=")
@@ -780,7 +780,20 @@ def _render_hotel_search(request: dict, result: dict, *, for_agent: bool) -> str
     return "\n".join(lines)
 
 
-def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | None = None) -> dict:
+def agent_data(conn, tenant_id: int, person_id: int) -> dict:
+    """The person's own name, phone (the last ten digits of their WhatsApp) and e-mail, as HotelDO's quotation form wants them. Only what exists: an empty field is left out and the extension stops there."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT nombre, email, whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
+        row = cur.fetchone()
+    if not row:
+        return {}
+    name, email, whatsapp = row
+    digits = re.sub(r"\D", "", whatsapp or "")
+    data = {"name": (name or "").strip()[:80], "phone": digits[-10:] if len(digits) >= 10 else "", "email": (email or "").strip()[:120]}
+    return {k: v for k, v in data.items() if v}
+
+
+def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | None = None, base_url: str | None = None) -> dict:
     """The browser posts what it read. Every refusal is the same 404 for a missing job or a wrong token (nothing to learn by guessing); a job answered once or past its 30 minutes is refused as such."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
@@ -810,12 +823,18 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
             found = cur.fetchone()
             number = found[0] if found else None
-    if number:
+    if number and not request.get("prefetch"):   # a quotation made ahead is kept, not written to the person: they get it when they ask for that option
         parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
         for i, body in enumerate(parts):
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
-    return {"status": "received" if result["ok"] else "failed"}
+    reply = {"status": "received" if result["ok"] else "failed"}
+    if base_url and result["ok"] and request.get("mode") in ("hotels", "packages", "flights") and not request.get("faresFor"):
+        from staff_bot_v2 import portal_prefetch
+        made = portal_prefetch.followups(conn, tenant_id, person_id, request, base_url, search_job=job_id, now=now)   # the quotations of the top options, for the browser to make next
+        if made:
+            reply["followups"] = made
+    return reply
 
 
 def _received_flight(conn, tenant_id: int, person_id: int, option: int, now: datetime | None):

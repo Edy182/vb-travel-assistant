@@ -166,7 +166,11 @@ def world():
         def voyage(route):
             req = route.request
             state["posted"].append({"url": req.url, "auth": req.headers.get("authorization"), "body": req.post_data_json if req.post_data else None})
-            route.fulfill(status=state["post_status"], content_type="application/json", body=json.dumps({"status": "received"}))
+            reply = {"status": "received"}
+            if state.get("followups") and "/30/results" in req.url:   # the answer to a search may carry the quotations to make next; from then on the fake portal serves the hotel-only trip
+                reply["followups"] = state["followups"]
+                state["quote_flow"], state["hotel_only"] = True, True
+            route.fulfill(status=state["post_status"], content_type="application/json", body=json.dumps(reply))
 
         ctx.route(f"{HOST}/**", serve)
         ctx.route("https://staff-bot-web-production.up.railway.app/**", voyage)
@@ -445,3 +449,22 @@ def test_a_flight_only_quotation_link_opens_the_fares_dialog_of_that_flight_cont
     assert checkout.evaluate("window.__purchased === true") is False
     from staff_bot_v2 import portal_quotes
     assert portal_quotes.clean_result(sent["body"], "quote")["quote"]["url"] == f"{HOST}/quotations/{QUOTATION_ID}"
+
+
+def _fragment(request):
+    return base64.urlsafe_b64encode(json.dumps(request).encode()).decode().rstrip("=")
+
+
+def test_a_search_whose_answer_carries_quotations_makes_them_one_after_the_other_in_the_same_tab_and_posts_each(world):
+    ctx, state = world
+    quote_job = lambda job: {**REQUEST, "mode": "quote", "origin": "", "query": {}, "quote": HOTEL_ONLY_QUOTE, "job": job, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/{job}/results"}   # noqa: E731
+    state["followups"] = [_fragment(quote_job(31)), _fragment(quote_job(32))]
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "job": 30, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/30/results"}))
+    waited = 0
+    while waited < 150000 and len(state["posted"]) < 3:
+        page.wait_for_timeout(300)
+        waited += 300
+    assert [p["url"].rsplit("/", 2)[-2] for p in state["posted"]] == ["30", "31", "32"], (overlay_text(page), state["visited"][-8:])
+    assert state["posted"][0]["body"]["ok"] is True and all(p["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 4602} for p in state["posted"][1:])
+    assert not any("#v=" in u and "/q/" in u for u in state["urls"])

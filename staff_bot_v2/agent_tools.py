@@ -384,6 +384,13 @@ class AgentTools:
         request, problem = find()
         if request is None:
             return {"error": portal_packages.NO_PACKAGE_REASONS.get(problem, problem)}
+        from staff_bot_v2 import portal_prefetch
+        made = portal_prefetch.ready(self.conn, self.tenant, self.person, request)   # one of the top options whose quotation was made ahead: it is sent at once, no link to tap
+        if made:
+            self._say_as_is(made)
+            self.changed = True
+            self.portal_link_sent = True
+            return True
         host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
         if host is None:
             return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address). Tell the person to set it there; without it there is no link to send."}
@@ -415,16 +422,8 @@ class AgentTools:
 
     def _agent_data(self) -> dict:
         """The person's own name, phone (the last ten digits of their WhatsApp) and e-mail, as HotelDO's quotation form wants them. Only what exists: an empty field is left out and the extension stops there."""
-        import re
-        with self.conn.cursor() as cur:
-            cur.execute("SELECT nombre, email, whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (self.person, self.tenant))
-            row = cur.fetchone()
-        if not row:
-            return {}
-        name, email, whatsapp = row
-        digits = re.sub(r"\D", "", whatsapp or "")
-        data = {"name": (name or "").strip()[:80], "phone": digits[-10:] if len(digits) >= 10 else "", "email": (email or "").strip()[:120]}
-        return {k: v for k, v in data.items() if v}
+        from staff_bot_v2 import portal_quotes
+        return portal_quotes.agent_data(self.conn, self.tenant, self.person)
 
     def show_all_options(self) -> dict:
         """The whole list of the last package or hotel search, sent as it is."""
