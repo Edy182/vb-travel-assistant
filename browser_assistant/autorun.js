@@ -88,7 +88,7 @@
   }
   const fail = async (text, reason, detail) => {
     await ext.storage.local.remove("job");
-    const sent = await report({ ok: false, reason: reason || "error", ...(detail ? { detail: String(detail).slice(0, 200) } : {}) });
+    const sent = await report({ ok: false, reason: reason || "error", ...(detail ? { detail: String(detail).slice(0, 700) } : {}) });
     O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : sent === "expired" ? " " + EXPIRED : ""), true);
     if (job.fromQueue) await nextInQueue(reason === "challenge", followups);
   };

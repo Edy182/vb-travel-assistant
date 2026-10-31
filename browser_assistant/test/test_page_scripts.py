@@ -408,8 +408,11 @@ def _page_at(browser, path, body):
     return page
 
 
-def _step(page, quote=None):
-    return page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", quote or QUOTE)
+def _step(page, quote=None, hint=False):
+    out = page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", quote or QUOTE)
+    if not hint and isinstance(out, dict) and out.get("ok") is False:
+        out = {k: v for k, v in out.items() if k != "hint"}   # every stop also carries a snapshot of the page (`pageSnapshot`): the tests that are about it ask for it
+    return out
 
 
 def _pressed(page):
@@ -426,7 +429,7 @@ def test_the_hotel_of_the_package_is_opened_by_its_name_and_a_hotel_that_is_not_
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
     assert _step(page) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
-    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún; ese hotel no estaba"} and _pressed(page) == []
+    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}, hint=True)["hint"].startswith("vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún; ese hotel no estaba") and _pressed(page) == []
 
 
 def _rate(final, cancel, mark):
@@ -491,7 +494,7 @@ def test_a_form_that_does_not_carry_the_agents_data_is_left_for_the_person_to_fi
 def test_a_dialog_that_never_closes_is_not_reported_as_a_quotation(browser):
     stuck = FORM.format(name="Edgar Duarte", phone="5512345678").replace(" onclick=\"document.getElementById('m').remove()\"", "")
     page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", stuck)
-    assert page.evaluate("(q) => VoyagePage.quoteStep(q, 1500)", QUOTE) == {"ok": False, "reason": "quote_not_created"} and _pressed(page) == ["open", "generate"]
+    assert _step(page) == {"ok": False, "reason": "quote_not_created"} and _pressed(page) == ["open", "generate"]
 
 
 def test_the_form_page_offers_nothing_else_to_press_not_even_when_only_the_purchase_is_there(browser):
@@ -501,7 +504,9 @@ def test_the_form_page_offers_nothing_else_to_press_not_even_when_only_the_purch
 
 def test_any_other_page_is_not_walked(browser):
     page = _page_at(browser, "/mis-reservas", "<button>Comprar</button>")
-    assert _step(page) == {"ok": False, "reason": "wrong_page", "url": "/mis-reservas"} and _pressed(page) == []
+    out = _step(page, hint=True)
+    assert out["ok"] is False and out["reason"] == "wrong_page" and out["url"] == "/mis-reservas" and _pressed(page) == []
+    assert out["hint"].startswith("/mis-reservas · ancho ") and "· escritorio · botones: Comprar" in out["hint"]            # a stop says where it was, how wide, and the labels it saw
 
 
 # --- a hotel-only trip, and the agent's own data typed into the quotation form ---
@@ -633,7 +638,7 @@ def test_a_hotel_that_the_list_loads_only_after_scrolling_is_found_and_a_missing
     page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
     assert _step(page, {**HOTEL_ONLY, "hotel": "Urban Hotel"}) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-urban"]
     page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
-    out = _step(page, {**HOTEL_ONLY, "hotel": "Hotel Que No Esta"})
+    out = _step(page, {**HOTEL_ONLY, "hotel": "Hotel Que No Esta"}, hint=True)
     assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"].startswith("vi 3 tarjetas, 3 con nombre: ") and _pressed(page) == []
 
 
@@ -669,6 +674,6 @@ def test_a_card_without_the_detail_button_of_the_desktop_layout_is_opened_by_its
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
     assert _step(page, {**QUOTE, "hotel": "Otro Hotel"}) == {"ok": True, "step": "hotel", "how": "otro control de la tarjeta"} and _pressed(page) == ["offer-otro"]   # a control that says «Ver oferta»
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
-    out = _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"})
-    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"].endswith("ese hotel no estaba") and _pressed(page) == []
+    out = _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}, hint=True)
+    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and "ese hotel no estaba" in out["hint"] and _pressed(page) == []
 

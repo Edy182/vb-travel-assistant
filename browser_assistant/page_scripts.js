@@ -422,7 +422,25 @@
   // a label is pressed only on the page it belongs to) and says what it did; the portal loads the next page and the content script runs again there. Nothing is typed anywhere: the form's fields
   // come filled with the agent's own data, and when they do not, the walk stops and says so.
   // Read from the live portal on 2026-10-29 (the steps up to the trip summary; «Comprar», the form and «Generar» are from earlier readings of the agent's own checkout and are NOT yet run end to end).
+  // What the page in front of the walk looks like, in one line: where it is, how wide, and the labels of the buttons and links a person can see. A failure carries it (Edgar, 2026-10-31: the walk was built on the
+  // desktop layout, and the phone's pages were never seen), so every step that stops says what the phone showed there, and the labels it was waiting for can be compared with the ones that are.
+  function pageSnapshot() {
+    const visible = (e) => !!(e.offsetWidth || e.offsetHeight);
+    const labels = [];
+    document.querySelectorAll("button, a, [role=button]").forEach((e) => {
+      const t = (e.innerText || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 26);
+      if (t && visible(e) && !labels.includes(t)) labels.push(t);
+    });
+    return `${location.pathname.slice(0, 44)} · ancho ${window.innerWidth} · ${/Mobi|Android/i.test(navigator.userAgent) ? "móvil" : "escritorio"} · botones: ${labels.slice(0, 18).join(" | ")}`;
+  }
+
   async function quoteStep(quote, timeoutMs) {
+    const out = await quoteStepInner(quote, timeoutMs);
+    if (out && out.ok === false) out.hint = [out.hint, pageSnapshot()].filter(Boolean).join(" ‖ ");   // every stop says what the page showed
+    return out;
+  }
+
+  async function quoteStepInner(quote, timeoutMs) {
     const L = root.VoyageLib;
     const limit = timeoutMs || 30000;
     const path = location.pathname;
