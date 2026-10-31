@@ -14,7 +14,7 @@
 
   let stored;
   try {
-    stored = await ext.storage.local.get(["pendingLink", "job"]);
+    stored = await ext.storage.local.get(["pendingLink", "job", "queue"]);
   } catch (e) {
     return;
   }
@@ -31,7 +31,10 @@
       O.status("Este enlace venció. Pídele uno nuevo a Voyage.", true);
       return;
     }
-    job = { request, at: Date.now(), stage: "new", attempts: 0 };
+    // The quotations Voyage asked for after a search run one after the other: a link that is the head of that queue is one of them; any other link (the person tapped something else) drops the rest.
+    const fromQueue = !!(stored.queue && Array.isArray(stored.queue.items) && stored.queue.items[0] === stored.pendingLink.token && Date.now() - (stored.queue.at || 0) < JOB_TTL_MS);
+    if (stored.queue && !fromQueue) await ext.storage.local.remove("queue");
+    job = { request, at: Date.now(), stage: "new", attempts: 0, fromQueue };
     await ext.storage.local.set({ job });
   }
   if (!job) return;
@@ -44,10 +47,12 @@
   const request = job.request;
 
   // A link from Voyage carries where to post what was read; the background does the posting (a content script's own request would carry the portal's origin).
+  let followups = [];   // the quotations Voyage asked to make after this search (see `startQueue`)
   async function report(payload) {
     if (!request.post) return null;
     try {
       const reply = await ext.runtime.sendMessage({ type: "post-result", url: request.post.url, token: request.post.token, payload });
+      followups = reply && reply.ok && Array.isArray(reply.followups) ? reply.followups : [];
       return reply && reply.ok ? "sent" : reply && reply.status === 410 ? "expired" : "refused";
     } catch (e) {
       return "failed";
@@ -55,10 +60,33 @@
   }
   const EXPIRED = "El enlace venció mientras buscaba y Voyage no recibió el resultado: pídele uno nuevo.";
   const notSent = (sent, text) => (sent === "expired" ? EXPIRED : text);
+  // After a search was posted, Voyage may answer with the quotations of its three options to make now (kept there for a while; nothing is sent to the person). They run in this tab one after the other, each as if its
+  // link had been tapped: the head of the queue is the link being followed, and a failure or a challenge does not stop the rest, except a verification that needs the person.
+  const asQuote = (token) => { const r = L.parseJobFragment(token); return r && r.mode === "quote" && r.post && !(r.exp && Date.now() / 1000 > r.exp) ? r : null; };
+  async function startQueue() {
+    const items = followups.filter((t) => asQuote(t)).slice(0, 3);
+    if (!items.length) return;
+    await ext.storage.local.set({ queue: { items, at: Date.now() } });
+    O.status("Preparando las cotizaciones de las 3 opciones…");
+    location.assign(`${location.origin}/#v=${items[0]}`);
+  }
+  async function nextInQueue(stopAll) {
+    const got = await ext.storage.local.get("queue");
+    const rest = got.queue && Array.isArray(got.queue.items) && !stopAll ? got.queue.items.slice(1) : [];
+    if (!rest.length) {
+      await ext.storage.local.remove("queue");
+      if (!stopAll) O.status("Listo: las cotizaciones de las 3 opciones quedaron guardadas en Voyage.");
+      return;
+    }
+    await ext.storage.local.set({ queue: { items: rest, at: Date.now() } });
+    O.status(`Preparando las cotizaciones de las 3 opciones (${3 - rest.length + 1} de 3)…`);
+    location.assign(`${location.origin}/#v=${rest[0]}`);
+  }
   const fail = async (text, reason) => {
     await ext.storage.local.remove("job");
     const sent = await report({ ok: false, reason: reason || "error" });
     O.status(text + (sent === "sent" ? " Se lo avisé a Voyage." : sent === "expired" ? " " + EXPIRED : ""), true);
+    if (job.fromQueue) await nextInQueue(reason === "challenge");
   };
   const flightOnlyQuote = request.mode === "quote" && !!(request.quote && request.quote.flightOnly);
   const expect = L.resultsPathPattern(request.mode, !!(request.quote && request.quote.hotelOnly), flightOnlyQuote);
@@ -96,6 +124,7 @@
         if (out.reason === "challenge") {
           await report({ ok: false, reason: "challenge" });
           O.status("HotelDO pidió una verificación. Resuélvela aquí; el asistente no la toca. Después vuelve a tocar el enlace.", true);
+          if (job.fromQueue) await nextInQueue(true);
           return;
         }
         return fail((QUOTE_FAILS[out.reason] || "No pude armar la cotización.") + (out.hint ? ` (${out.hint})` : ""), out.reason === "wrong_page" ? "wrong_page" : out.reason);
@@ -105,6 +134,7 @@
         const total = job.portalTotal;
         await ext.storage.local.remove("job");
         const sent = await report({ ok: true, quote_url: out.quote_url, total });
+        if (job.fromQueue) { await nextInQueue(sent !== "sent"); return; }   // one of the three made ahead: nothing to show, the next one starts
         O.quote({ url: out.quote_url, total, expected: request.quote.total, currency: request.quote.currency }, sent === "sent" ? "Se la mandé a Voyage: te llega por WhatsApp." : notSent(sent, "No pude mandarla a Voyage; copia el enlace de aquí."));
         return;
       }
@@ -157,6 +187,7 @@
     if (request.mode === "flights") {
       const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
       O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sentFlights, "No pude mandarlos a Voyage."));
+      if (sentFlights === "sent") await startQueue();
       return;
     }
     const hotels = out.hotels.slice().sort((a, b) => a.price_client - b.price_client);
@@ -168,6 +199,7 @@
       flight: out.flight || [],
       flight_debug: out.flight_debug,
     }, sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."));
+    if (sent === "sent") await startQueue();
   }
 
   async function startSearch() {
@@ -203,6 +235,7 @@
       request: { ...request, destinationShown: job.destinationShown || request.destination },
       url: location.pathname, hotels: partial.hotels, flight: partial.flight, flight_debug: partial.flight_debug,
     }, [sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."), note || ""].filter(Boolean).join(" "));
+    if (sent === "sent") await startQueue();
   }
 
   async function readPicker() {

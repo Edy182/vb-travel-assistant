@@ -41,7 +41,11 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   fetch(message.url, { method: "POST", headers: { Authorization: "Bearer " + message.token, "Content-Type": "application/json" }, body: JSON.stringify(message.payload) })
-    .then((r) => sendResponse({ ok: r.ok, status: r.status }))
+    .then((r) => (r.ok ? r.json().catch(() => null) : Promise.resolve(null)).then((body) => {
+      // A search's answer may carry the one-tap payloads of the quotations to make next (document 55): only strings of the link alphabet, at most three.
+      const followups = body && Array.isArray(body.followups) ? body.followups.filter((t) => typeof t === "string" && /^[A-Za-z0-9_-]{8,4000}$/.test(t)).slice(0, 3) : [];
+      sendResponse({ ok: r.ok, status: r.status, followups });
+    }))
     .catch(() => sendResponse({ ok: false, status: 0 }));
   return true; // the answer is asynchronous
 });
