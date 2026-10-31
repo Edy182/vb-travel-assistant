@@ -94,13 +94,22 @@
     const rest = got.queue && Array.isArray(got.queue.items) && !stopAll ? got.queue.items.slice(1).concat(more) : [];
     if (!rest.length) {
       await ext.storage.local.remove("queue");
-      if (!stopAll) O.status("Listo: las cotizaciones de las 3 opciones quedaron guardadas en Voyage.");
+      if (!stopAll) O.status("Listo: las cotizaciones de las 3 opciones quedaron guardadas en Voyage." + await backNote());
       return;
     }
     await ext.storage.local.set({ queue: { items: rest, at: Date.now(), resultsUrl: got.queue && got.queue.resultsUrl } });
     O.status("Preparando las cotizaciones…");
     location.assign(`${location.origin}/#v=${rest[0]}`);
   }
+  // The background keeps the browser awake while a walk runs (see `Awake` in background.js); only when it did can the person be told they may leave. Otherwise they are asked to keep this screen open.
+  const backNote = async () => {
+    try {
+      const got = await ext.storage.local.get("awake");
+      return got.awake && got.awake.worked ? " Ya puedes regresar a WhatsApp." : "";
+    } catch (e) {
+      return "";
+    }
+  };
   const fail = async (text, reason, detail) => {
     await ext.storage.local.remove("job");
     const sent = await report({ ok: false, reason: reason || "error", ...(detail ? { detail: String(detail).slice(0, 700) } : {}) });

@@ -177,3 +177,12 @@ test("a flight-only quotation needs its legs and its departure city, and cannot 
   assert.strictEqual(enc({ ...base, origin: "Ciudad de Mexico", quote: { ...FLIGHT_ONLY_QUOTE, legs: [] } }), null);      // no legs: refused
   assert.strictEqual(enc({ ...base, origin: "Ciudad de Mexico", quote: { ...FLIGHT_ONLY_QUOTE, hotelOnly: true } }), null);
 });
+
+test("a walk is active while a job or a queue was touched in the last half hour", () => {
+  const now = 10_000_000_000;
+  assert.strictEqual(L.walkActive({}, now), false);
+  assert.strictEqual(L.walkActive({ job: { at: now - 60_000 } }, now), true);
+  assert.strictEqual(L.walkActive({ job: { at: now - 31 * 60_000 } }, now), false);
+  assert.strictEqual(L.walkActive({ queue: { items: ["a"], at: now - 1000 } }, now), true);
+  assert.strictEqual(L.walkActive({ queue: { items: [], at: now } }, now), false);
+});
