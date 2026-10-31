@@ -199,6 +199,10 @@ def _return_to_pending(conn, ids: list[int]) -> None:
     conn.commit()
 
 
+PICTURE_GAP_SECONDS = 2.0   # HEURISTIC, seen once on a real phone (2026-10-31): the texts of an answer arrived before its photos and the closing line before the last ones, because WhatsApp fetches a picture before it
+                            # delivers it while a text goes at once. After a picture the next message waits this long. Not measured: what would replace it is the provider's delivery status of each picture.
+
+
 def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict],
                             provider: SendProvider, conn) -> None:
     """Sends every message in the batch IN ORDER. If one fails, the rest of
@@ -215,6 +219,8 @@ def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict
             return
         else:
             mark_sent(conn, message["id"], sid)
+            if message.get("type") == "attachment" and index + 1 < len(batch):   # a picture is slower to arrive than what follows: give it time so the answer keeps its order
+                time.sleep(PICTURE_GAP_SECONDS)
 
 
 def _seconds_until_next_available(conn, cap_seconds: int) -> float:
