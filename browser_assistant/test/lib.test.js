@@ -132,7 +132,10 @@ test("a hotel-only quotation link carries no flight and no departure city, and i
   assert.deepStrictEqual(request.quote, { ...HOTEL_ONLY_QUOTE, flightOnly: false });
   assert.strictEqual(L.searchUrl("https://ag1.e-agencias.com", request, { code: "CIT_1569" }, null), "https://ag1.e-agencias.com/accommodations/results/CIT_1569/2026-12-17/2026-12-20/2?from=SB2&facet=city&reSearch=true");
   assert.strictEqual(L.resultsPathPattern("quote", true), "^/accommodations/results/");
-  assert.strictEqual(L.resultsPathPattern("quote", false), "^/trip/");
+  assert.strictEqual(L.resultsPathPattern("quote", false), "^/trip/accommodations/results/");   // a package quotation waits for the list, not for the loading page
+  assert.ok(!new RegExp(L.resultsPathPattern("quote", false)).test("/trip/start/FH/CIT_4474/CIT_1569/2026-12-12/2026-12-17/CIT_1569/2026-12-12/2026-12-17/2-5"));
+  assert.ok(new RegExp(L.resultsPathPattern("quote", false)).test("/trip/accommodations/results/PRcc31b3501"));
+  assert.strictEqual(L.resultsPathPattern("packages"), "^/trip/");
 });
 
 test("a package quotation still needs its flight and its departure city, and a hotel-only one cannot carry a flight", () => {

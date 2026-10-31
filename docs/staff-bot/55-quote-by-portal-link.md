@@ -505,3 +505,11 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **The quotations go back to the list of the first search, they do not search again (Edgar: «desde la primera búsqueda es cuando debe traer el enlace por cada uno, no volver a buscarlo»).** The queue keeps the address of the page where the options were read (its own address with its search id) and each quotation of a hotels or flight-only search opens THAT address instead of resolving the city and building a new search (`job.resultsUrl`; a package is read on its flight picker, so its quotations still search). «Ver detalle» is a button of the same tab (no address to open in another tab), so each walk has to come back to the list. **Not known:** whether this alone fixes the «no encontré ese hotel» of Gisela's phone (the list address is the same one the first search used, so the portal gets the same request); the failure detail will say.
 
+## The quotations of a package failed «wrong_page» in two seconds: the walk began on the loading page (2026-10-31, extension 0.9.17)
+
+**What Edgar saw.** With 0.9.16 installed, a package search sent its options and its buttons, the server made the three quotation jobs, and all six tries (three, each retried once) failed `wrong_page` within two to six seconds each (jobs 32 to 37). He tapped «Cotización 1» and got the text for the client and then «No pude armar la cotización».
+
+**Cause (read in the jobs, and on the live portal on 2026-10-31).** `resultsPathPattern("quote")` was `^/trip/` for a package. The portal answers a package search with a loading page, `/trip/start/FH/…`, that stays 10 seconds or more before it moves to `/trip/accommodations/results/…`; that page also starts with `/trip/`, so the extension took it for the list and began the walk there, where `quoteStep` knows no page and says `wrong_page`. The search itself was not hurt (it waits for the cards). The fake portal of the tests moved to the list at once, which hid it; it now behaves like the real one (a loading page that moves after 1.5 s), and the test fails without the fix and passes with it. The retry did not help because the cause was not random.
+
+**Fix.** A package quotation waits for `^/trip/accommodations/results/`. Hotel-only and flight-only were already exact. **Not run:** on the real HotelDO end to end; the first real run is Edgar's.
+

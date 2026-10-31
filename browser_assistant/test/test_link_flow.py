@@ -67,7 +67,7 @@ def _quote_cluster(airport, out_dep, out_arr, back_dep, back_arr, total, next_to
 
 
 QUOTE_FLOW = {
-    "/trip/start/": _RESULTS_PAGE.replace("<html><body>", "<html><body><script>history.replaceState(null, '', '/trip/accommodations/results/PRTEST1?flow=FH&tripItem=H1')</script>", 1),
+    "/trip/start/": "<html><body>Cargando…<script>setTimeout(() => location.replace('/trip/accommodations/results/PRTEST1?flow=FH&tripItem=H1'), 1500)</script></body></html>",   # like the real portal (2026-10-31): a loading page that moves to the list after a while
     "/trip/accommodations/results/": _RESULTS_PAGE,
     "/trip/accommodations/detail/": ("<html><body><div><span>Reserva flexible: Puedes cancelar gratis</span> Final cliente MXN$ 20,665 <button>Seleccionar</button></div>"
                                      f"<div><span>No puedes cancelar ni realizar cambios</span> Final cliente MXN$ 18,851 <button {_GO('/trip/flight/PRF1')}>Seleccionar</button></div></body></html>"),
