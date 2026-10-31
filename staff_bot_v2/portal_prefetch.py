@@ -216,8 +216,30 @@ def enqueue_update_note(conn, tenant_id: int, person_id: int, number: str, base_
             return
     latest = extension_updates.latest_xpi()
     shown = f" (versión {version})" if version else ""
-    text = f"{UPDATE_NOTE_START}{shown}." + (f" Actualízala aquí: {base_url.rstrip('/')}/extension/{latest}" if latest and base_url else "")
+    text = (f"{UPDATE_NOTE_START}{shown}." + (f" Firefox (Android): toca aquí para actualizarla: {base_url.rstrip('/')}/extension/{latest}" if latest and base_url else "")
+            + " Orion (iPhone): ve a Extensiones y toca Actualizar.")   # the browsers cannot be made to update by themselves from here: the person's one tap is the mechanism (Edgar, 2026-10-31)
     outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": text}, sort_order=60, idempotency_key=f"extension_update_note:{person_id}:{int(datetime.now(timezone.utc).timestamp() // 43200)}", commit=True)
+
+
+def warn_if_behind(conn, tenant_id: int, person_id: int, base_url: str) -> None:
+    """BEFORE the quotation (Edgar, 2026-10-31): when the version of the extension that answered this person's last job is older than the newest signed one, the note to update goes out along with the link (the same
+    note and the same once-every-twelve-hours rule as the one after a result). Nothing is said to a person whose version is not known yet (the note after their first result covers them)."""
+    from staff_bot_v2 import extension_updates, person_numbers, portal_quotes
+    newest = extension_updates.latest_version()
+    if newest is None or not base_url:
+        return
+    with conn.cursor() as cur:
+        cur.execute("""SELECT result->>'extension' FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND coalesce(result->>'extension', '') <> '' AND received_at IS NOT NULL
+                       ORDER BY received_at DESC LIMIT 1""", (tenant_id, person_id))
+        row = cur.fetchone()
+        number = person_numbers.reply_number(cur, tenant_id, person_id) if row else None
+        if row and not number:   # as `receive_result`: the number they last wrote from, else their primary one
+            cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
+            found = cur.fetchone()
+            number = found[0] if found else None
+    parsed = portal_quotes._version_tuple(row[0]) if row else None
+    if parsed is not None and parsed < newest[0] and number:
+        enqueue_update_note(conn, tenant_id, person_id, number, base_url, row[0])
 
 
 def enqueue_buttons(conn, tenant_id: int, person_id: int, number: str, mode: str, count: int, search_job: int) -> None:
