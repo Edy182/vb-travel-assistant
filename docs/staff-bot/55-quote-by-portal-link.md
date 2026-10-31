@@ -426,3 +426,13 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Not run:** «Generar» on a flight with the typed data on the live portal (it would put a quotation in the agency's account); the conversation suite (the prompt changed, so its recording needs `--grabar`, $0.38, Edgar's call); more than one traveller on the live dialog. Extension 0.9.11, to be signed by Edgar.
 
+## The walk scrolls the hotel list, and says how many cards it saw (2026-10-30)
+
+**What Edgar saw.** Gisela tapped the quotation link of Urban Hotel on her phone (Orion): «No encontré ese hotel en la lista del portal». On Edgar's desktop the same list (Mérida, 17-20 Dec, same filters) shows Urban Hotel as the 21st card at the same $4,602, so the walk and the page are fine there.
+
+**Cause (a hypothesis, not confirmed).** The list may render only some of its cards at first on a phone, and neither the search read nor the walk ever scrolled it (the search read was done once on load, the walk looked only at the cards present).
+
+**What changed.** The hotel step of the walk scrolls the list down like a person until the hotel is on the page or the list stops growing (two rounds without a new card, at most 12), and a failure now carries «vi N tarjetas» so the next one is read from the message. Extension 0.9.12.
+
+**Not run:** on her phone (not available here). The search read still does not scroll: if a hotel that sits low in the list is never listed by the search, that is a separate gap.
+
