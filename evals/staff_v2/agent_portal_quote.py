@@ -20,6 +20,7 @@ from collections import Counter
 from datetime import date
 
 from dotenv import load_dotenv
+from psycopg.types.json import Jsonb
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, ROOT)
@@ -78,7 +79,7 @@ COMBOS = [("combo_hotel_and_flight", "quiero el hotel 2 con el vuelo 1", "$10,86
 # the same three packages: HotelDO's OWN quotation of one of them is a link (a quote job of mode «quote» naming package 2's hotel and total), and the text for the client is not
 QUOTES = [("hoteldo_quote_of_package_two", "mándame la cotización de HotelDO del paquete 2"), ("hoteldo_quote_link_by_best", "quiero el enlace de HotelDO de la mejor opción")]
 # a hotel-only answer is in the conversation (the three: 1 Cinco Desayuno, 2 Cinco Todo Incluido): «el enlace de la cotización» of a hotel is HotelDO's quotation of THAT hotel (Edgar, 2026-10-30: the bot asked «¿de cuál operación?» instead)
-HOTEL_QUOTES = [("hoteldo_quote_of_hotel_two", "dame el enlace de la cotización de HotelDO del hotel 2", "Cinco Todo Incluido"), ("hotel_quote_link_plain_words", "dame el enlace de la cotización del segundo", "Cinco Todo Incluido")]
+HOTEL_QUOTES = [("hoteldo_quote_of_hotel_two", "dame el enlace de la cotización de HotelDO del hotel 2", "Cinco Todo Incluido"), ("hotel_quote_link_plain_words", "dame el enlace de la cotización del segundo", "Cinco Todo Incluido"), ("hotel_quote_link_first_option_typo", "Dame en enlace de la primera opción", "Cinco Desayuno"), ("hotel_quote_link_after_wrong_answers", "Dame en enlace de la primera opción", "Cinco Desayuno")]
 # the same flight-only search (option 2 is the 5,000): «el enlace de la cotización» of a flight is HotelDO's quotation of THAT flight, not its fares and not a registered operation (Edgar, 2026-10-30)
 FLIGHT_QUOTES = [("hoteldo_quote_of_flight_two", "dame el enlace de la cotización de HotelDO del vuelo 2", 5000.0), ("flight_quote_link_plain_words", "mándame la cotización del segundo vuelo", 5000.0)]
 WIDER = [("refine_wider_than_the_search", "mejor enséñame también los de 4 estrellas")]
@@ -125,6 +126,27 @@ def seed_result(scene, filters=None, full_list=False):
                 cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (scene.person, scene.tenant))
                 number = cur.fetchone()[0]
         outbound.enqueue_message(scene.conn, scene.tenant, scene.person, number, "text", {"body": text}, sort_order=9, idempotency_key=f"seed_full_list:{job_id}", commit=True)
+
+
+def seed_wrong_history(scene):
+    """The earlier turns of Gisela's real chat (2026-10-30), before the options arrived: the same request answered wrongly three times («¿de cuál operación?», «no está registrado como cotización») and a link whose
+    walk failed. The model sees them as its own earlier answers (the history is read from the database); the question is whether it repeats them."""
+    turns = [(55, "in", "Dame el enlace de la cotización"), (54, "out", "¿De cuál operación quieres la cotización?"), (52, "in", "Cinco Desayuno"),
+             (51, "out", "No encontré ninguna operación a nombre de Cancún ni con el Cinco Desayuno registrada en tu lista. Ese hotel vino de la búsqueda en HotelDO y todavía no está guardado como cotización." + "\n\n" + "Si quieres que quede registrada, dime el nombre completo del cliente y lo armo como cotización nueva. Si la cotización es de una de las operaciones de la lista de arriba, dime el número."),
+             (49, "in", "cinco desayuno cancun"), (48, "out", "El Cinco Desayuno de Cancún todavía no está registrado como cotización, así que no tengo un enlace para mandarte. Si quieres registrarlo, dime el nombre completo del cliente y lo armo como cotización nueva. Si la cotización es una de las operaciones de la lista, dime su número."),
+             (20, "in", "dame el enlace de la cotizacion"), (19, "out", "Toca el enlace para que HotelDO arme su cotización de este hotel. Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:" + "\n" + "https://example.test/q/1.abc"),
+             (12, "out", "No pude leer los resultados de HotelDO. Vuelve a tocar el enlace o pídeme otra búsqueda."),
+             (8, "in", "Cotiza un hotel con desayuno en Cancún para dos adultos del 12 al 17 de noviembre con cancelación gratis"), (7, "out", "Toca el enlace para buscar en HotelDO. Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:" + "\n" + "https://example.test/q/2.def")]
+    with scene.conn.cursor() as cur:
+        cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (scene.person, scene.tenant))
+        number = cur.fetchone()[0]
+        for i, (minutes, way, text) in enumerate(turns):
+            if way == "in":
+                cur.execute("INSERT INTO inbox (tenant_id, vendedor_id, sid, text, processed_at, created_at) VALUES (%s, %s, %s, %s, now(), now() - make_interval(mins => %s))", (scene.tenant, scene.person, f"SMwrong{i}", text, minutes))
+            else:
+                cur.execute("INSERT INTO outbox (tenant_id, vendedor_id, destination, type, body, status, created_at) VALUES (%s, %s, %s, 'text', %s, 'sent', now() - make_interval(mins => %s))",
+                            (scene.tenant, scene.person, number, Jsonb({"body": text}), minutes))
+    scene.conn.commit()
 
 
 def seed_flights(scene):
@@ -184,6 +206,11 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
             set_hoteldo(scene)
         if kind == "refines" or kind == "hotel_quote":
             seed_result(scene, full_list=name == "hotel_text_from_full_list")
+        if name == "hotel_quote_link_after_wrong_answers":
+            seed_wrong_history(scene)
+        if name in ("hotel_quote_link_first_option_typo", "hotel_quote_link_after_wrong_answers"):   # Gisela's chat had a long list of operations (the first one was «Javier Duarte Carmona, Japón»): the model must still take «la primera opción» as the first hotel of the options just sent
+            for client, place in (("Javier Duarte Carmona", "Japón"), ("Norma Pérez", "Cancún"), ("Luis Ortega", "Puerto Vallarta"), ("Ana Beltrán", "Mérida"), ("Rosa Iglesias", "Los Cabos"), ("Mario Vega", "Oaxaca"), ("Elena Ruiz", "Playa del Carmen"), ("Pablo Soto", "Tulum")):
+                scene.operation(client, place)
         if kind == "refines_wider":
             seed_result(scene, {"min_stars": 5})
         if kind in ("fares", "flight_quote"):
@@ -201,7 +228,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems += matches(made[0], want)
             if extra:
                 problems.append("a draft or a proposal was made")
-            if "#v=" not in say(outcome):
+            if "/q/" not in say(outcome):
                 problems.append("no link in what the person received")
             if want.get("says") and not any(alt in say(outcome).lower() for alt in want["says"].split("|")):   # "a|b": any of the ways of saying it
                 problems.append(f"it did not tell the person about {want['says']!r}")
@@ -210,7 +237,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"{len(made)} jobs (wanted the seeded search and ONE fares link)")
             elif (made[1].get("faresFor") or {}).get("price_total") != want:
                 problems.append(f"faresFor={made[1].get('faresFor')!r} (wanted the option priced {want})")
-            if "#v=" not in say(outcome):
+            if "/q/" not in say(outcome):
                 problems.append("no link in what the person received")
         elif kind == "flight_quote":
             quotes = [m for m in made if m.get("mode") == "quote"]
@@ -218,7 +245,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"{len(made)} jobs, {len(quotes)} of them quotations (wanted the seeded search and ONE quotation link)")
             elif not quotes[0]["quote"].get("flightOnly") or quotes[0]["quote"]["total"] != want or quotes[0].get("faresFor"):
                 problems.append(f"the quotation is not the flight-only option priced {want}: {quotes[0]['quote']}")
-            if "#v=" not in say(outcome) or "operación" in say(outcome).lower():
+            if "/q/" not in say(outcome) or "operación" in say(outcome).lower():
                 problems.append("no link in what the person received, or it asked which operation")
         elif kind == "hotel_quote":
             quotes = [m for m in made if m.get("mode") == "quote"]
@@ -226,7 +253,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"{len(made)} jobs, {len(quotes)} of them quotations (wanted the seeded search and ONE quotation link)")
             elif quotes[0]["quote"]["hotel"] != want or not quotes[0]["quote"].get("hotelOnly"):
                 problems.append(f"the quotation is not the hotel-only {want}: {quotes[0]['quote']}")
-            if "#v=" not in say(outcome) or "operación" in say(outcome).lower():
+            if "/q/" not in say(outcome) or "operación" in say(outcome).lower():
                 problems.append("no link in what the person received, or it asked which operation")
         elif kind == "quote":
             quotes = [m for m in made if m.get("mode") == "quote"]
@@ -234,13 +261,13 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"{len(made)} jobs, {len(quotes)} of them quotations (wanted the seeded search and ONE quotation link)")
             elif quotes[0]["quote"]["hotel"] != "Barato" or quotes[0]["quote"]["total"] != 10556.0:
                 problems.append(f"the quotation is not package 2 (Barato with Viva, $10,556): {quotes[0]['quote']}")
-            if "#v=" not in say(outcome) or "Hola, esta es la opción" in say(outcome):
+            if "/q/" not in say(outcome) or "Hola, esta es la opción" in say(outcome):
                 problems.append("no link in what the person received, or it sent the text for the client instead")
         elif kind == "combo":
             wanted = 1 if name == "show_all_options" else 2   # picking a package or a combination also sends HotelDO's quotation link: one job of mode «quote» besides the seeded search; the full list sends nothing
             if len(made) != wanted or (wanted == 2 and not any(m.get("mode") == "quote" for m in made)):
                 problems.append(f"{len(made)} jobs (wanted {wanted}: a pick searches nothing and adds only the quotation link)")
-            if wanted == 2 and "#v=" not in say(outcome):
+            if wanted == 2 and "/q/" not in say(outcome):
                 problems.append("the link of HotelDO's quotation did not come after the text")
             if want not in say(outcome):
                 problems.append(f"the combination message lacks {want!r}")
@@ -249,7 +276,7 @@ def run_case(conn, meter, key, adapter, kind, name, text, want, run, *, with_add
                 problems.append(f"{len(made)} jobs (wanted the seeded one and ONE new search)")
             elif made[1].get("destination") != "Cancún" or made[1].get("checkIn") != "2026-11-12" or made[1]["portal_query"].get("stars") != ["4", "5"]:
                 problems.append(f"the new search is not the same trip with 4 and 5 stars: {made[1]}")
-            if "#v=" not in say(outcome):
+            if "/q/" not in say(outcome):
                 problems.append("no new link in what the person received")
         elif kind == "refines":
             kept, dropped = want
