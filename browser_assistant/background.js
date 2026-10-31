@@ -34,15 +34,40 @@ if (ext.sidePanel) {
 // 3+ minutes, with the screen on or off; a page that plays a soft, audible sound (a silent one did NOT help) kept running with the screen off. The sound is played HERE, not in the portal page: the walk changes page
 // many times and a new page cannot start sound without a tap. It plays only while a job or a queue is in storage (`VoyageLib.walkActive`), at most MAX_MS after the last change, and never on Chrome (its worker has no audio).
 const Awake = (() => {
-  if (ext.sidePanel || typeof AudioContext === "undefined" || typeof Audio === "undefined") return null;
+  // Firefox: the event page plays it itself. A Chrome-style build without a side panel (Orion on an iPhone; Chrome desktop has the panel and does not need it): its service worker has no audio, so an offscreen page
+  // (`offscreen.js`) plays it. NOT verified in Orion: it is the same tone that worked in Firefox for Android, asked of a browser that may not support the offscreen API (then nothing is promised to the person).
+  const offscreenMode = typeof AudioContext === "undefined" && !ext.sidePanel && !!(ext.offscreen && ext.offscreen.createDocument);
+  if (!offscreenMode && (ext.sidePanel || typeof AudioContext === "undefined" || typeof Audio === "undefined")) return null;
   const MAX_MS = 15 * 60 * 1000;
-  let ctx = null, osc = null, element = null, timer = null, stopTimer = null;
+  let ctx = null, osc = null, element = null, timer = null, stopTimer = null, playing = false;
+  async function startOffscreen() {
+    const has = ext.runtime.getContexts ? (await ext.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length > 0 : false;
+    if (!has) await ext.offscreen.createDocument({ url: "offscreen.html", reasons: ["AUDIO_PLAYBACK"], justification: "A soft tone keeps the browser awake while Voyage makes a quotation in the portal." });
+    const answer = await ext.runtime.sendMessage({ type: "voyage-tone", on: true });
+    if (!answer || !answer.ok) throw new Error((answer && answer.error) || "the offscreen page did not answer");
+  }
+  function stopOffscreen() {
+    try { ext.runtime.sendMessage({ type: "voyage-tone", on: false }).catch(() => {}); } catch (e) { /* ignore */ }
+    try { ext.offscreen.closeDocument().catch(() => {}); } catch (e) { /* ignore */ }
+  }
   const note = (patch) => ext.storage.local.get("awake").then((got) => ext.storage.local.set({ awake: { ...(got.awake || {}), ...patch, at: Date.now() } })).catch(() => {});
   async function on() {
     if (!stopTimer) await note({ worked: false, error: null });
     clearTimeout(stopTimer);
     stopTimer = setTimeout(off, MAX_MS);
-    if (osc) return;
+    if (osc || playing) return;
+    if (offscreenMode) {
+      try {
+        await startOffscreen();
+        playing = true;
+        timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); }, 10000);
+        await note({ on: true, worked: true });
+      } catch (e) {
+        await note({ on: false, worked: false, error: String((e && e.message) || e).slice(0, 120) });
+        off(true);
+      }
+      return;
+    }
     try {
       ctx = new AudioContext();
       osc = ctx.createOscillator();
@@ -70,12 +95,13 @@ const Awake = (() => {
     try { if (element) { element.pause(); element.srcObject = null; } } catch (e) { /* ignore */ }
     try { if (ctx) ctx.close(); } catch (e) { /* ignore */ }
     ctx = osc = element = null;
+    if (playing) { playing = false; stopOffscreen(); }
     if (!keepNote) note({ on: false });
   }
   async function sync() {
     const stored = await ext.storage.local.get(["job", "queue"]);
     if (VoyageLib.walkActive(stored, Date.now())) await on();
-    else if (osc || stopTimer) off();
+    else if (osc || playing || stopTimer) off();
   }
   ext.storage.onChanged.addListener((changes, area) => { if (area === "local" && (changes.job || changes.queue)) sync().catch(() => {}); });
   return { sync };
