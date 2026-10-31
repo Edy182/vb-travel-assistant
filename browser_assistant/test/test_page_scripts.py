@@ -401,7 +401,19 @@ RECORD = "<script>window.__pressed = []; document.addEventListener('click', (e) 
 
 def _page_at(browser, path, body):
     page = browser.new_page()
-    page.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{RECORD}{body}</body></html>"))
+    made = {"yes": False}   # like the real portal (2026-10-31): a quotation's address answers 404 until «Generar» was pressed (the fake button pings /__generated), then 200 with «Cotización para …»
+
+    def serve(route):
+        where = route.request.url.split("e-agencias.com", 1)[-1].split("?")[0]
+        if where == "/__generated":
+            made["yes"] = True
+            return route.fulfill(status=200, content_type="text/plain", body="ok")
+        if where.startswith("/quotations/"):
+            return route.fulfill(status=200 if made["yes"] else 404, content_type="text/html; charset=utf-8",
+                                 body="<html><head><title>Cotización para Cancún | X</title></head><body></body></html>" if made["yes"] else "<html><head><title>Pagina no encontrada</title></head><body></body></html>")
+        return route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{RECORD}{body}</body></html>")
+
+    page.route("**/*", serve)
     page.goto("https://ag00098279-hoteldo.e-agencias.com" + path)
     page.add_script_tag(path=str(LIB))
     page.add_script_tag(path=str(SCRIPT))
@@ -475,7 +487,7 @@ FORM = """
 <button data-mark="open" onclick="document.getElementById('m').hidden = false">Generar cotización</button>
 <button data-mark="PURCHASE">Comprar</button>
 <div id="m" hidden><input type="text" value="{name}"><input type="tel" value="{phone}"><input type="email" value="agente@example.test"><input type="checkbox">
-  <button data-mark="generate" onclick="document.getElementById('m').remove()">Generar</button></div>
+  <button data-mark="generate" onclick="fetch('/__generated'); document.getElementById('m').remove()">Generar</button></div>
 """
 
 
@@ -492,7 +504,7 @@ def test_a_form_that_does_not_carry_the_agents_data_is_left_for_the_person_to_fi
 
 
 def test_a_dialog_that_never_closes_is_not_reported_as_a_quotation(browser):
-    stuck = FORM.format(name="Edgar Duarte", phone="5512345678").replace(" onclick=\"document.getElementById('m').remove()\"", "")
+    stuck = FORM.format(name="Edgar Duarte", phone="5512345678").replace(" onclick=\"fetch('/__generated'); document.getElementById('m').remove()\"", "")   # «Generar» does nothing: no quotation exists
     page = _page_at(browser, "/checkout/PRb77237f1bbd242f2b2ca1c753aa72cec29888675/form", stuck)
     assert _step(page) == {"ok": False, "reason": "quote_not_created"} and _pressed(page) == ["open", "generate"]
 
@@ -548,7 +560,7 @@ EMPTY_FORM = """
 <button data-mark="open" onclick="document.getElementById('m').hidden = false">Generar cotización</button>
 <button data-mark="PURCHASE">Comprar</button>
 <div id="m" hidden><input type="text" placeholder="Ingresa nombre y apellido del cliente"><input type="text" placeholder="Ingresa el telefono del cliente"><input type="text" placeholder="Ingresa las direcciones de email separadas por coma">
-  <button data-mark="generate" onclick="window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); document.getElementById('m').remove()">Generar</button></div>
+  <button data-mark="generate" onclick="window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); fetch('/__generated'); document.getElementById('m').remove()">Generar</button></div>
 """
 
 
@@ -754,3 +766,10 @@ def test_on_the_phone_the_fares_of_a_mixed_airline_flight_are_read_from_its_ver_
     assert out["ok"] is True, out
     assert [(i["name"], i["extra"], i["baggage"]) for i in out["fares"]["items"]] == [("Zero", 0, ["Mochila"]), ("Plus", 5178, ["Mochila", "Equipaje de mano", "Equipaje documentado"]), ("Plus", 5385, ["Mochila", "Equipaje de mano", "Equipaje documentado"])]
     assert page.evaluate("document.querySelectorAll('.cards-wrapper upselling-card').length") == 0
+
+
+def test_on_the_phone_the_dialog_stays_open_after_generating_and_the_quotation_is_still_reported_because_its_own_address_exists(browser):
+    stays = FORM.format(name="Edgar Duarte", phone="5512345678").replace("; document.getElementById('m').remove()", "")   # the quotation is made, the dialog does not go away (seen on the phone)
+    page = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364/step/pivot", stays)
+    out = _step(page, HOTEL_ONLY)
+    assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]

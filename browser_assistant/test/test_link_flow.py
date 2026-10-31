@@ -88,7 +88,7 @@ QUOTE_FLOW = {
     "/trips/xs/": f"<html><body><p>Final 2 personas MXN$37,902</p><button {_GO(f'/checkout/{QUOTATION_ID}/form')}>Comprar</button></body></html>",
     "/checkout/": ("<html><body><button onclick=\"document.getElementById('m').hidden = false\">Generar cotización</button><button onclick=\"window.__purchased = true; document.title = 'PURCHASED'\">Comprar</button>"
                    "<div id='m' hidden><input type='text' value='Edgar Duarte'><input type='tel' value='5512345678'><button onclick=\"document.getElementById('m').remove()\">Generar</button></div></body></html>"),
-    "/quotations/": "<html><body>Cotización para Cancún</body></html>",
+    "/quotations/": "<html><head><title>Cotización</title></head><body>Cotización para Cancún</body></html>",
 }
 _HOTEL_ONLY_CARDS = ("<html><body><div class='accommodation-cluster'><h2 class='accommodation-name'>Otro Hotel</h2><span class='main-value'>7,500</span><button>Ver detalle</button></div>"
                      f"<div class='accommodation-cluster'><h2 class='accommodation-name'>Urban Hotel</h2><span class='main-value'>4,602</span><button {_GO('/accommodations/detail/PRD1')}>Ver detalle</button></div></body></html>")
@@ -102,7 +102,7 @@ HOTEL_ONLY_FLOW = {   # a hotel-only trip: list, rates, summary («Siguiente»),
     "/checkout/": ("<html><body><button onclick=\"document.getElementById('m').hidden = false\">Generar cotización</button><button onclick=\"window.__purchased = true\">Comprar</button>"
                    "<div id='m' hidden><input type='text' placeholder='Ingresa nombre y apellido del cliente'><input type='text' placeholder='Ingresa el telefono del cliente'><input type='text' placeholder='Ingresa las direcciones de email separadas por coma'>"
                    "<button onclick=\"window.__typed = Array.from(document.querySelectorAll('#m input')).map(i => i.value); document.getElementById('m').remove()\">Generar</button></div></body></html>"),
-    "/quotations/": "<html><body>Cotización para Yucatán</body></html>",
+    "/quotations/": "<html><head><title>Cotización</title></head><body>Cotización para Yucatán</body></html>",
 }
 def _flight_quote_cluster(out_dep, out_arr, back_dep, back_arr, total, mark):
     leg = lambda a, b, dep, arr: (f"<div class='sub-cluster'><span data-sfa-id='sense'>Ida</span> <b>{a}</b> <b>{b}</b><div data-sfa-id='airline-container'>Aeroméxico</div>"   # noqa: E731
@@ -117,7 +117,7 @@ FLIGHT_ONLY_FLOW = {   # a flight-only trip: the options, the fares dialog of on
                                "<upselling-card><div class='upselling-card'><b>Basic</b> <span>Cabina Económica</span> <span>+ MXN$686</span></div></upselling-card></div><p>Precio final del vuelo para 1 persona MXN$ 3,628</p>"
                                f"<button onclick=\"location.href = '/checkout/{QUOTATION_ID}/form?via=' + window.__opened\">Continuar</button></template></body></html>"),
     "/checkout/": QUOTE_FLOW["/checkout/"],
-    "/quotations/": "<html><body>Cotización de vuelo</body></html>",
+    "/quotations/": "<html><head><title>Cotización</title></head><body>Cotización de vuelo</body></html>",
 }
 HOTEL_ONLY_QUOTE = {"hotel": "Urban Hotel", "legs": [], "hotelOnly": True, "freeCancellation": True, "total": 4602, "currency": "MXN", "agent": {"name": "Edgar Duarte", "phone": "5512345678", "email": "edgar@example.test"}}
 QUOTE_PACKAGE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",

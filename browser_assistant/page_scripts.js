@@ -639,11 +639,22 @@
       press(generate, "Generar");
       stage("quote-created");
       const url = L.quotationUrl(location.origin, path);
-      // The form's dialog goes away when the portal has made the quotation (and opens it in a new tab). The page is a single-page app that answers 200 for any address, so the fetch only proves the address
-      // is reachable by this session, not that the quotation exists: the dialog closing is the sign of it.
-      if (!(await until(() => !generate.isConnected || !visible(generate), 20000))) return { ok: false, reason: "quote_not_created" };
-      const reachable = await until(async () => { try { return (await fetch(url, { credentials: "same-origin" })).ok; } catch (e) { return false; } }, 10000);
-      return reachable ? { ok: true, step: "quote", done: true, quote_url: url } : { ok: false, reason: "quote_not_created" };
+      // Whether the quotation exists is told by its own address (read on 2026-10-31 with Chrome's device mode): HotelDO answers 404 «Pagina no encontrada» for a checkout where «Generar» was not pressed and for a
+      // made-up id, and 200 with the page «Cotización para …» once it was made. The dialog is NOT the sign: on the desktop it goes away, on the phone it stays open and the address does not change either (and no new tab).
+      const exists = async () => {
+        try {
+          const reply = await fetch(url, { credentials: "same-origin" });
+          return reply.ok && /<title>[^<]*Cotizaci[oó]n/i.test(await reply.text());
+        } catch (e) {
+          return false;
+        }
+      };
+      const end = Date.now() + 25000;
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1200));
+        if (await exists()) return { ok: true, step: "quote", done: true, quote_url: url };
+        if (Date.now() > end) return { ok: false, reason: "quote_not_created" };
+      }
     }
     return { ok: false, reason: "wrong_page", url: path.slice(0, 60) };
   }
