@@ -591,6 +591,32 @@
       const found = wanted && options.find((x) => x.option === wanted);
       const next = found && found.cluster.querySelector("buy-button a");
       if (!next || text(next) !== "Siguiente") return { ok: false, reason: "quote_flight_not_found" };
+      if (quote.fareExtra > 0) {
+        // The flight was priced with a better fare to have the luggage that was asked for (`fareExtra` over the fare it is listed with): that fare is chosen in the flight's dialog, «Mejora tu tarifa» (read on the live
+        // portal on 2026-10-31: cards Zero +0 selected, Switch Documentado +1,077, Smart +2,725, each with «Seleccionar», and «Continuar» below). The card is told by its extra; none with that extra, or a card that does
+        // not end up SELECTED, stops the walk: the quotation never goes out with another fare. «Continuar» replaces the flight's «Siguiente».
+        const open = findFareOpener(found.cluster);
+        if (!open) return { ok: false, reason: "quote_fare_not_found" };
+        press(open, "Ver opciones");
+        stage("quote-fare");
+        const cards = () => Array.from(document.querySelectorAll(".cards-wrapper upselling-card"));
+        if (!(await until(() => cards().length))) return { ok: false, reason: "quote_fare_not_found" };
+        const extraOf = (c) => { const m = /\+\s*(?:MXN|USD)\$?\s*([\d,.]+)/i.exec(text(c)); return m ? parseFloat(m[1].replace(/,/g, "")) : null; };
+        const matching = () => cards().find((c) => { const e = extraOf(c); return e !== null && Math.abs(e - quote.fareExtra) < 1; });
+        let card = matching();
+        const navs = document.querySelectorAll(".eva-3-nav-slider");   // the carousel shows three cards at a time
+        const more = navs[navs.length - 1];
+        for (let i = 0; !card && more && i < 10; i++) { more.click(); await new Promise((r) => setTimeout(r, 400)); card = matching(); }
+        const choose = card && Array.from(card.querySelectorAll("button, a, span, div")).filter((e) => text(e) === "Seleccionar" || text(e) === "Seleccionado").slice(-1)[0];
+        if (!card || !choose) return { ok: false, reason: "quote_fare_not_found" };
+        if (text(choose) === "Seleccionar") press(choose, "Seleccionar");
+        if (!(await until(() => { const c = matching(); return c && c.querySelector(".upselling-card.-selected"); }, 6000))) return { ok: false, reason: "quote_fare_not_found" };
+        const dialogTotal = (() => { const m = /Precio final del (?:paquete|vuelo) para \d+ personas?\s*(?:MXN|USD)\$?\s*([\d,]+)/i.exec(text(document.body)); return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0; })();
+        const go = buttonsLabeled("Continuar");
+        if (go.length !== 1) return { ok: false, reason: "quote_stuck" };
+        press(go[0], "Continuar");
+        return { ok: true, step: "flight", total: dialogTotal || wanted.price_total };
+      }
       press(next, "Siguiente");
       return { ok: true, step: "flight", total: wanted.price_total };
     }

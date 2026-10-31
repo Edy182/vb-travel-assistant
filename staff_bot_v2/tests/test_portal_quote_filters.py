@@ -1467,3 +1467,12 @@ def test_a_version_older_than_the_newest_signed_one_is_told_in_the_answer_and_by
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
         assert cur.fetchone()[0] == 1                                                                       # once, however many searches (the 12-hour rule)
+
+
+def test_a_pick_whose_flight_was_priced_with_a_better_fare_carries_that_fares_extra_to_the_walk():
+    hotel = {"hotel_name": "Medio", "free_cancellation": True, "price_currency": "MXN"}
+    leg = lambda extra: {"from": "MEX", "to": "CUN", "depart": "13:30", "arrive": "16:56", "airline": "Viva", **({"fare_extra": extra} if extra else {})}   # noqa: E731
+    request = {"destination": "Cancún", "origin": "Ciudad de México", "checkIn": "2026-12-12", "checkOut": "2026-12-17", "adults": 2, "childAges": [5]}
+    with_fare = portal_packages._quote_job(request, {"hotel": hotel, "legs": [leg(2367.0)], "total": 38397})
+    assert with_fare["quote"]["fareExtra"] == 2367.0
+    assert "fareExtra" not in portal_packages._quote_job(request, {"hotel": hotel, "legs": [leg(None)], "total": 36032})["quote"]      # the listed fare already has what was asked: nothing to choose

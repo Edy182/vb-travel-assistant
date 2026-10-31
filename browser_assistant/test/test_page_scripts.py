@@ -782,3 +782,28 @@ def test_the_checkout_page_that_is_only_passed_through_is_waited_out_until_it_se
     assert out.get("ok") is True and out.get("quote_url", "").endswith("/quotations/PR32ff9f83503d4d92b1c5feb8ab73f92829890364") and _pressed(page) == ["open", "generate"]
     never = _page_at(browser, "/checkout/PR32ff9f83503d4d92b1c5feb8ab73f92829890364", "<p>cargando</p>")
     assert _step(never, HOTEL_ONLY) == {"ok": False, "reason": "quote_stuck"} and _pressed(never) == []                      # it never settles: it stops, pressing nothing
+
+
+def _package_fare_picker(browser):
+    """A package's flight picker (2026-10-31, read live): the flight's «Ver opciones» opens «Mejora tu tarifa» (Zero +0 selected, Switch Documentado +1,077, Smart +2,725), each card with «Seleccionar»."""
+    cluster = _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Aeroméxico", 37902, "aero").replace("</buy-button>", '</buy-button><a class="open-fares" data-mark="open-fares">Ver opciones</a>')
+    card = lambda name, extra, on: (f'<upselling-card><div class="upselling-card{" -selected" if on else ""}"><b>{name}</b> <span>Cabina Económica</span> <span>+ MXN${extra}</span>'   # noqa: E731
+                                    f'<button data-mark="pick-{name}">{"Seleccionado" if on else "Seleccionar"}</button></div></upselling-card>')
+    dialog = ('<div class="cards-wrapper">' + card("Zero", "0", True) + card("Switch", "1,077", False) + card("Smart", "2,725", False)
+              + '</div><p>Precio final del paquete para 2 personas MXN$ 39,056</p><button data-mark="continue">Continuar</button>')
+    script = ("<script>window.__dialog = " + repr(dialog) + ";"
+              "document.querySelectorAll('.open-fares').forEach((a) => a.addEventListener('click', () => { document.querySelector('#modal').innerHTML = window.__dialog;"
+              "document.querySelectorAll('#modal .upselling-card button').forEach((b) => b.addEventListener('click', () => { document.querySelectorAll('#modal .upselling-card').forEach((c) => c.classList.remove('-selected')); b.closest('.upselling-card').classList.add('-selected'); })); }));</script>")
+    return _page_at(browser, "/trip/flight/PR1", cluster + "<div id='modal'></div>" + script)
+
+
+def test_a_package_flight_priced_with_a_better_fare_gets_that_fare_chosen_in_its_dialog_before_going_on(browser):
+    page = _package_fare_picker(browser)
+    out = _step(page, {**QUOTE, "fareExtra": 1077.0})
+    assert out == {"ok": True, "step": "flight", "total": 39056} and _pressed(page) == ["open-fares", "pick-Switch", "continue"]      # not «Siguiente» of the flight: its base fare has no luggage
+
+
+def test_a_package_fare_the_portal_does_not_offer_stops_the_walk_instead_of_quoting_another_fare(browser):
+    page = _package_fare_picker(browser)
+    assert _step(page, {**QUOTE, "fareExtra": 999.0}) == {"ok": False, "reason": "quote_fare_not_found"} and "continue" not in _pressed(page) and "aero" not in _pressed(page)
+

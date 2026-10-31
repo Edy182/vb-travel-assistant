@@ -130,6 +130,7 @@
     quote_hotel_not_found: "No encontré ese hotel en la lista del portal (cambió el orden o ya no está).",
     quote_room_not_found: "No encontré la tarifa de ese hotel para elegirla.",
     quote_flight_not_found: "No encontré ese vuelo entre las opciones del portal.",
+    quote_fare_not_found: "No encontré en el portal la tarifa de ese vuelo que lleva el equipaje que pediste, así que no armé la cotización (saldría sin ese equipaje).",
     quote_fare_mismatch: "La tarifa que el portal tiene seleccionada para ese vuelo no es la del precio que te di, así que no armé la cotización.",
     quote_form_empty: "El formulario de cotización no trae tus datos de agente: llénalo tú y toca Generar.",
     quote_not_created: "Toqué Generar pero el portal no mostró la cotización. Revísala en «Mis cotizaciones» de HotelDO.",

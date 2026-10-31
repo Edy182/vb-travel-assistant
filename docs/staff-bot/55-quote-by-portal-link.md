@@ -594,3 +594,13 @@ Edgar: the text for the client and the link of HotelDO's quotation were two mess
 ## The panel is one line when Voyage has the result (2026-10-31, extension 0.9.25)
 
 Edgar: everything happens on WhatsApp, so the pink panel with the options, the flights, the fares and the quotation's text on the portal's page no longer makes sense (and its wording was out of date). **Changed:** when the result was **sent** to Voyage the panel shows one line («Listo: … te llega por WhatsApp.», plus «Ya puedes salir de esta pantalla.» when the soft tone is running). The full panel (options, the message to copy, the quotation's address) stays **only as the fallback** for a result that could not be sent (no connection, link expired). Errors and what needs the person (sign in, verification) are unchanged. **Tests:** the link-flow tests now expect the one line and that neither the quotation's address nor its total is on the panel. **Not run:** on the phone.
+
+## A package's quotation with the luggage that was asked for (2026-10-31, extension 0.9.26)
+
+**Found in Edgar's chat:** a package quoted with «solo equipaje de mano» was priced by Voyage at $38,397 (the flight with a better fare: +$2,367) and HotelDO's quotation came out at $36,032: the walk chose the flight and went on with the fare the picker comes with, which has no carry-on. The warning of the mismatch reached the agent, but the quotation for the client lacked what was asked.
+
+**Read on the live portal (Chrome, 2026-10-31):** in a package's flight picker a flight's «Ver más» opens «Mejora tu tarifa»: cards Zero (+$0, selected), Switch Documentado (+$1,077), Smart (+$2,725), each with its «Seleccionar», and «Continuar» below with «Precio final del paquete».
+
+**Changed:** the job carries `quote.fareExtra` (the extra of the fare Voyage priced the flight with, from `fare_extra`); when it is there the walk opens that dialog, walks the carousel to the card whose extra is that one, selects it, checks it ended up SELECTED and presses «Continuar» instead of the flight's «Siguiente». No card with that extra, or one that does not end up selected, stops the walk (`quote_fare_not_found`, said to the agent): the quotation never goes out with another fare. Three labels were added to the closed click list for `/trip/flight/` (`Ver opciones`, `Seleccionar`, `Continuar`).
+
+**Tests:** the picker with its dialog (the right card is chosen and `Continuar` pressed; a missing fare stops and presses nothing), the click list, the job carrying `fareExtra`. **Not run:** on the phone, and the step after `Continuar` of the picker on the live portal (the next pages are the ones the walk already knew; the summary's total check still compares).
