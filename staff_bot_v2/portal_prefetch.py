@@ -99,3 +99,69 @@ def wait_for(conn, tenant_id: int, person_id: int, wanted: dict, *, now: datetim
                 return done
     conn.commit()
     return False
+
+def quote_message(conn, tenant_id: int, person_id: int, find, base_url: str, *, after_the_text: bool = False) -> tuple[str | None, tuple[str, str] | None]:
+    """The message that answers «the link of this option»: the quotation made ahead when it is ready, «being prepared» when it is (it arrives by itself), else the one-tap link that makes HotelDO create it (document 55).
+    `find()` gives the option's quote request, or `(None, reason)`. `(text, None)` or `(None, (code, detail))` with code `no_pick` (detail: the reason of `find`), `no_host` or `refused` (detail: what to tell). The code,
+    not the model, decides which of the three: the typed ask and the tap of a button both come here."""
+    request, problem = find()
+    if request is None:
+        return None, ("no_pick", problem)
+    made = ready(conn, tenant_id, person_id, request)   # one of the top options whose quotation was made ahead: it is sent at once, no link to tap
+    if made is None and wait_for(conn, tenant_id, person_id, request):
+        made = ready(conn, tenant_id, person_id, request)   # it may have arrived while we looked
+        if made is None:
+            kind = "del vuelo" if request["quote"].get("flightOnly") else "de este hotel" if request["quote"].get("hotelOnly") else "de este paquete"
+            return f"Ya estoy preparando la cotización de HotelDO {kind}. Te la mando por aquí en cuanto esté lista.", None   # no link to tap meanwhile: it would take the browser away from the quotations it is making
+    if made:
+        return made, None
+    host = portal_quotes.hotel_portal_host(conn, tenant_id)
+    if host is None:
+        return None, ("no_host", "")
+    request["portal_host"] = host   # the only address the quotation may come back from
+    request["quote"]["agent"] = portal_quotes.agent_data(conn, tenant_id, person_id)   # HotelDO's «Generar cotización» asks for a name, a phone and an e-mail: the agent's own, typed by the extension (Edgar, 2026-10-30: option A)
+    try:
+        job_id, token = portal_quotes.create_job(conn, tenant_id, person_id, request)
+    except portal_quotes.PortalQuoteError as error:
+        return None, ("refused", str(error))
+    link = portal_quotes.build_open_link(host, job_id, token, request, base_url)
+    what = "este vuelo" if request["quote"].get("flightOnly") else "este hotel" if request["quote"].get("hotelOnly") else "este paquete"
+    intro = f"Y para la cotización de HotelDO de {what} (la página que HotelDO arma para tu cliente), toca el enlace" if after_the_text else f"Toca el enlace para que HotelDO arme su cotización de {what}"
+    return intro + ". Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link + "\n\nCrea la cotización en tu cuenta de HotelDO (no compra nada) y te mando aquí su enlace.", None
+
+
+BUTTON_KIND = {"hotels": "hotel", "packages": "package", "flights": "flight"}   # the kind in a button's id (`hq:<kind>:<n>`) for each kind of search
+
+
+def _finder(conn, tenant_id: int, person_id: int, kind: str, number: int):
+    if kind == "hotel":
+        return lambda: portal_packages.hotel_quote_request(conn, tenant_id, person_id, number)
+    if kind == "package":
+        return lambda: portal_packages.quote_request(conn, tenant_id, person_id, number)
+    return lambda: portal_quotes.flight_quote_request(conn, tenant_id, person_id, number)
+
+
+STALE_BUTTON = "Esa opción ya no está vigente (pasaron más de 6 horas o hiciste otra búsqueda). Pídeme la búsqueda otra vez."
+
+
+def button_reply(conn, tenant_id: int, person_id: int, kind: str, number: int, base_url: str) -> str:
+    """What a tap on «Cotización N» answers, with no model: the same message as asking for it in words (`quote_message`), or a plain Spanish line when there is nothing to quote any more."""
+    text, error = quote_message(conn, tenant_id, person_id, _finder(conn, tenant_id, person_id, kind, number), base_url)
+    if text:
+        return text
+    if error and error[0] == "no_host":
+        return "Tu franquicia todavía no tiene la dirección de su HotelDO en el panel (Proveedores, el enlace «HOTEL DO»): sin ella no puedo armar el enlace."
+    if error and error[0] == "refused":
+        return error[1]
+    return STALE_BUTTON
+
+
+def enqueue_buttons(conn, tenant_id: int, person_id: int, number: str, mode: str, count: int, search_job: int) -> None:
+    """Under the options of a search: one button per option that has its quotation made ahead (at most three, WhatsApp's limit). A tap is answered by code (`button_reply`)."""
+    kind = BUTTON_KIND.get(mode)
+    if not kind or not 1 <= count <= TOP:
+        return
+    from staff_bot_v2 import outbound
+    body = {"body": "¿Quieres la cotización de HotelDO de alguna? Toca el botón.", "buttons": [{"id": f"hq:{kind}:{i}", "label": f"Cotización {i}"} for i in range(1, count + 1)]}
+    outbound.enqueue_message(conn, tenant_id, person_id, number, "buttons", body, sort_order=50, idempotency_key=f"portal_quote_buttons:{search_job}", commit=True)
+

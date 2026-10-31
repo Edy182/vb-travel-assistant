@@ -13,6 +13,7 @@ import pytest
 from staff_bot_v2 import download_links, portal_format, portal_packages, portal_prefetch, portal_quotes
 from staff_bot_v2.portal_quotes import PortalQuoteError
 from staff_bot_v2.tests._factories import make_salesperson, make_tenant
+from staff_bot_v2.tests.test_turn import scene  # noqa: F401
 
 DSN = os.environ.get("STAFF_BOT_DEV_DATABASE_URL")
 TODAY = date(2026, 10, 28)
@@ -1302,4 +1303,49 @@ def test_a_quotation_that_failed_or_never_started_gets_the_one_tap_link_not_a_pr
     conn.commit()
     other = tools_for(conn, who)
     assert other.hoteldo_quote_link(hotel=2)["sent_to_the_person"] is True and "/q/" in other.verbatim[0]["body"] and "preparando" not in other.verbatim[0]["body"]
+
+
+
+# --- the buttons «Cotización N» under the options, answered by code (Edgar, 2026-10-30)
+
+def test_the_options_of_a_search_come_with_a_button_for_each_quotation_being_made(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    assert len(reply["followups"]) == 3
+    with conn.cursor() as cur:
+        cur.execute("SELECT type, body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY id DESC LIMIT 1", (tenant, person))
+        kind, body = cur.fetchone()
+    assert kind == "buttons" and [b["id"] for b in body["buttons"]] == ["hq:hotel:1", "hq:hotel:2", "hq:hotel:3"] and [b["label"] for b in body["buttons"]] == ["Cotización 1", "Cotización 2", "Cotización 3"]
+    assert len(body["body"]) <= 1024 and all(len(b["label"]) <= 20 for b in body["buttons"])
+
+
+def test_a_tap_on_the_button_is_a_shortcut_that_names_the_kind_and_the_number_and_any_other_id_of_the_family_is_stale():
+    from staff_bot_v2.nodes.shortcuts import Shortcut, resolve_shortcut
+    tap = lambda button: resolve_shortcut(text="", button_id=button, pending=None, queue=[], has_files=False)   # noqa: E731
+    assert tap("hq:hotel:2") == Shortcut("quote_link", {"kind": "hotel", "number": 2}) and tap("hq:flight:1") == Shortcut("quote_link", {"kind": "flight", "number": 1}) and tap("hq:package:3").data["number"] == 3
+    assert tap("hq:hotel:4").route == "stale_button" and tap("hq:car:1").route == "stale_button" and tap("hq:hotel:0").route == "stale_button"
+
+
+def test_what_a_tap_answers_is_the_quotation_when_ready_the_promise_while_it_is_made_the_link_when_it_failed_and_a_plain_line_when_there_is_nothing(conn, who):
+    tenant, person, _ = who
+    assert portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE) == portal_prefetch.STALE_BUTTON                  # no search at all
+    reply = _hotel_search_with_followups(conn, who)
+    jobs = {j["quote"]["hotel"]: j for j in map(_decode_fragment, reply["followups"])}
+    portal_quotes.receive_result(conn, jobs["Barato"]["job"], jobs["Barato"]["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
+    assert "Cotización de HotelDO lista: Barato" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE)            # made: sent at once
+    assert "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 2, BASE)                           # being made: promised
+    portal_quotes.receive_result(conn, jobs["Caro"]["job"], jobs["Caro"]["token"], {"ok": False, "reason": "quote_stuck"})
+    assert "/q/" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)                                          # failed: the one-tap link
+    assert portal_prefetch.button_reply(conn, tenant, person, "flight", 1, BASE) == portal_prefetch.STALE_BUTTON                  # no flight search
+
+
+def test_a_tap_goes_through_the_whole_turn_with_no_model_and_the_answer_is_the_quotation_or_a_plain_line(scene, conn):   # noqa: F811
+    from staff_bot_v2.tests.test_turn import bodies
+    stale = bodies(scene.say(button="hq:hotel:1"))
+    assert stale and portal_prefetch.STALE_BUTTON in stale[0] and scene.model.calls == 0                                   # nothing searched: the plain line
+    reply = _hotel_search_with_followups(conn, (scene.tenant, scene.person, None))
+    barato = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Barato")
+    portal_quotes.receive_result(conn, barato["job"], barato["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
+    answer = bodies(scene.say(button="hq:hotel:1"))
+    assert answer and "Cotización de HotelDO lista: Barato" in answer[0] and QUOTATION in answer[0] and scene.model.calls == 0
 

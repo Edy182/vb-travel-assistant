@@ -469,3 +469,13 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Tests:** promised while preparing, no new job, written on arrival; a failed or never-started one gets the link. **Not run:** on a phone / the real HotelDO.
 
+## «Cotización 1 / 2 / 3» buttons under the options (2026-10-30, Edgar)
+
+**Why.** On 2026-10-30 Gisela typed «Dame en enlace de la primera opción» and the bot read it as a registered operation, once (it could not be reproduced in 22 runs of the real model, including with her real history). A phrase that has to be read by a model fails now and then (the pilot: 29 of 31). A button says which option it is.
+
+**What changed.** Right after the options of a search (hotels, packages or flights) the bot sends a second message of type `buttons`: one button per option whose quotation is being made ahead (at most three, WhatsApp's limit), ids `hq:<hotel|package|flight>:<n>`, labels «Cotización n». A tap is a shortcut (`resolve_shortcut` → `quote_link`, like the confirm buttons), so it is answered by CODE with no model: `portal_prefetch.button_reply` gives the quotation when it is ready, the promise when it is being prepared, the one-tap link when it failed or never started, and a plain line when the search is older than six hours. Asking in words does exactly the same: both go through `portal_prefetch.quote_message` (the code that used to live in `AgentTools._send_quote_link`, moved, not copied).
+
+**Not verified.** That the production worker has `TWILIO_CONTENT_SIDS` set: without it the buttons message goes as numbered text and a tap is impossible (the typed ask still works). The label and id of a button are variables of Twilio's template (`twilio_content.variables_for`), read from the code, not tried with Twilio today. Not run: on a phone.
+
+**Tests:** the buttons are queued under the options; the shortcut ids; what a tap answers in each state (ready, being prepared, failed, nothing); a tap through the whole turn with no model.
+

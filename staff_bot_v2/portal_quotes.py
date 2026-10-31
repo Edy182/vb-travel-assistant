@@ -834,6 +834,8 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
         made = portal_prefetch.followups(conn, tenant_id, person_id, request, base_url, search_job=job_id, now=now)   # the quotations of the top options, for the browser to make next
         if made:
             reply["followups"] = made
+            if number:   # a button per option whose quotation is being made: the tap is answered by code, with no model to read a phrase
+                portal_prefetch.enqueue_buttons(conn, tenant_id, person_id, number, request["mode"], len(made), job_id)
     return reply
 
 

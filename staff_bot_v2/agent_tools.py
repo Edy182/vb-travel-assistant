@@ -378,42 +378,19 @@ class AgentTools:
 
     def _send_quote_link(self, find, *, after_the_text: bool = False):
         """Writes the one-tap link that makes HotelDO create its own quotation of a package (document 55); `find()` gives its job request (or `(None, reason)`). True when it was sent, else an error dict (a person who just got the text for their client is not shown the reason)."""
-        from staff_bot_v2 import portal_packages, portal_quotes
+        from staff_bot_v2 import portal_packages, portal_prefetch
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another."}
-        request, problem = find()
-        if request is None:
-            return {"error": portal_packages.NO_PACKAGE_REASONS.get(problem, problem)}
-        from staff_bot_v2 import portal_prefetch
-        made = portal_prefetch.ready(self.conn, self.tenant, self.person, request)   # one of the top options whose quotation was made ahead: it is sent at once, no link to tap
-        if made is None and portal_prefetch.wait_for(self.conn, self.tenant, self.person, request):
-            made = portal_prefetch.ready(self.conn, self.tenant, self.person, request)   # it may have arrived while we looked
-            if made is None:
-                kind = "del vuelo" if request["quote"].get("flightOnly") else "de este hotel" if request["quote"].get("hotelOnly") else "de este paquete"
-                self._say_as_is(f"Ya estoy preparando la cotización de HotelDO {kind}. Te la mando por aquí en cuanto esté lista.")   # no link to tap meanwhile: it would take the browser away from the quotations it is making
-                self.changed = True
-                self.portal_link_sent = True
-                return True
-        if made:
-            self._say_as_is(made)
-            self.changed = True
-            self.portal_link_sent = True
-            return True
-        host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
-        if host is None:
-            return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address). Tell the person to set it there; without it there is no link to send."}
-        request["portal_host"] = host   # the only address the quotation may come back from
-        request["quote"]["agent"] = self._agent_data()   # HotelDO's «Generar cotización» asks for a name, a phone and an e-mail: the agent's own, typed by the extension in the agent's own browser (Edgar, 2026-10-30: option A)
-        try:
-            job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
-        except portal_quotes.PortalQuoteError as error:
-            return {"error": str(error)}
-        link = portal_quotes.build_open_link(host, job_id, token, request, self.base_url)
-        what = "este vuelo" if request["quote"].get("flightOnly") else "este hotel" if request["quote"].get("hotelOnly") else "este paquete"
-        intro = f"Y para la cotización de HotelDO de {what} (la página que HotelDO arma para tu cliente), toca el enlace" if after_the_text else f"Toca el enlace para que HotelDO arme su cotización de {what}"
-        self._say_as_is(intro + ". Se abre en Firefox, donde tienes tu sesión de HotelDO y la extensión de Voyage:\n" + link
-                        + "\n\nCrea la cotización en tu cuenta de HotelDO (no compra nada) y te mando aquí su enlace.")
-        self.changed = True   # a job was written: the message must not be processed twice by a hand-off
+        text, error = portal_prefetch.quote_message(self.conn, self.tenant, self.person, find, self.base_url, after_the_text=after_the_text)   # the quotation made ahead, «being prepared», or the one-tap link: decided by code
+        if text is None:
+            code, detail = error
+            if code == "no_pick":
+                return {"error": portal_packages.NO_PACKAGE_REASONS.get(detail, detail)}
+            if code == "no_host":
+                return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address). Tell the person to set it there; without it there is no link to send."}
+            return {"error": detail}
+        self._say_as_is(text)
+        self.changed = True   # a job may have been written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
         return True
 

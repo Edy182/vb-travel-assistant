@@ -108,6 +108,10 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
     if button_id == "help:upload":
         return Shortcut("upload_link")
 
+    match = re.fullmatch(r"hq:(hotel|package|flight):([1-3])", button_id)   # «Cotización N» under the options of a search (document 55): answered by code, no model
+    if match:
+        return Shortcut("quote_link", {"kind": match.group(1), "number": int(match.group(2))})
+
     match = re.fullmatch(r"upload:(\d+)", button_id)
     if match:
         return Shortcut("chat_uploaded", {"document_id": int(match.group(1))})
