@@ -823,7 +823,7 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
             found = cur.fetchone()
             number = found[0] if found else None
-    if number and not request.get("prefetch"):   # a quotation made ahead is kept, not written to the person: they get it when they ask for that option
+    if number and (not request.get("prefetch") or request.get("notify")):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
         parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
         for i, body in enumerate(parts):
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)

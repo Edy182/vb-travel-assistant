@@ -1250,8 +1250,8 @@ def test_a_quotation_made_ahead_writes_nothing_to_the_person_and_is_sent_at_once
         cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
         assert cur.fetchone()[0] == jobs_before                                                # no new job: the quotation was already there
     other = tools_for(conn, who)
-    assert other.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True                    # the third was not finished: the one-tap link, as before
-    assert "/q/" in other.verbatim[0]["body"] and "Cotización de HotelDO lista" not in other.verbatim[0]["body"]
+    assert other.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True                    # the third is still being prepared: no link to tap, it will arrive by itself
+    assert "preparando" in other.verbatim[0]["body"] and "/q/" not in other.verbatim[0]["body"]
 
 
 def test_the_quotation_made_ahead_is_found_by_what_the_option_is_not_by_its_number(conn, who):
@@ -1265,3 +1265,41 @@ def test_the_quotation_made_ahead_is_found_by_what_the_option_is_not_by_its_numb
     assert portal_prefetch.ready(conn, tenant, person, {**barato, "adults": 3}) is None                                   # another trip
     assert portal_prefetch.ready(conn, tenant, person, {**barato, "quote": {**barato["quote"], "total": 1.0}}) is None   # another price: another quotation
     assert portal_prefetch.ready(conn, tenant, person + 999, barato) is None                                              # another person's is never used
+
+
+def test_a_quotation_still_being_prepared_is_promised_and_written_to_the_person_when_it_arrives(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    caro = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Caro")
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        jobs = cur.fetchone()[0]
+    tools = tools_for(conn, who)
+    assert tools.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True
+    assert "Ya estoy preparando la cotización de HotelDO de este hotel" in tools.verbatim[0]["body"] and "/q/" not in tools.verbatim[0]["body"]
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        assert cur.fetchone()[0] == jobs                                                      # no new job: nothing for the person to tap
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key = %s", (tenant, person, f"portal_quote:{caro['job']}:0"))
+        assert cur.fetchone()[0] == 0
+    portal_quotes.receive_result(conn, caro["job"], caro["token"], {"ok": True, "quote_url": QUOTATION, "total": 20000})
+    with conn.cursor() as cur:
+        cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key = %s", (tenant, person, f"portal_quote:{caro['job']}:0"))
+        sent = cur.fetchone()
+    assert sent and "Cotización de HotelDO lista: Caro" in sent[0]["body"] and QUOTATION in sent[0]["body"]   # written to them as it arrived
+
+
+def test_a_quotation_that_failed_or_never_started_gets_the_one_tap_link_not_a_promise(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    caro = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Caro")
+    medio = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Medio")
+    portal_quotes.receive_result(conn, caro["job"], caro["token"], {"ok": False, "reason": "quote_stuck"})        # it failed: nothing is being prepared
+    tools = tools_for(conn, who)
+    assert tools.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True and "/q/" in tools.verbatim[0]["body"] and "preparando" not in tools.verbatim[0]["body"]
+    with conn.cursor() as cur:
+        cur.execute("UPDATE portal_quote_jobs SET created_at = now() - interval '11 minutes' WHERE id = %s", (medio["job"],))   # it never started: more than the wait has passed
+    conn.commit()
+    other = tools_for(conn, who)
+    assert other.hoteldo_quote_link(hotel=2)["sent_to_the_person"] is True and "/q/" in other.verbatim[0]["body"] and "preparando" not in other.verbatim[0]["body"]
+
