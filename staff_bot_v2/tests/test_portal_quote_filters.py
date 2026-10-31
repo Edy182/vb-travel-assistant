@@ -1323,7 +1323,7 @@ def test_an_option_that_was_never_made_ahead_gets_the_one_tap_link(conn, who):
     assert tools.hoteldo_quote_link(hotel=2, from_full_list=True)["sent_to_the_person"] is True                              # the full list has options that are not the top three (here: Medio, 2nd cheapest) ...
     assert "/q/" in tools.verbatim[0]["body"] or "Cotización de HotelDO lista" in tools.verbatim[0]["body"] or "preparando" in tools.verbatim[0]["body"]
     later = _search_with_version(conn, who, "0.9.6")                                                                         # an old extension: no quotations were asked for, so the one-tap link is the way
-    assert later == {"status": "received"}
+    assert later["status"] == "received" and "followups" not in later
 
 
 # --- the buttons «Cotización N» under the options, answered by code (Edgar, 2026-10-30)
@@ -1388,7 +1388,8 @@ def _search_with_version(conn, who, version):
 def test_an_extension_that_does_not_say_its_version_or_is_older_makes_no_quotations_and_no_buttons_and_is_told_once_to_update(conn, who):
     tenant, person, _ = who
     for version in (None, "", "0.9.6", "0.9.12", "garbage"):
-        assert _search_with_version(conn, who, version) == {"status": "received"}                              # nothing was promised to it
+        reply = _search_with_version(conn, who, version)
+        assert reply["status"] == "received" and "followups" not in reply                                      # nothing was promised to it
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons'", (tenant, person))
         assert cur.fetchone()[0] == 0
@@ -1449,3 +1450,18 @@ def test_a_failure_carries_what_the_page_showed_and_the_message_says_it():
     message = portal_quotes.render_result({"mode": "hotels"}, clean)
     assert message.startswith(portal_quotes.FAILURES["quote_hotel_not_found"]) and "(Lo que vi: vi 3 tarjetas, 2 con nombre: A / B  script)" in message
 
+
+def test_a_version_older_than_the_newest_signed_one_is_told_in_the_answer_and_by_whatsapp_once_and_the_newest_is_not_told_anything(conn, who):
+    from staff_bot_v2 import extension_updates
+    tenant, person, _ = who
+    (major, minor, patch), name = extension_updates.latest_version()
+    newest = f"{major}.{minor}.{patch}"
+    older = _search_with_version(conn, who, "0.9.13")                                                       # old, but able to make the quotations ahead: it gets them AND the notice
+    assert older["followups"] and older["update"] == {"version": newest, "url": f"{BASE}/extension/{name}"}
+    same = _search_with_version(conn, who, newest)
+    assert "update" not in same and same["followups"]                                                       # the newest: nothing to tell
+    ahead = _search_with_version(conn, who, f"{major}.{minor}.{patch + 1}")
+    assert "update" not in ahead                                                                           # newer than the newest signed one (a build not published yet): nothing to tell
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
+        assert cur.fetchone()[0] == 1                                                                       # once, however many searches (the 12-hour rule)

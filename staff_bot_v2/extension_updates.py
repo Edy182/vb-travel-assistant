@@ -18,6 +18,13 @@ def latest_xpi() -> str | None:
     return max(found)[1] if found else None
 
 
+def latest_version() -> tuple[tuple[int, int, int], str] | None:
+    """`((major, minor, patch), file name)` of the newest signed Firefox version, or None."""
+    name = latest_xpi()
+    found = re.search(r"(\d+)\.(\d+)\.(\d+)\.xpi$", name or "")
+    return (tuple(int(n) for n in found.groups()), name) if found else None
+
+
 def read(name: str) -> tuple[bytes, str] | None:
     """`(content, mimetype)` of the update manifest or of a signed version, `None` for anything else or a file that is not there."""
     if name == "updates.json":

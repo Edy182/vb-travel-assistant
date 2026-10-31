@@ -53,6 +53,7 @@
     try {
       const reply = await ext.runtime.sendMessage({ type: "post-result", url: request.post.url, token: request.post.token, payload });
       followups = reply && reply.ok && Array.isArray(reply.followups) ? reply.followups : [];
+      if (reply && reply.update) O.updateBanner(reply.update);   // a newer version exists: a button on the panel, which stays
       return reply && reply.ok ? "sent" : reply && reply.status === 410 ? "expired" : "refused";
     } catch (e) {
       return "failed";
