@@ -5,6 +5,7 @@ import random
 import uuid
 
 import pytest
+from psycopg.types.json import Jsonb
 from werkzeug.security import generate_password_hash
 
 from staff_bot_v2 import login_throttle, panel_auth
@@ -581,3 +582,19 @@ def test_without_the_proxy_secret_only_the_email_is_counted(panel):
         assert login_from(panel, mail("x"), "mal", ip="203.0.113.99").status_code == 401   # never 429: the address counter is off
     _, mine = door(panel.conn)
     assert login_from(panel, mine, PASSWORD, ip="203.0.113.99").status_code == 200
+
+
+def test_the_team_says_which_version_of_the_extension_each_person_used_last_and_whether_it_is_the_newest(panel):
+    from staff_bot_v2 import extension_updates
+    as_owner(panel)
+    newest = ".".join(str(n) for n in extension_updates.latest_version()[0])
+    old, current, never = (make_salesperson(panel.conn, panel.tenant) for _ in range(3))
+    with panel.conn.cursor() as cur:
+        for who, version in ((old, "0.9.1"), (current, newest)):
+            cur.execute("INSERT INTO portal_quote_jobs (tenant_id, vendedor_id, portal, request, token_hash, status, result, expires_at, received_at) VALUES (%s, %s, 'hoteldo', '{}', 'x', 'received', %s, now() + interval '1 day', now())",
+                        (panel.tenant, who, Jsonb({"ok": True, "extension": version})))
+    panel.conn.commit()
+    by_id = {row["id"]: row for row in panel.client.get("/api/crm/equipo").get_json()["equipo"]}
+    assert by_id[old]["extension"]["version"] == "0.9.1" and by_id[old]["extension"]["al_dia"] is False
+    assert by_id[current]["extension"]["version"] == newest and by_id[current]["extension"]["al_dia"] is True
+    assert by_id[never]["extension"] is None

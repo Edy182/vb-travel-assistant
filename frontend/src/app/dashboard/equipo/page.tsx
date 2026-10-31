@@ -23,6 +23,14 @@ import { SugerirContrasena } from "@/components/sugerir-contrasena";
 import { Badge } from "@/components/tremor/Badge";
 import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRoot, TableRow } from "@/components/tremor/Table";
 
+/** La versión de la extensión de su navegador, con aviso cuando no es la más nueva: es lo que le dice al dueño a quién avisarle que actualice. */
+function insigniaExtension(p: Persona) {
+  if (!p.activo || !p.extension) return null;
+  const { version, al_dia: alDia } = p.extension;
+  if (alDia === false) return <Badge variant="warning">{`Extensión ${version} · desactualizada`}</Badge>;
+  return <Badge variant="neutral">{`Extensión ${version}`}</Badge>;
+}
+
 export default function EquipoPage() {
   const { es_dueno: esDueno, is_admin: esAdmin, ver_como: verComo } = useSesion();
   const { datos: equipo, cargando, recargar } = useDatos<Persona[]>(getEquipo, []);
@@ -204,6 +212,7 @@ export default function EquipoPage() {
                       <span className="flex shrink-0 flex-col items-end gap-1">
                         {p.es_dueno && <Badge variant="neutral">Dueño</Badge>}
                         {p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}
+                        {insigniaExtension(p)}
                       </span>
                     </div>
                     <details className="mt-2">
@@ -236,7 +245,12 @@ export default function EquipoPage() {
                       <TableCell>{p.whatsapp || "—"}</TableCell>
                       <TableCell className="hidden md:table-cell">{p.acceso_panel ? p.email : p.email ? `${p.email} · sin contraseña` : "Sin acceso"}</TableCell>
                       <TableCell>{permisosDe(p)}</TableCell>
-                      <TableCell>{p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}</TableCell>
+                      <TableCell>
+                        <span className="flex flex-wrap items-center gap-1">
+                          {p.activo ? <Badge variant="success">Activo</Badge> : <Badge variant="neutral">Desactivado</Badge>}
+                          {insigniaExtension(p)}
+                        </span>
+                      </TableCell>
                       <TableCell className="text-right">{accionesDe(p, "flex justify-end gap-2")}</TableCell>
                     </TableRow>
                   ))}
