@@ -682,6 +682,16 @@
       fields.forEach((i) => { const value = agent[kindOf(i)]; if (!i.value.trim() && value) setValue(i, value); });
       await new Promise((r) => setTimeout(r, 400));
       if (fields.some((i) => !i.value.trim())) return { ok: false, reason: "quote_form_empty" };
+      // HotelDO's checkout opens the finished quotation in a NEW TAB: after the answer of its «redirectQuotation» call it runs `window.open(origin + "/quotations/<id>", "_blank")` (read in its checkout bundle, main-*.js,
+      // 2026-10-31). That call is not made by a click of the person's but by the extension's press, so the browser's pop-up blocker asks «permitir abrir una pestaña nueva» (Edgar), and the walk needs a hand. The tab is not
+      // needed (the quotation is found by its own address, below), so for the next 15 s the PAGE's own `window.open` does nothing and then comes back by itself. It is installed from an inline script in the page's world (the
+      // portal's CSP allows `unsafe-inline`), the same in Firefox, Chrome and Orion, with no browser-specific API.
+      try {
+        const stub = document.createElement("script");
+        stub.textContent = "(function(){var o=window.open;window.open=function(){return null};setTimeout(function(){window.open=o},15000)})()";
+        (document.head || document.documentElement).appendChild(stub);
+        stub.remove();
+      } catch (e) { /* the page forbids it: the browser will ask, as before */ }
       press(generate, "Generar");
       stage("quote-created");
       const url = L.quotationUrl(location.origin, path);
