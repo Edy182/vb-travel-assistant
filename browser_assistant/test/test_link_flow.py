@@ -55,15 +55,17 @@ PACKAGE = {**REQUEST, "mode": "packages"}
 
 # The package picker as the real portal has it (read 2026-10-31): every option has «Ver opciones», which opens the dialog «Selecciona tu tarifa» (cards `.cards-wrapper upselling-card`, a cross `i.modal-close`).
 _ICON = lambda kind, on: f'<i class="eva-3-icon-{kind}-filled -eva-3-icon-lg {"INCLUDED" if on else "NOT_INCLUDED"}"></i>'   # noqa: E731
-_FARE_CARDS = [("Standard", "0", (1, 0, 0)), ("Standard", "2,757", (1, 0, 1)), ("Standard", "7,002", (1, 1, 1))]
+_FARE_SETS = [[("Standard", "0", (1, 0, 0)), ("Standard", "2,757", (1, 0, 1)), ("Standard", "7,002", (1, 1, 1))],   # each flight has its OWN fares, so a read that takes the previous flight's dialog is told apart
+              [("Zero", "0", (1, 0, 0)), ("Plus", "5,178", (1, 1, 1)), ("Plus", "5,385", (1, 1, 1))]]
 PICKER_FARES = (PICKER.replace("</span></div>", "</span><a class=\"open-fares\">Ver opciones</a></div>")
                 .replace("</body>", "<div id='modal'></div><script>"
-                         "const CARDS = " + str([[n, e, list(i)] for n, e, i in _FARE_CARDS]).replace("'", '"') + ";"
+                         "const SETS = " + str([[[n, e, list(i)] for n, e, i in fares] for fares in _FARE_SETS]).replace("'", '"') + ";"
                          "const icon = (k, on) => '<i class=\"eva-3-icon-' + k + '-filled -eva-3-icon-lg ' + (on ? 'INCLUDED' : 'NOT_INCLUDED') + '\"></i>';"
-                         "document.querySelectorAll('.open-fares').forEach((a) => a.addEventListener('click', () => { setTimeout(() => {"
+                         "window.addEventListener('popstate', () => { document.querySelector('#modal').innerHTML = ''; });"
+                         "document.querySelectorAll('.open-fares').forEach((a, which) => a.addEventListener('click', () => { history.pushState(null, '', '#upselling'); const CARDS = SETS[which]; setTimeout(() => {"
                          "document.querySelector('#modal').innerHTML = '<i class=\"modal-close\"></i><div class=\"cards-wrapper\">' + CARDS.map((c, i) => '<upselling-card><div class=\"upselling-card' + (i === 0 ? ' -selected' : '') + '\">"
                          "<b>' + c[0] + '</b> <span>Cabina Económica</span> <span>+ MXN$' + c[1] + '</span> <span>Adicional por 3 personas</span>' + icon('backpack', c[2][0]) + icon('handbag', c[2][1]) + icon('suitcase', c[2][2]) + '</div></upselling-card>').join('') + '</div>';"
-                         "document.querySelector('.modal-close').addEventListener('click', () => { document.querySelector('#modal').innerHTML = ''; }); }, 300); }));"
+                         "}, 300); }));"   # the cross does nothing: only going back closes it, as on the phone
                          "</script></body>"))
 
 
@@ -256,7 +258,7 @@ def test_a_link_from_voyage_posts_what_it_read_to_voyage_with_its_token(world):
     ctx, state = world
     page = ctx.new_page()
     page.goto(voyage_link())
-    wait_overlay(page, "Los mandé a Voyage")
+    wait_overlay(page, "te llegan por WhatsApp")
     assert len(state["posted"]) == 1
     sent = state["posted"][0]
     assert sent["url"] == f"{SERVER}/api/portal-quotes/7/results" and sent["auth"] == f"Bearer {TOKEN}"
@@ -313,7 +315,7 @@ def test_a_link_built_by_the_server_with_filters_is_understood_by_the_extension(
                                            "filters": {"min_stars": 4, "all_inclusive": True, "min_rating": 9, "max_total": 40000}}, today=date(2026, 10, 28))
     page = ctx.new_page()
     page.goto(portal_quotes.build_link("t2.e-agencias.com", 7, TOKEN, request, SERVER))
-    wait_overlay(page, "Los mandé a Voyage")
+    wait_overlay(page, "te llegan por WhatsApp")
     results = [u for u in state["urls"] if "/accommodations/results/" in u]
     from urllib.parse import parse_qs, urlsplit
     asked = parse_qs(urlsplit(results[0]).query)   # the budget now goes to the portal too (hotel-only): every filter is a parameter of the address
@@ -391,8 +393,8 @@ def test_a_quotation_link_walks_the_portal_to_the_quotation_and_posts_its_addres
     assert not any(page_.evaluate("() => window.__purchased === true") for page_ in ctx.pages)      # the form's own «Comprar» was never pressed
     from staff_bot_v2 import portal_quotes   # the contract between the two sides: what the extension sent is what the server accepts
     assert portal_quotes.clean_result(sent["body"], "quote")["quote"]["url"] == f"{HOST}/quotations/{QUOTATION_ID}"
-    wait_overlay(page, "Cotización de HotelDO lista")
-    assert "Total del portal: $37,902 MXN" in overlay_text(page) and f"{HOST}/quotations/{QUOTATION_ID}" in overlay_text(page)
+    wait_overlay(page, "la cotización te llega por WhatsApp")
+    assert f"{HOST}/quotations/{QUOTATION_ID}" not in overlay_text(page) and "37,902" not in overlay_text(page)      # everything happens on WhatsApp: the panel is one line, not the quotation
 
 
 def test_a_quotation_whose_hotel_is_not_on_the_page_stops_at_once_and_says_so_to_voyage(world):
@@ -497,6 +499,7 @@ def test_a_package_whose_luggage_was_asked_reads_the_fares_of_its_flights_and_po
     options = state["posted"][0]["body"]["flight_options"]
     assert len(options) == 2 and all(o.get("fares") for o in options), [(o["price_total"], o.get("fares")) for o in options]   # the fares of each flight travel with it
     assert [f["extra"] for f in options[0]["fares"]] == [0, 2757, 7002] and options[0]["fares"][2]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]
+    assert [f["extra"] for f in options[1]["fares"]] == [0, 5178, 5385]                                                   # the second flight's own: the first one's dialog was closed (going back) before it was opened
     from staff_bot_v2 import portal_quotes
     clean = portal_quotes.clean_result(state["posted"][0]["body"])
     assert all(o.get("fares") for o in clean["flight_options"])                                                         # and the server keeps them
@@ -510,7 +513,7 @@ def test_when_the_server_says_a_newer_version_exists_the_panel_gets_a_button_wit
     state["update"] = NEW_VERSION
     page = ctx.new_page()
     page.goto(voyage_link())
-    wait_overlay(page, "Los mandé a Voyage")
+    wait_overlay(page, "te llegan por WhatsApp")
     link = page.evaluate("() => { const a = document.getElementById('voyage-overlay').shadowRoot.querySelector('.update a'); return a ? [a.href, a.textContent] : null; }")
     assert link == [NEW_VERSION["url"], "Actualizar la extensión a la versión 0.9.99"]                       # and it is still there after the panel was redrawn with the results
 
@@ -523,7 +526,7 @@ def test_an_update_notice_that_is_not_a_plain_version_with_an_address_on_voyages
         state["posted"].clear()
         page = ctx.new_page()
         page.goto(voyage_link())
-        wait_overlay(page, "Los mandé a Voyage")
+        wait_overlay(page, "te llegan por WhatsApp")
         assert page.evaluate("() => !!document.getElementById('voyage-overlay').shadowRoot.querySelector('.update')") is False, bad
         page.close()
 
