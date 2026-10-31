@@ -55,15 +55,17 @@ PACKAGE = {**REQUEST, "mode": "packages"}
 
 # The package picker as the real portal has it (read 2026-10-31): every option has «Ver opciones», which opens the dialog «Selecciona tu tarifa» (cards `.cards-wrapper upselling-card`, a cross `i.modal-close`).
 _ICON = lambda kind, on: f'<i class="eva-3-icon-{kind}-filled -eva-3-icon-lg {"INCLUDED" if on else "NOT_INCLUDED"}"></i>'   # noqa: E731
-_FARE_CARDS = [("Standard", "0", (1, 0, 0)), ("Standard", "2,757", (1, 0, 1)), ("Standard", "7,002", (1, 1, 1))]
+_FARE_SETS = [[("Standard", "0", (1, 0, 0)), ("Standard", "2,757", (1, 0, 1)), ("Standard", "7,002", (1, 1, 1))],   # each flight has its OWN fares, so a read that takes the previous flight's dialog is told apart
+              [("Zero", "0", (1, 0, 0)), ("Plus", "5,178", (1, 1, 1)), ("Plus", "5,385", (1, 1, 1))]]
 PICKER_FARES = (PICKER.replace("</span></div>", "</span><a class=\"open-fares\">Ver opciones</a></div>")
                 .replace("</body>", "<div id='modal'></div><script>"
-                         "const CARDS = " + str([[n, e, list(i)] for n, e, i in _FARE_CARDS]).replace("'", '"') + ";"
+                         "const SETS = " + str([[[n, e, list(i)] for n, e, i in fares] for fares in _FARE_SETS]).replace("'", '"') + ";"
                          "const icon = (k, on) => '<i class=\"eva-3-icon-' + k + '-filled -eva-3-icon-lg ' + (on ? 'INCLUDED' : 'NOT_INCLUDED') + '\"></i>';"
-                         "document.querySelectorAll('.open-fares').forEach((a) => a.addEventListener('click', () => { setTimeout(() => {"
+                         "window.addEventListener('popstate', () => { document.querySelector('#modal').innerHTML = ''; });"
+                         "document.querySelectorAll('.open-fares').forEach((a, which) => a.addEventListener('click', () => { history.pushState(null, '', '#upselling'); const CARDS = SETS[which]; setTimeout(() => {"
                          "document.querySelector('#modal').innerHTML = '<i class=\"modal-close\"></i><div class=\"cards-wrapper\">' + CARDS.map((c, i) => '<upselling-card><div class=\"upselling-card' + (i === 0 ? ' -selected' : '') + '\">"
                          "<b>' + c[0] + '</b> <span>Cabina Económica</span> <span>+ MXN$' + c[1] + '</span> <span>Adicional por 3 personas</span>' + icon('backpack', c[2][0]) + icon('handbag', c[2][1]) + icon('suitcase', c[2][2]) + '</div></upselling-card>').join('') + '</div>';"
-                         "document.querySelector('.modal-close').addEventListener('click', () => { document.querySelector('#modal').innerHTML = ''; }); }, 300); }));"
+                         "}, 300); }));"   # the cross does nothing: only going back closes it, as on the phone
                          "</script></body>"))
 
 
@@ -497,6 +499,7 @@ def test_a_package_whose_luggage_was_asked_reads_the_fares_of_its_flights_and_po
     options = state["posted"][0]["body"]["flight_options"]
     assert len(options) == 2 and all(o.get("fares") for o in options), [(o["price_total"], o.get("fares")) for o in options]   # the fares of each flight travel with it
     assert [f["extra"] for f in options[0]["fares"]] == [0, 2757, 7002] and options[0]["fares"][2]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]
+    assert [f["extra"] for f in options[1]["fares"]] == [0, 5178, 5385]                                                   # the second flight's own: the first one's dialog was closed (going back) before it was opened
     from staff_bot_v2 import portal_quotes
     clean = portal_quotes.clean_result(state["posted"][0]["body"])
     assert all(o.get("fares") for o in clean["flight_options"])                                                         # and the server keeps them

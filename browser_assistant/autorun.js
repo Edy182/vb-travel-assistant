@@ -273,7 +273,7 @@
   // fare dialog of each flight (document 55, Edgar 2026-10-31). When the luggage was asked for, the cheapest FARE_CANDIDATES flights that do not already have it on every leg have their fares read there (the dialog is
   // opened and closed, nothing is selected or continued) and the server prices the cheapest fare that has it. HEURISTIC, not measured: six candidates (about 4 s each); what would replace it: how many flights the
   // three options of a search actually come from.
-  const FARE_CANDIDATES = 6;
+  const FARE_CANDIDATES = 8;   // read live on the phone: about 4 s each (the dialog opens in under 2 s and takes up to 2.5 s to close); the first ones are often flights from Toluca, which the airports rule then leaves out
   const LUGGAGE_NAME = { carry_on: "Equipaje de mano", checked: "Equipaje documentado" };
   async function attachFares(flights, query) {
     const kind = query && Array.isArray(query.baggage) ? query.baggage[0] : null;
