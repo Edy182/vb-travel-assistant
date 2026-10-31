@@ -53,6 +53,19 @@ PICKER = ("<html><body><label><input type='checkbox' name='inline-filters-stops'
           "<script>document.querySelectorAll('input').forEach(i => i.addEventListener('change', () => document.body.appendChild(document.createElement('i'))))</script></body></html>")
 PACKAGE = {**REQUEST, "mode": "packages"}
 
+# The package picker as the real portal has it (read 2026-10-31): every option has «Ver opciones», which opens the dialog «Selecciona tu tarifa» (cards `.cards-wrapper upselling-card`, a cross `i.modal-close`).
+_ICON = lambda kind, on: f'<i class="eva-3-icon-{kind}-filled -eva-3-icon-lg {"INCLUDED" if on else "NOT_INCLUDED"}"></i>'   # noqa: E731
+_FARE_CARDS = [("Standard", "0", (1, 0, 0)), ("Standard", "2,757", (1, 0, 1)), ("Standard", "7,002", (1, 1, 1))]
+PICKER_FARES = (PICKER.replace("</span></div>", "</span><a class=\"open-fares\">Ver opciones</a></div>")
+                .replace("</body>", "<div id='modal'></div><script>"
+                         "const CARDS = " + str([[n, e, list(i)] for n, e, i in _FARE_CARDS]).replace("'", '"') + ";"
+                         "const icon = (k, on) => '<i class=\"eva-3-icon-' + k + '-filled -eva-3-icon-lg ' + (on ? 'INCLUDED' : 'NOT_INCLUDED') + '\"></i>';"
+                         "document.querySelectorAll('.open-fares').forEach((a) => a.addEventListener('click', () => { setTimeout(() => {"
+                         "document.querySelector('#modal').innerHTML = '<i class=\"modal-close\"></i><div class=\"cards-wrapper\">' + CARDS.map((c, i) => '<upselling-card><div class=\"upselling-card' + (i === 0 ? ' -selected' : '') + '\">"
+                         "<b>' + c[0] + '</b> <span>Cabina Económica</span> <span>+ MXN$' + c[1] + '</span> <span>Adicional por 3 personas</span>' + icon('backpack', c[2][0]) + icon('handbag', c[2][1]) + icon('suitcase', c[2][2]) + '</div></upselling-card>').join('') + '</div>';"
+                         "document.querySelector('.modal-close').addEventListener('click', () => { document.querySelector('#modal').innerHTML = ''; }); }, 300); }));"
+                         "</script></body>"))
+
 
 QUOTATION_ID = "PRb77237f1bbd242f2b2ca1c753aa72cec29888675"
 _GO = lambda path: f"onclick=\"location.href='{path}'\""   # noqa: E731  (the portal changes page when a button is pressed)
@@ -154,7 +167,7 @@ def world():
                 header_less = re.sub(r'<div class="route">.*?</div>\n', "", PACKAGE_RESULTS)   # a results page whose flight header is not there (seen on 2026-10-28)
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=header_less if state.get("no_header") else PACKAGE_RESULTS)
             elif path_.startswith("/trip/flight/"):
-                picker = "<html><body>nada</body></html>" if state.get("picker_empty") else PICKER.replace("cluster-container COMMON", "cluster-container SELECTED", 1) if state.get("no_header") else PICKER
+                picker = "<html><body>nada</body></html>" if state.get("picker_empty") else PICKER_FARES if state.get("picker_fares") else PICKER.replace("cluster-container COMMON", "cluster-container SELECTED", 1) if state.get("no_header") else PICKER
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=picker)
             elif path_.startswith("/shop/flights/results/"):   # a flight search: the options and, per option, the fare dialog
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{FARES_PAGE}<script>{FARES_SCRIPT}</script></body></html>")
@@ -470,3 +483,19 @@ def test_a_search_whose_answer_carries_quotations_makes_them_one_after_the_other
     assert state["posted"][0]["body"]["ok"] is True and all(p["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 4602} for p in state["posted"][1:])
     assert not any("#v=" in u and "/q/" in u for u in state["urls"])
     assert sum("/suggestions" in u for u in state["urls"]) == 1                                         # the destination was resolved once, by the first search: the quotations went back to its list, they did not search again
+
+
+def test_a_package_whose_luggage_was_asked_reads_the_fares_of_its_flights_and_posts_them_with_the_options(world):
+    ctx, state = world
+    state["picker_fares"] = True
+    page = ctx.new_page()
+    page.goto(link({**PACKAGE, "job": 8, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/8/results", "flightQuery": {"baggage": ["carry_on"]}}))
+    wait_posted(page, state, 90000)
+    assert len(state["posted"]) == 1, overlay_text(page)
+    options = state["posted"][0]["body"]["flight_options"]
+    assert len(options) == 2 and all(o.get("fares") for o in options), [(o["price_total"], o.get("fares")) for o in options]   # the fares of each flight travel with it
+    assert [f["extra"] for f in options[0]["fares"]] == [0, 2757, 7002] and options[0]["fares"][2]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]
+    from staff_bot_v2 import portal_quotes
+    clean = portal_quotes.clean_result(state["posted"][0]["body"])
+    assert all(o.get("fares") for o in clean["flight_options"])                                                         # and the server keeps them
+

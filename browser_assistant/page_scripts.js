@@ -263,7 +263,10 @@
     };
     stage("reading-the-fares");
     const items = [];
-    const take = () => cardsOf().forEach((c) => { const item = readCard(c); if (item.name && !items.some((x) => x.name === item.name)) items.push(item); });
+    // A fare is told apart by its name, its extra and its luggage, not by its name alone: in a PACKAGE's dialog every fare card is called «Standard» (read on 2026-10-31: +0, +2,757 and +7,002), and deduplicating by
+    // name kept only the first, so the fare with the carry-on was never seen and «con equipaje de mano» was answered «ningún vuelo cumple».
+    const sameFare = (a, b) => a.name === b.name && a.extra === b.extra && a.baggage.join("+") === b.baggage.join("+");
+    const take = () => cardsOf().forEach((c) => { const item = readCard(c); if (item.name && !items.some((x) => sameFare(x, item))) items.push(item); });
     take();
     const navs = document.querySelectorAll(".eva-3-nav-slider");
     const next = navs[navs.length - 1];
