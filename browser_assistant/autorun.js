@@ -110,6 +110,9 @@
       return "";
     }
   };
+  // What the panel shows when Voyage has the result (Edgar, 2026-10-31: everything happens on WhatsApp, so the lists of options and the quotation's text are gone from the screen): one line. The full panel
+  // (options, message to copy) is only the fallback for a result that could NOT be sent.
+  const done = async (text) => O.status(text + await backNote());
   const fail = async (text, reason, detail) => {
     await ext.storage.local.remove("job");
     const sent = await report({ ok: false, reason: reason || "error", ...(detail ? { detail: String(detail).slice(0, 700) } : {}) });
@@ -163,7 +166,8 @@
         await ext.storage.local.remove("job");
         const sent = await report({ ok: true, quote_url: out.quote_url, total });
         if (job.fromQueue) { await nextInQueue(sent !== "sent"); return; }   // one of the three made ahead: nothing to show, the next one starts
-        O.quote({ url: out.quote_url, total, expected: request.quote.total, currency: request.quote.currency }, sent === "sent" ? "Se la mandé a Voyage: te llega por WhatsApp." : notSent(sent, "No pude mandarla a Voyage; copia el enlace de aquí."));
+        if (sent === "sent") await done("Listo: la cotización te llega por WhatsApp.");
+        else O.quote({ url: out.quote_url, total, expected: request.quote.total, currency: request.quote.currency }, notSent(sent, "No pude mandarla a Voyage; copia el enlace de aquí."));
         return;
       }
       O.status(QUOTE_WORDS[out.step] || "Siguiendo…");
@@ -209,26 +213,31 @@
         return;
       }
       const sentFares = await report({ ok: true, hotels: [], flight: [], fares: fares.fares });
-      O.fares({ request, fares: fares.fares }, sentFares === "sent" ? "Las mandé a Voyage: te llegan por WhatsApp." : notSent(sentFares, "No pude mandarlas a Voyage."));
+      if (sentFares === "sent") await done("Listo: las tarifas te llegan por WhatsApp.");
+      else O.fares({ request, fares: fares.fares }, notSent(sentFares, "No pude mandarlas a Voyage."));
       return;
     }
     if (request.mode === "flights") {
       await attachFares(out.flights, request.query);
       const sentFlights = await report({ ok: true, hotels: [], flight: [], flights: out.flights });
-      O.flights({ request, flights: out.flights }, sentFlights === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sentFlights, "No pude mandarlos a Voyage."));
-      if (sentFlights === "sent") await startQueue();
+      if (sentFlights === "sent") { await done("Listo: los vuelos te llegan por WhatsApp."); await startQueue(); }
+      else O.flights({ request, flights: out.flights }, notSent(sentFlights, "No pude mandarlos a Voyage."));
       return;
     }
     const hotels = out.hotels.slice().sort((a, b) => a.price_client - b.price_client);
     const sent = await report({ ok: true, hotels, flight: out.flight || [] });
-    O.results({
-      request: { ...request, destinationShown: job.destinationShown || request.destination },
-      url: location.pathname,
-      hotels,
-      flight: out.flight || [],
-      flight_debug: out.flight_debug,
-    }, sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."));
-    if (sent === "sent") await startQueue();
+    if (sent === "sent") {
+      await done("Listo: las opciones te llegan por WhatsApp.");
+      await startQueue();
+    } else {
+      O.results({
+        request: { ...request, destinationShown: job.destinationShown || request.destination },
+        url: location.pathname,
+        hotels,
+        flight: out.flight || [],
+        flight_debug: out.flight_debug,
+      }, notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."));
+    }
   }
 
   async function startSearch() {
@@ -271,11 +280,15 @@
     const payload = { ok: true, hotels: partial.hotels, flight: partial.flight };
     if (flights && flights.length) { payload.flight_options = flights; payload.base_hotel = partial.baseHotel; }
     const sent = await report(payload);
-    O.results({
-      request: { ...request, destinationShown: job.destinationShown || request.destination },
-      url: location.pathname, hotels: partial.hotels, flight: partial.flight, flight_debug: partial.flight_debug,
-    }, [sent === "sent" ? "Los mandé a Voyage: te llegan por WhatsApp." : notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."), note || ""].filter(Boolean).join(" "));
-    if (sent === "sent") await startQueue();
+    if (sent === "sent") {
+      await done("Listo: las opciones te llegan por WhatsApp." + (note ? " " + note : ""));
+      await startQueue();
+    } else {
+      O.results({
+        request: { ...request, destinationShown: job.destinationShown || request.destination },
+        url: location.pathname, hotels: partial.hotels, flight: partial.flight, flight_debug: partial.flight_debug,
+      }, [notSent(sent, "No pude mandarlos a Voyage; puedes copiar el mensaje de aquí."), note || ""].filter(Boolean).join(" "));
+    }
   }
 
   // «Con equipaje de mano» (or documentado) always exists, at a price: the flights as the portal lists them have the luggage on the outbound only or not at all, and the way to have it on the whole trip is the

@@ -582,3 +582,7 @@ was priced with the reference flight): that is exactly what the ⚠️ is for.
 
 **Not run:** a whole search on the phone with 0.9.23. Whether the cheapest fare with the carry-on covers both legs of a two-airline combination is still the dialog's own claim (it lists the luggage per fare, not per leg).
 
+
+## The panel is one line when Voyage has the result (2026-10-31, extension 0.9.25)
+
+Edgar: everything happens on WhatsApp, so the pink panel with the options, the flights, the fares and the quotation's text on the portal's page no longer makes sense (and its wording was out of date). **Changed:** when the result was **sent** to Voyage the panel shows one line («Listo: … te llega por WhatsApp.», plus «Ya puedes salir de esta pantalla.» when the soft tone is running). The full panel (options, the message to copy, the quotation's address) stays **only as the fallback** for a result that could not be sent (no connection, link expired). Errors and what needs the person (sign in, verification) are unchanged. **Tests:** the link-flow tests now expect the one line and that neither the quotation's address nor its total is on the panel. **Not run:** on the phone.
