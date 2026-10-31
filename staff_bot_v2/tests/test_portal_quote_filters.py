@@ -1331,15 +1331,40 @@ def test_an_option_that_was_never_made_ahead_gets_the_one_tap_link(conn, who):
 
 # --- the buttons «Cotización N» under the options, answered by code (Edgar, 2026-10-30)
 
-def test_the_options_of_a_search_come_with_a_button_for_each_quotation_being_made(conn, who):
+def _last_buttons(conn, tenant, person):
+    with conn.cursor() as cur:
+        cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons' ORDER BY id DESC LIMIT 1", (tenant, person))
+        row = cur.fetchone()
+    return row[0] if row else None
+
+
+def test_the_buttons_of_the_quotations_come_only_when_every_one_of_them_has_settled_and_only_for_those_that_were_made(conn, who):
+    """Edgar, 2026-10-31: the options go out at once; the buttons wait until the three quotations made ahead are done, so a tap is always answered at once (never «la estoy preparando»)."""
     tenant, person, _ = who
     reply = _hotel_search_with_followups(conn, who)
-    assert len(reply["followups"]) == 3
-    with conn.cursor() as cur:
-        cur.execute("SELECT type, body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY id DESC LIMIT 1", (tenant, person))
-        kind, body = cur.fetchone()
-    assert kind == "buttons" and [b["id"] for b in body["buttons"]] == ["hq:hotel:1", "hq:hotel:2", "hq:hotel:3"] and [b["label"] for b in body["buttons"]] == ["Cotización 1", "Cotización 2", "Cotización 3"]
+    jobs = {j["quote"]["hotel"]: j for j in map(_decode_fragment, reply["followups"])}
+    assert len(jobs) == 3 and _last_buttons(conn, tenant, person) is None                       # right after the search: no buttons yet
+    portal_quotes.receive_result(conn, jobs["Barato"]["job"], jobs["Barato"]["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800}, base_url=BASE)
+    portal_quotes.receive_result(conn, jobs["Medio"]["job"], jobs["Medio"]["token"], {"ok": True, "quote_url": QUOTATION, "total": 9000}, base_url=BASE)
+    assert _last_buttons(conn, tenant, person) is None                                          # two of three: still waiting
+    first = portal_quotes.receive_result(conn, jobs["Caro"]["job"], jobs["Caro"]["token"], {"ok": False, "reason": "quote_stuck"}, base_url=BASE)
+    assert first["followups"] and _last_buttons(conn, tenant, person) is None                   # failed once: a second try is pending, so not yet
+    again = _decode_fragment(first["followups"][0])
+    portal_quotes.receive_result(conn, again["job"], again["token"], {"ok": False, "reason": "quote_stuck"}, base_url=BASE)
+    body = _last_buttons(conn, tenant, person)                                                  # it gave up: every one settled; the buttons are for the two that were made
+    assert [b["id"] for b in body["buttons"]] == ["hq:hotel:1", "hq:hotel:2"] and [b["label"] for b in body["buttons"]] == ["Cotización 1", "Cotización 2"]
     assert len(body["body"]) <= 1024 and all(len(b["label"]) <= 20 for b in body["buttons"])
+
+
+def test_all_three_quotations_made_give_all_three_buttons_once(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    for job in map(_decode_fragment, reply["followups"]):
+        portal_quotes.receive_result(conn, job["job"], job["token"], {"ok": True, "quote_url": QUOTATION, "total": job["quote"]["total"]}, base_url=BASE)
+    assert [b["id"] for b in _last_buttons(conn, tenant, person)["buttons"]] == ["hq:hotel:1", "hq:hotel:2", "hq:hotel:3"]
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons'", (tenant, person))
+        assert cur.fetchone()[0] == 1
 
 
 def test_a_tap_on_the_button_is_a_shortcut_that_names_the_kind_and_the_number_and_any_other_id_of_the_family_is_stale():

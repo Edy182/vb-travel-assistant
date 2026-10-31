@@ -242,12 +242,31 @@ def warn_if_behind(conn, tenant_id: int, person_id: int, base_url: str) -> None:
         enqueue_update_note(conn, tenant_id, person_id, number, base_url, row[0])
 
 
-def enqueue_buttons(conn, tenant_id: int, person_id: int, number: str, mode: str, count: int, search_job: int) -> None:
+def buttons_when_ready(conn, tenant_id: int, person_id: int, number: str, search_job: int) -> None:
+    """The buttons «Cotización 1/2/3» go out only when every quotation made ahead for that search has settled (Edgar, 2026-10-31): the options were already sent at once, and a tap on a button is then answered at
+    once, never with «la estoy preparando». Called after each quotation made ahead is received. A button is only for an option whose quotation was made; one that failed has none (it can still be asked for by
+    typing, and gets the one-tap link). Sent once per search (the key). If the browser stops mid-way (the tab is closed), the buttons never come: asking by typing still works."""
+    with conn.cursor() as cur:
+        cur.execute("""SELECT request->'prefetch'->>'number', status, coalesce((result->>'ok')::boolean, false), expires_at FROM portal_quote_jobs
+                       WHERE tenant_id = %s AND vendedor_id = %s AND request->'prefetch'->>'search' = %s""", (tenant_id, person_id, str(search_job)))
+        rows = cur.fetchall()
+        cur.execute("SELECT request->>'mode' FROM portal_quote_jobs WHERE id = %s AND tenant_id = %s", (search_job, tenant_id))
+        mode = (cur.fetchone() or [None])[0]
+    now = datetime.now(timezone.utc)
+    if not rows or any(status == "link_sent" and expires > now for _n, status, _ok, expires in rows):
+        return   # some quotation is still being made (or about to be tried again): not yet
+    made = sorted({int(n) for n, status, ok, _e in rows if status == "received" and ok and n})
+    if made:
+        enqueue_buttons(conn, tenant_id, person_id, number, mode, made, search_job)
+
+
+def enqueue_buttons(conn, tenant_id: int, person_id: int, number: str, mode: str, numbers: list[int], search_job: int) -> None:
     """Under the options of a search: one button per option that has its quotation made ahead (at most three, WhatsApp's limit). A tap is answered by code (`button_reply`)."""
     kind = BUTTON_KIND.get(mode)
-    if not kind or not 1 <= count <= TOP:
+    numbers = [n for n in numbers if 1 <= n <= TOP]
+    if not kind or not numbers:
         return
     from staff_bot_v2 import outbound
-    body = {"body": "¿Quieres la cotización de HotelDO de alguna? Toca el botón.", "buttons": [{"id": f"hq:{kind}:{i}", "label": f"Cotización {i}"} for i in range(1, count + 1)]}
+    body = {"body": "¿Quieres la cotización de HotelDO de alguna? Toca el botón.", "buttons": [{"id": f"hq:{kind}:{i}", "label": f"Cotización {i}"} for i in numbers]}
     outbound.enqueue_message(conn, tenant_id, person_id, number, "buttons", body, sort_order=50, idempotency_key=f"portal_quote_buttons:{search_job}", commit=True)
 
