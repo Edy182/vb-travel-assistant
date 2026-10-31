@@ -115,13 +115,12 @@
   // What the panel shows when Voyage has the result (Edgar, 2026-10-31: everything happens on WhatsApp, so the lists of options and the quotation's text are gone from the screen): one line. The full panel
   // (options, message to copy) is only the fallback for a result that could NOT be sent.
   const done = async (text) => O.status(text + await backNote());
-  // The version and the state of the background tone, always on the panel (see `Awake` in background.js): «activo», or why not («no disponible en este navegador», or the error the browser gave).
+  // As soon as the background tone is running (see `Awake` in background.js) the person is told they can leave: not at the end of the walk (Edgar, 2026-10-31). Nothing is written while it is not (the version and the
+  // state of the tone stay in storage and in the team page of the panel, not on this one).
   const showAwake = async () => {
     try {
       const got = await ext.storage.local.get("awake");
-      const awake = got.awake;
-      const state = awake && awake.worked ? "segundo plano: activo" : awake && awake.error ? `segundo plano: no disponible (${awake.error})` : awake ? "segundo plano: iniciando" : "segundo plano: no disponible en este navegador";
-      O.footer(`Extensión ${ext.runtime.getManifest().version} · ${state}`);
+      O.footer(got.awake && got.awake.worked ? "Ya puedes salir de esta pantalla: sigo trabajando en segundo plano." : "");
     } catch (e) { /* the line is a help, never a stop */ }
   };
   ext.storage.onChanged.addListener((changes, area) => { if (area === "local" && changes.awake) showAwake(); });

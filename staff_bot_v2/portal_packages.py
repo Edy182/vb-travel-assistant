@@ -259,7 +259,9 @@ def render_curated_hotels(request: dict, result: dict, picks: list[dict]) -> str
     return _joined(*curated_hotels_parts(request, result, picks))
 
 
-def _relaxed_note(request: dict) -> str:
+def _relaxed_note(request: dict, result: dict | None = None) -> str:
+    if result is not None and not result.get("flight") and not result.get("flight_options"):   # the portal showed no flight at all (seen on 2026-10-31: the picker came up empty): that is not «no flight meets what you asked»
+        return "⚠️ No pude leer los vuelos de HotelDO esta vez (el portal no los mostró): los precios incluyen vuelo, pero no sé cuál ni si lleva lo que pediste. Búscalo otra vez en unos minutos."
     flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
     asked = pq.describe_flight_filters(flight_filters) if flight_filters else f"salir de {fmt.asked_airports(request)[1]} y regresar a esa ciudad"
     return f"⚠️ Ningún vuelo del portal cumple lo que pediste ({asked}): estos paquetes usan los vuelos que sí hay."
@@ -315,7 +317,7 @@ def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[
     if request.get("filters"):
         head.append(f"Filtros: {pq.describe_all_filters(request['filters'])}.")
     if picks and picks[0].get("relaxed"):
-        head.append(_relaxed_note(request))
+        head.append(_relaxed_note(request, result))
     blocks = []
     for i, pick in enumerate(picks, start=1):
         block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
