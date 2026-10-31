@@ -682,6 +682,21 @@
       fields.forEach((i) => { const value = agent[kindOf(i)]; if (!i.value.trim() && value) setValue(i, value); });
       await new Promise((r) => setTimeout(r, 400));
       if (fields.some((i) => !i.value.trim())) return { ok: false, reason: "quote_form_empty" };
+      // HotelDO opens the finished quotation in a NEW TAB with `window.open`, and the click that causes it is the extension's, not the person's: Firefox asks «permitir abrir una pestaña nueva» (Edgar, 2026-10-31),
+      // which makes the walk need a hand. The tab is not needed (the quotation is found by its own address, below), so for this one press the page's `window.open` does nothing. Firefox only (the page's own object
+      // is reached through `wrappedJSObject`); elsewhere it is left alone. Restored as soon as the answer is known. NOT verified on the live portal: if HotelDO opens the tab another way (a link with a target) this does nothing.
+      const restoreOpen = (() => {
+        try {
+          const page = window.wrappedJSObject;
+          if (!page || typeof exportFunction !== "function") return null;
+          const original = page.open;
+          page.open = exportFunction(function () { return null; }, page);
+          return () => { try { page.open = original; } catch (e) { /* the page is gone */ } };
+        } catch (e) {
+          return null;
+        }
+      })();
+      const finish = (answer) => { if (restoreOpen) restoreOpen(); return answer; };
       press(generate, "Generar");
       stage("quote-created");
       const url = L.quotationUrl(location.origin, path);
@@ -698,8 +713,8 @@
       const end = Date.now() + 25000;
       for (;;) {
         await new Promise((r) => setTimeout(r, 1200));
-        if (await exists()) return { ok: true, step: "quote", done: true, quote_url: url };
-        if (Date.now() > end) return { ok: false, reason: "quote_not_created" };
+        if (await exists()) return finish({ ok: true, step: "quote", done: true, quote_url: url });
+        if (Date.now() > end) return finish({ ok: false, reason: "quote_not_created" });
       }
     }
     return { ok: false, reason: "wrong_page", url: path.slice(0, 60) };
