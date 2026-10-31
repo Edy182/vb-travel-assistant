@@ -107,6 +107,21 @@ const Awake = (() => {
   return { sync };
 })();
 
+// The config of selectors (document 55): fetched from Voyage's own server only, from a portal tab's request, kept in storage with its time; the page scripts clean it again before using it.
+ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.type !== "refresh-config") return false;
+  const fromPortal = !!(sender && sender.tab && /^https:\/\/[a-z0-9-]+\.e-agencias\.com\//.test(sender.tab.url || ""));
+  if (!fromPortal) { sendResponse({ ok: false }); return false; }
+  fetch(VoyageLib.CALLBACK_ORIGINS[0] + "/extension/config.json", { cache: "no-store" })
+    .then((r) => (r.ok ? r.text() : Promise.reject(new Error("status " + r.status))))
+    .then((text) => {
+      if (text.length > 20000) throw new Error("too big");
+      return ext.storage.local.set({ config: { at: Date.now(), raw: JSON.parse(text) } });
+    })
+    .then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+  return true;
+});
+
 // Posts a result to Voyage. Only a portal tab may ask, and only for the results route of a job on Voyage's own server
 // (the allowlist is `VoyageLib.allowedCallback`; the manifest's host permission is the second lock).
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {

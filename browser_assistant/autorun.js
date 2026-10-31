@@ -33,6 +33,8 @@
     await ext.storage.local.remove("queue");   // its head is no longer usable: the rest would wait for nothing
   }
 
+  await L.loadConfig(ext, Date.now());   // the server's selectors for the portal's structure, if it published any (otherwise the built-in ones)
+
   let job = stored.job;
   if (stored.pendingLink) {
     await ext.storage.local.remove("pendingLink");

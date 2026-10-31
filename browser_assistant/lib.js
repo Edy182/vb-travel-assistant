@@ -230,6 +230,56 @@
     { label: "Generar", path: /^\/checkout\/[A-Za-z0-9]+\/(form|step\/pivot)$/ },
   ];
 
+  // The selectors the page scripts use to find the portal's own structure (its cards, its fare dialog, its loader, its verification frame). They are DATA, not code: when HotelDO renames a class the server can
+  // publish the new selector (`/extension/config.json`, document 55) and every installed copy follows without a new version of the extension (the browsers' stores allow remote configuration, never remote code).
+  // The remote data can ONLY replace a selector named here with another selector: it can add no action, no button label and no path, so it can never widen what the extension presses (`CLICKS` below stays in code).
+  const SELECTOR_DEFAULTS = {
+    hotelCard: ".accommodation-cluster, .results-cluster-container",
+    flightCard: ".cluster-container",
+    flightBuy: "buy-button a",
+    flightTotal: '[data-sfa-id^="total-desglose"]',
+    fareCard: ".cards-wrapper upselling-card",
+    fareSelected: ".upselling-card.-selected",
+    fareNav: ".eva-3-nav-slider",
+    dialogClose: "i.modal-close",
+    loader: ".loader-modal-content, .eva-3-loader, .spinner-circle",
+    captcha: 'iframe[src*="captcha-delivery.com"]',
+  };
+  let selectorOverrides = {};
+  function sel(name) {
+    return selectorOverrides[name] || SELECTOR_DEFAULTS[name];
+  }
+  // What a remote config may say: `{ selectors: { <known name>: "<css selector>" } }`. Anything else is dropped; a selector must be short, made of selector characters only and accepted by the browser.
+  function cleanConfig(raw, doc) {
+    const out = { selectors: {} };
+    const given = raw && typeof raw === "object" && raw.selectors && typeof raw.selectors === "object" ? raw.selectors : {};
+    for (const name of Object.keys(SELECTOR_DEFAULTS)) {
+      const value = given[name];
+      if (typeof value !== "string" || value.length < 1 || value.length > 200 || !/^[A-Za-z0-9_\-\s.,#:^$*=\[\]()"'>+~|\\]+$/.test(value)) continue;
+      try { if (doc) doc.createDocumentFragment().querySelector(value); } catch (e) { continue; }
+      out.selectors[name] = value;
+    }
+    return out;
+  }
+  function applyConfig(raw, doc) {
+    selectorOverrides = cleanConfig(raw, doc || (typeof document !== "undefined" ? document : null)).selectors;
+    return selectorOverrides;
+  }
+  // Asks the background for the config (at most once an hour, kept in storage) and applies it. Never a reason to stop: without an answer the built-in selectors are used.
+  async function loadConfig(ext, now) {
+    try {
+      const stored = await ext.storage.local.get("config");
+      let config = stored.config;
+      if (!config || !(now - (config.at || 0) < 60 * 60 * 1000)) {
+        await Promise.race([ext.runtime.sendMessage({ type: "refresh-config" }), new Promise((resolve) => setTimeout(resolve, 4000))]);
+        config = (await ext.storage.local.get("config")).config || config;
+      }
+      return applyConfig(config && config.raw);
+    } catch (e) {
+      return applyConfig(null);
+    }
+  }
+
   function clickAllowed(label, pathname) {
     return CLICKS.some((c) => c.label === label && c.path.test(pathname || ""));
   }
@@ -384,7 +434,7 @@
     return !!(job && now - (job.at || 0) < WALK_TTL_MS) || !!(queue && Array.isArray(queue.items) && queue.items.length && now - (queue.at || 0) < WALK_TTL_MS);
   }
 
-  const api = { walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { sel, cleanConfig, applyConfig, loadConfig, SELECTOR_DEFAULTS, walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

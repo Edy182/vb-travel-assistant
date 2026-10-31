@@ -27,7 +27,7 @@ def latest_version() -> tuple[tuple[int, int, int], str] | None:
 
 def read(name: str) -> tuple[bytes, str] | None:
     """`(content, mimetype)` of the update manifest or of a signed version, `None` for anything else or a file that is not there."""
-    if name == "updates.json":
+    if name in ("updates.json", "config.json"):   # config.json: the selectors of the portal's structure that every installed copy follows (document 55)
         path, mime = SIGNED_DIR / name, "application/json"
     elif XPI_NAME.fullmatch(name):
         path, mime = SIGNED_DIR / name, "application/x-xpinstall"

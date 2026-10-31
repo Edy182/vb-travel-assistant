@@ -186,3 +186,15 @@ test("a walk is active while a job or a queue was touched in the last half hour"
   assert.strictEqual(L.walkActive({ queue: { items: ["a"], at: now - 1000 } }, now), true);
   assert.strictEqual(L.walkActive({ queue: { items: [], at: now } }, now), false);
 });
+
+test("the remote config can only replace a known selector with a well-formed one", () => {
+  assert.strictEqual(L.sel("flightCard"), ".cluster-container");
+  const cleaned = L.cleanConfig({ selectors: { flightCard: ".vuelo-card", nope: ".x", hotelCard: 5, loader: "a".repeat(201), dialogClose: "i.close <script>", fareNav: ".nav-new, .nav-old" }, actions: ["Comprar"], labels: { next: "Pagar" } });
+  assert.deepStrictEqual(cleaned, { selectors: { flightCard: ".vuelo-card", fareNav: ".nav-new, .nav-old" } });   // unknown names, wrong types, too long, and odd characters are dropped; actions and labels do not exist
+  assert.deepStrictEqual(L.cleanConfig(null), { selectors: {} });
+  L.applyConfig({ selectors: { flightCard: ".vuelo-card" } });
+  assert.strictEqual(L.sel("flightCard"), ".vuelo-card");
+  assert.strictEqual(L.sel("hotelCard"), L.SELECTOR_DEFAULTS.hotelCard);
+  L.applyConfig({});   // an empty config (the server's kill switch) goes back to the built-in ones
+  assert.strictEqual(L.sel("flightCard"), ".cluster-container");
+});

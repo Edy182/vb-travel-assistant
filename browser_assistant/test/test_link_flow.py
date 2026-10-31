@@ -180,6 +180,9 @@ def world():
 
         def voyage(route):
             req = route.request
+            if req.url.endswith("/extension/config.json"):   # the selectors the server publishes: not a result; a test can set state["config"]
+                state["config_asked"] = state.get("config_asked", 0) + 1
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps(state.get("config", {"selectors": {}})))
             state["posted"].append({"url": req.url, "auth": req.headers.get("authorization"), "body": req.post_data_json if req.post_data else None})
             reply = {"status": "received"}
             if state.get("update"):   # the server says a newer version exists

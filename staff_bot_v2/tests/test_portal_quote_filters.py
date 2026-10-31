@@ -1486,3 +1486,9 @@ def test_the_version_of_the_extension_that_answered_is_kept_with_the_result(conn
         cur.execute("SELECT result->>'extension' FROM portal_quote_jobs WHERE id = %s", (job_id,))
         assert cur.fetchone()[0] == "0.9.28"
 
+
+def test_the_server_publishes_the_selector_config_and_it_ships_empty():
+    from staff_bot_v2 import extension_updates
+    content, mime = extension_updates.read("config.json")
+    assert mime == "application/json" and json.loads(content) == {"selectors": {}}      # empty: every copy uses its built-in selectors until one is published here
+
