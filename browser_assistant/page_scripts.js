@@ -490,13 +490,25 @@
         still = cards().length === seen ? still + 1 : 0;
         seen = cards().length;
       }
-      const button = card && buttonsLabeled("Ver detalle", card)[0];
+      // The card is found by its name; what opens its page is, on the desktop layout, a button «Ver detalle». The phone layout may not have it (2026-10-31: the hotel WAS among the cards the extension listed and the walk still
+      // said «no encontré ese hotel», on Edgar's and on Gisela's phone, never on a desktop): then, in this order, any visible control of the card that says detail / offer, and the card's own name, which is what a person
+      // taps (a click on it reaches the card's handler). All of them only open that hotel's page; the purchase is on a page the walk never presses anything on but the two buttons that make a quotation.
+      let button = card && buttonsLabeled("Ver detalle", card)[0];
+      let how = "botón";
+      if (card && !button) {
+        button = Array.from(card.querySelectorAll("a, button, [role=button]")).find((e) => visible(e) && /^(ver\s+)?(detalle|oferta|hotel|habitaci)/i.test(text(e)));
+        how = "otro control de la tarjeta";
+      }
+      if (card && !button) {
+        button = card.querySelector("h2.accommodation-name") || card.querySelector("[class*=accommodation-name]");   // the heading itself, not its wrapper (a selector list returns whichever comes first in the page)
+        how = "el nombre";
+      }
       if (!button) {
         const names = cards().map((c) => text(c.querySelector("[class*=accommodation-name]") || {})).filter(Boolean);
-        return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas, ${names.length} con nombre: ${names.slice(0, 3).join(" / ").slice(0, 120)}` };   // what the page showed, so the cause can be read from the failure message
+        return { ok: false, reason: "quote_hotel_not_found", hint: `vi ${cards().length} tarjetas, ${names.length} con nombre: ${names.slice(0, 3).join(" / ").slice(0, 120)}; ese hotel ${card ? "sí estaba" : "no estaba"}` };   // what the page showed, so the cause can be read from the failure message
       }
       press(button, "Ver detalle");
-      return { ok: true, step: "hotel" };
+      return how === "botón" ? { ok: true, step: "hotel" } : { ok: true, step: "hotel", how };
     }
 
     if (/^\/(trip\/)?accommodations\/detail\//.test(path)) {

@@ -396,7 +396,7 @@ def test_the_narrow_layout_row_with_the_arrival_airport_between_the_stops_and_th
 LIB = SCRIPT.parent / "lib.js"
 QUOTE = {"hotel": "Grand Park Royal Cancún", "freeCancellation": False, "total": 37902, "currency": "MXN",
          "legs": [{"from": "MEX", "to": "CUN", "depart": "18:55", "arrive": "22:31", "airline": "Aeroméxico"}, {"from": "CUN", "to": "MEX", "depart": "06:01", "arrive": "07:35", "airline": "Aeroméxico"}]}
-RECORD = "<script>window.__pressed = []; document.addEventListener('click', (e) => { const t = e.target.closest('button, a'); if (t) window.__pressed.push((t.dataset.mark || t.innerText || '').trim()); });</script>"
+RECORD = "<script>window.__pressed = []; document.addEventListener('click', (e) => { const t = e.target.closest('button, a, [data-mark]'); if (t) window.__pressed.push((t.dataset.mark || t.innerText || '').trim()); });</script>"
 
 
 def _page_at(browser, path, body):
@@ -426,7 +426,7 @@ def test_the_hotel_of_the_package_is_opened_by_its_name_and_a_hotel_that_is_not_
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
     assert _step(page) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
-    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún"} and _pressed(page) == []
+    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún; ese hotel no estaba"} and _pressed(page) == []
 
 
 def _rate(final, cancel, mark):
@@ -655,4 +655,20 @@ def test_the_fares_of_a_flight_are_read_and_the_dialog_is_closed_for_the_next_on
     out = page.evaluate("(t) => VoyagePage.readFares(t, 3000, true)", FARES_TARGET)
     assert out["ok"] is True and [(i["name"], i["extra"]) for i in out["fares"]["items"]][:2] == [("Light", 0), ("Basic", 725)] and out["fares"]["items"][1]["perPerson"] is True
     assert page.evaluate("document.querySelectorAll('.cards-wrapper upselling-card').length") == 0                # closed, ready for the next flight
+
+
+NARROW_CARDS = """
+<div class="accommodation-cluster"><div class="accommodation-name-wrapper"><h2 class="accommodation-name" data-mark="name-grand">Grand Park Royal Cancún</h2></div><span class="main-value">18,530</span><span class="x-link" data-mark="not-it">Compartir</span></div>
+<div class="accommodation-cluster"><div class="accommodation-name-wrapper"><h2 class="accommodation-name">Otro Hotel</h2></div><span class="main-value">7,500</span><a data-mark="offer-otro">Ver oferta</a></div>
+"""
+
+
+def test_a_card_without_the_detail_button_of_the_desktop_layout_is_opened_by_its_name_and_the_failure_says_whether_the_hotel_was_there(browser):
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
+    assert _step(page, {**QUOTE, "hotel": "Grand Park Royal Cancún"}) == {"ok": True, "step": "hotel", "how": "el nombre"} and _pressed(page) == ["name-grand"]   # no button: the name of the card, never another control
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
+    assert _step(page, {**QUOTE, "hotel": "Otro Hotel"}) == {"ok": True, "step": "hotel", "how": "otro control de la tarjeta"} and _pressed(page) == ["offer-otro"]   # a control that says «Ver oferta»
+    page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", NARROW_CARDS)
+    out = _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"})
+    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"].endswith("ese hotel no estaba") and _pressed(page) == []
 
