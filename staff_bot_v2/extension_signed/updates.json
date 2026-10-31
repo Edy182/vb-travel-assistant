@@ -51,6 +51,11 @@
           "version": "0.9.18",
           "update_link": "https://staff-bot-web-production.up.railway.app/extension/voyage-assistant-0.9.18.xpi",
           "update_hash": "sha256:1ae4fd5e7a7077f308d9733a4100921c8ab31e0d04e0e80a8d7cd8b037f44649"
+        },
+        {
+          "version": "0.9.20",
+          "update_link": "https://staff-bot-web-production.up.railway.app/extension/voyage-assistant-0.9.20.xpi",
+          "update_hash": "sha256:2f6fdb1445490c00093681abbc46fecc59df54feb1217944ff633452fa7a1160"
         }
       ]
     }
