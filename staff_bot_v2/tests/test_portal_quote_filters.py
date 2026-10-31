@@ -929,7 +929,7 @@ def test_the_quotation_tool_sends_one_link_that_carries_the_package_and_only_the
     out = tools.hoteldo_quote_link(2)
     assert out["sent_to_the_person"] and "error" in tools.hoteldo_quote_link(3)                # one link per message
     said = tools.verbatim[0]["body"]
-    assert f"{BASE}/q/" in said and "no compra nada" in said
+    assert f"{BASE}/q/" in said and said.startswith("Sigue el enlace") and "Firefox" not in said and "no compra nada" not in said
     payload = payload_of(conn, said)
     assert payload["mode"] == "quote" and payload["quote"]["hotel"] == "Medio" and payload["quote"]["total"] == 10862.0 and "portal_host" not in payload and payload["callback"].endswith("/results")
     with conn.cursor() as cur:
@@ -1025,7 +1025,7 @@ def test_picking_a_package_gives_the_text_for_the_client_and_then_the_link_of_ho
     assert out["sent_to_the_person"] and "and then the link" in out["note"]
     bodies = [m["body"] for m in tools.verbatim]
     assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de paquete") and "/q/" not in bodies[0]     # the first message stays forwardable: no link in it
-    assert bodies[1].startswith("Y para la cotización de HotelDO de este paquete") and f"{BASE}/q/" in bodies[1] and "no compra nada" in bodies[1]
+    assert bodies[1].startswith("Y la cotización de HotelDO de este paquete: sigue el enlace") and f"{BASE}/q/" in bodies[1] and "Firefox" not in bodies[1]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote'->>'hotel' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         assert cur.fetchone()[0] == "Medio"                                                          # the package they picked
@@ -1101,7 +1101,7 @@ def test_picking_a_hotel_gives_the_text_and_then_the_link_of_its_quotation_and_t
     out = tools.hotel_text_for_client(2)
     assert out["sent_to_the_person"] and "and then the link" in out["note"]
     bodies = [m["body"] for m in tools.verbatim]
-    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de hotel") and "/q/" not in bodies[0] and bodies[1].startswith("Y para la cotización de HotelDO de este hotel") and f"{BASE}/q/" in bodies[1]
+    assert len(bodies) == 2 and bodies[0].startswith("Hola, esta es la opción de hotel") and "/q/" not in bodies[0] and bodies[1].startswith("Y la cotización de HotelDO de este hotel: sigue el enlace") and f"{BASE}/q/" in bodies[1]
     with conn.cursor() as cur:
         cur.execute("SELECT request->'quote' FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'quote'", (tenant,))
         quote = cur.fetchone()[0]
@@ -1209,7 +1209,7 @@ def _hotel_search_with_followups(conn, who):
     request = {**request_for(), "portal_host": HOST}
     job_id, token = portal_quotes.create_job(conn, tenant, person, request)
     hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0}, {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}]
-    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE)
+    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE, extension_version="0.9.14")
 
 
 def _decode_fragment(fragment):
@@ -1290,20 +1290,40 @@ def test_a_quotation_still_being_prepared_is_promised_and_written_to_the_person_
     assert sent and "Cotización de HotelDO lista: Caro" in sent[0]["body"] and QUOTATION in sent[0]["body"]   # written to them as it arrived
 
 
-def test_a_quotation_that_failed_or_never_started_gets_the_one_tap_link_not_a_promise(conn, who):
+def test_a_quotation_made_ahead_that_fails_is_tried_once_more_by_the_same_browser_and_the_person_is_told_only_when_it_gave_up(conn, who):
     tenant, person, _ = who
     reply = _hotel_search_with_followups(conn, who)
     caro = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Caro")
-    medio = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Medio")
-    portal_quotes.receive_result(conn, caro["job"], caro["token"], {"ok": False, "reason": "quote_stuck"})        # it failed: nothing is being prepared
     tools = tools_for(conn, who)
-    assert tools.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True and "/q/" in tools.verbatim[0]["body"] and "preparando" not in tools.verbatim[0]["body"]
+    assert tools.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True and "preparando" in tools.verbatim[0]["body"]     # asked while it is being made: promised (the job is marked)
     with conn.cursor() as cur:
-        cur.execute("UPDATE portal_quote_jobs SET created_at = now() - interval '11 minutes' WHERE id = %s", (medio["job"],))   # it never started: more than the wait has passed
-    conn.commit()
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        before = cur.fetchone()[0]
+    first = portal_quotes.receive_result(conn, caro["job"], caro["token"], {"ok": False, "reason": "quote_hotel_not_found", "detail": "vi 3 tarjetas"}, base_url=BASE)
+    assert len(first["followups"]) == 1 and _decode_fragment(first["followups"][0])["quote"]["hotel"] == "Caro"             # the next try goes to the browser in the answer
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        assert cur.fetchone()[0] == before                                                                                  # nobody was told: it is being tried again
+    again = _decode_fragment(first["followups"][0])
+    second = portal_quotes.receive_result(conn, again["job"], again["token"], {"ok": False, "reason": "quote_hotel_not_found", "detail": "vi 3 tarjetas"}, base_url=BASE)
+    assert "followups" not in second                                                                                        # two tries: no more
+    with conn.cursor() as cur:
+        cur.execute("SELECT body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY id DESC LIMIT 1", (tenant, person))
+        told = cur.fetchone()[0]
+    assert "No encontré ese hotel" in told and "vi 3 tarjetas" in told                                                      # it had been asked for: now it is told what happened
     other = tools_for(conn, who)
-    assert other.hoteldo_quote_link(hotel=2)["sent_to_the_person"] is True and "/q/" in other.verbatim[0]["body"] and "preparando" not in other.verbatim[0]["body"]
+    assert other.hoteldo_quote_link(hotel=3)["sent_to_the_person"] is True
+    assert "No pude armar la cotización de HotelDO de este hotel" in other.verbatim[0]["body"] and "vi 3 tarjetas" in other.verbatim[0]["body"] and "/q/" not in other.verbatim[0]["body"]   # asked again: the same, never a link
 
+
+def test_an_option_that_was_never_made_ahead_gets_the_one_tap_link(conn, who):
+    tenant, person, _ = who
+    _hotel_search_with_followups(conn, who)
+    tools = tools_for(conn, who)
+    assert tools.hoteldo_quote_link(hotel=2, from_full_list=True)["sent_to_the_person"] is True                              # the full list has options that are not the top three (here: Medio, 2nd cheapest) ...
+    assert "/q/" in tools.verbatim[0]["body"] or "Cotización de HotelDO lista" in tools.verbatim[0]["body"] or "preparando" in tools.verbatim[0]["body"]
+    later = _search_with_version(conn, who, "0.9.6")                                                                         # an old extension: no quotations were asked for, so the one-tap link is the way
+    assert later == {"status": "received"}
 
 
 # --- the buttons «Cotización N» under the options, answered by code (Edgar, 2026-10-30)
@@ -1328,15 +1348,19 @@ def test_a_tap_on_the_button_is_a_shortcut_that_names_the_kind_and_the_number_an
 
 def test_what_a_tap_answers_is_the_quotation_when_ready_the_promise_while_it_is_made_the_link_when_it_failed_and_a_plain_line_when_there_is_nothing(conn, who):
     tenant, person, _ = who
-    assert portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE) == portal_prefetch.STALE_BUTTON                  # no search at all
+    assert portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE) == [portal_prefetch.STALE_BUTTON]                # no search at all
     reply = _hotel_search_with_followups(conn, who)
     jobs = {j["quote"]["hotel"]: j for j in map(_decode_fragment, reply["followups"])}
     portal_quotes.receive_result(conn, jobs["Barato"]["job"], jobs["Barato"]["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
-    assert "Cotización de HotelDO lista: Barato" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE)            # made: sent at once
-    assert "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 2, BASE)                           # being made: promised
-    portal_quotes.receive_result(conn, jobs["Caro"]["job"], jobs["Caro"]["token"], {"ok": False, "reason": "quote_stuck"})
-    assert "/q/" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)                                          # failed: the one-tap link
-    assert portal_prefetch.button_reply(conn, tenant, person, "flight", 1, BASE) == portal_prefetch.STALE_BUTTON                  # no flight search
+    made = portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, BASE)
+    assert len(made) == 2 and made[0].startswith("Hola, esta es la opción de hotel") and "Barato" in made[0] and "Cotización de HotelDO lista: Barato" in made[1]   # the text for the client first, then the quotation (made: at once)
+    assert "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 2, BASE)[-1]                      # being made: promised
+    first = portal_quotes.receive_result(conn, jobs["Caro"]["job"], jobs["Caro"]["token"], {"ok": False, "reason": "quote_stuck"}, base_url=BASE)
+    assert first["followups"] and "Ya estoy preparando" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)[-1]   # failed once: it is being tried again, still a promise
+    again = _decode_fragment(first["followups"][0])
+    portal_quotes.receive_result(conn, again["job"], again["token"], {"ok": False, "reason": "quote_stuck"}, base_url=BASE)
+    assert "No pude armar la cotización" in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)[-1] and "/q/" not in portal_prefetch.button_reply(conn, tenant, person, "hotel", 3, BASE)[-1]   # gave up: said, never a link
+    assert portal_prefetch.button_reply(conn, tenant, person, "flight", 1, BASE) == [portal_prefetch.STALE_BUTTON]                # no flight search
 
 
 def test_a_tap_goes_through_the_whole_turn_with_no_model_and_the_answer_is_the_quotation_or_a_plain_line(scene, conn):   # noqa: F811
@@ -1347,5 +1371,81 @@ def test_a_tap_goes_through_the_whole_turn_with_no_model_and_the_answer_is_the_q
     barato = next(j for j in map(_decode_fragment, reply["followups"]) if j["quote"]["hotel"] == "Barato")
     portal_quotes.receive_result(conn, barato["job"], barato["token"], {"ok": True, "quote_url": QUOTATION, "total": 8800})
     answer = bodies(scene.say(button="hq:hotel:1"))
-    assert answer and "Cotización de HotelDO lista: Barato" in answer[0] and QUOTATION in answer[0] and scene.model.calls == 0
+    assert len(answer) == 2 and answer[0].startswith("Hola, esta es la opción de hotel") and "Cotización de HotelDO lista: Barato" in answer[1] and QUOTATION in answer[1] and scene.model.calls == 0   # the text for the client, alone, and then the quotation
+
+
+# --- the extension's version and the luggage of the outbound leg (2026-10-31)
+
+def _search_with_version(conn, who, version):
+    tenant, person, _ = who
+    if portal_quotes.hotel_portal_host(conn, tenant) is None:
+        set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    job_id, token = portal_quotes.create_job(conn, tenant, person, {**request_for(), "portal_host": HOST})
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0}]
+    return portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []}, base_url=BASE, extension_version=version)
+
+
+def test_an_extension_that_does_not_say_its_version_or_is_older_makes_no_quotations_and_no_buttons_and_is_told_once_to_update(conn, who):
+    tenant, person, _ = who
+    for version in (None, "", "0.9.6", "0.9.12", "garbage"):
+        assert _search_with_version(conn, who, version) == {"status": "received"}                              # nothing was promised to it
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons'", (tenant, person))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND request->'prefetch' IS NOT NULL", (tenant, person))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
+        notes = cur.fetchall()
+    assert len(notes) == 1 and "/extension/voyage-assistant-" in notes[0][0] and notes[0][0].endswith(".xpi")   # once, not on every search, with the address of the newest signed version
+    assert _search_with_version(conn, who, "0.9.13")["followups"] and _search_with_version(conn, who, "0.9.14")["followups"]   # a version that can do it gets them
+
+
+def _carry_on_flights():
+    leg = lambda airline, bag: {"airline": airline, "from": "MEX", "to": "CUN", "depart": "20:50", "arrive": "23:59", "stops": "Directo", "days_later": 0, "baggage": bag}   # noqa: E731
+    both = {"price_total": 50000.0, "currency": "MXN", "legs": [leg("Viva", ["Mochila", "Equipaje de mano"]), leg("Viva", ["Mochila", "Equipaje de mano"])]}
+    fares = [{"extra": 0, "baggage": ["Mochila"]}, {"extra": 2757, "baggage": ["Mochila", "Equipaje documentado"]}, {"extra": 7002, "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"]}]
+    mixed = {"price_total": 49665.0, "currency": "MXN", "legs": [leg("Viva", ["Mochila", "Equipaje de mano"]), leg("Aeroméxico", ["Mochila"])], "fares": fares}
+    plain = {"price_total": 48897.0, "currency": "MXN", "legs": [leg("Viva", ["Mochila"]), leg("Aeroméxico", ["Mochila"])]}
+    return both, mixed, plain
+
+
+def test_the_luggage_is_asked_on_every_leg_and_a_flight_without_it_is_priced_with_the_cheapest_fare_that_has_it():
+    both, mixed, plain = _carry_on_flights()
+    offered = portal_quotes.apply_flight_filters([plain, mixed, both], {"baggage": "carry_on"})
+    assert [o["price_total"] for o in offered] == [49665.0 + 7002.0, 50000.0]                                   # the flight with it both ways as listed, and the mixed one with its better fare; the plain one (no fares read) is out
+    upgraded = offered[0]
+    assert upgraded["legs"][0]["fare_extra"] == 7002 and all("Equipaje de mano" in leg["baggage"] for leg in upgraded["legs"]) and "fare_extra" not in offered[1]["legs"][0]
+    assert portal_quotes.apply_flight_filters([mixed], {"baggage": "checked"})[0]["price_total"] == 49665.0 + 2757   # the cheapest fare that has THAT luggage
+    assert portal_quotes.apply_flight_filters([{**mixed, "fares": []}], {"baggage": "carry_on"}) == []            # an extension that read no fares: nothing is guessed
+
+
+def test_the_fares_read_for_a_flight_are_rebuilt_and_a_malformed_list_is_refused():
+    both, mixed, _ = _carry_on_flights()
+    clean = portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [mixed, both]}, "flights")
+    assert [f["extra"] for f in clean["flights"][0]["fares"]] == [0.0, 2757.0, 7002.0] and "fares" not in clean["flights"][1]
+    with pytest.raises(PortalQuoteError):
+        portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [{**mixed, "fares": "nope"}]}, "flights")
+    with pytest.raises(PortalQuoteError):
+        portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [{**mixed, "fares": [{"extra": 1}] * 9}]}, "flights")
+
+
+def test_edgars_search_of_2026_10_31_gets_its_packages_priced_with_the_fare_that_has_the_luggage_both_ways():
+    data = json.loads((__import__("pathlib").Path(__file__).parent / "fixtures" / "package_search_carry_on_2026_10_31.json").read_text(encoding="utf-8"))
+    request, result = data["request"], data["result"]
+    assert "Ningún vuelo del portal cumple" in portal_quotes.render_messages(request, result)[0]                # an extension that did not read the fares: said, as before
+    fares = [{"extra": 0, "baggage": ["Mochila"]}, {"extra": 2757, "baggage": ["Mochila", "Equipaje documentado"]}, {"extra": 7002, "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"]}]
+    for option in result["flight_options"][:6]:
+        option["fares"] = fares
+    plan = portal_packages.flight_plan(request, result)
+    assert plan["offered"] == 6 and plan["warning"] == "" and plan["shift"] == 7002.0                          # every hotel moves by the extra of the fare
+    message = portal_quotes.render_messages(request, result)[0]
+    assert "Ningún vuelo" not in message and "Con cambio de tarifa para llevar ese equipaje: +$7,002 en el total." in message and "Vuelta: solo mochila" not in message
+
+
+def test_a_failure_carries_what_the_page_showed_and_the_message_says_it():
+    clean = portal_quotes.clean_result({"ok": False, "reason": "quote_hotel_not_found", "detail": "vi 3 tarjetas, 2 con nombre: A / B <script>"})
+    assert clean == {"ok": False, "reason": "quote_hotel_not_found", "detail": "vi 3 tarjetas, 2 con nombre: A / B  script"}              # text only: markup characters are dropped
+    assert "detail" not in portal_quotes.clean_result({"ok": False, "reason": "quote_hotel_not_found"}) and "detail" not in portal_quotes.clean_result({"ok": False, "reason": "x", "detail": ""})
+    message = portal_quotes.render_result({"mode": "hotels"}, clean)
+    assert message.startswith(portal_quotes.FAILURES["quote_hotel_not_found"]) and "(Lo que vi: vi 3 tarjetas, 2 con nombre: A / B  script)" in message
 

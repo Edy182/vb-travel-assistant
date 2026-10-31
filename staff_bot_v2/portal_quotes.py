@@ -308,14 +308,27 @@ def apply_flight_filters(options: list[dict], filters: dict) -> list[dict]:
                 return False
         if filters.get("airports") and option["legs"][0]["from"] not in filters["airports"]:
             return False
-        if filters.get("baggage"):
-            for leg in option["legs"]:
-                kinds = fmt.baggage_kinds(leg.get("baggage"))
-                if kinds is not None and filters["baggage"] not in kinds:
-                    return False
         return True
 
-    return [o for o in options if meets(o)]
+    def luggage(option: dict) -> dict | None:
+        """The option itself when its listed fare has the luggage on EVERY leg (a leg whose luggage was not read passes: the portal's own filter answered for it); else the option priced with its cheapest fare that
+        has it (the extra added to its total, the luggage of that fare on every leg, `fare_extra` on the first leg for the message); else None. The portal lists a flight with the luggage on one way and not on the
+        other (2026-10-31: Viva with carry-on out, Aeroméxico with the backpack back): the option that has it both ways is the one with a better fare, which the dialog of each flight tells."""
+        want = filters.get("baggage")
+        if not want:
+            return option
+        if all((fmt.baggage_kinds(leg.get("baggage")) is None) or (want in fmt.baggage_kinds(leg.get("baggage"))) for leg in option["legs"]):
+            return option
+        word = {"carry_on": "mano", "checked": "document"}[want]
+        better = [f for f in option.get("fares") or [] if f["extra"] > 0 and any(word in str(b).lower() for b in f["baggage"])]
+        if not better:
+            return None
+        best = min(better, key=lambda f: f["extra"])
+        legs = [{**leg, "baggage": list(best["baggage"])} for leg in option["legs"]]
+        legs[0] = {**legs[0], "fare_extra": best["extra"]}
+        return {**option, "price_total": option["price_total"] + best["extra"], "legs": legs}
+
+    return [o for o in (luggage(o) for o in options if meets(o)) if o is not None]
 
 
 def _board_is(board: str, plan: str) -> bool:
@@ -527,7 +540,13 @@ def _flight_option(raw) -> dict:
     legs = raw.get("legs")
     if currency not in ("MXN", "USD") or not isinstance(legs, list) or not 1 <= len(legs) <= 2:
         raise PortalQuoteError("resultado inválido")
-    return {"price_total": _number(raw.get("price_total"), 1, 10_000_000), "currency": currency, "legs": [_leg(leg) for leg in legs]}
+    option = {"price_total": _number(raw.get("price_total"), 1, 10_000_000), "currency": currency, "legs": [_leg(leg) for leg in legs]}
+    fares = raw.get("fares")
+    if fares is not None:   # the fares read in the option's dialog (document 55): what each costs more, for the whole party, and the luggage it includes
+        if not isinstance(fares, list) or len(fares) > 8:
+            raise PortalQuoteError("resultado inválido")
+        option["fares"] = [{"extra": _number(f.get("extra", 0), 0, 10_000_000), "baggage": [_text(b, 0, 40) for b in (f.get("baggage") or [])][:4]} for f in fares if isinstance(f, dict)]
+    return option
 
 
 MAX_FARES = 12
@@ -553,7 +572,11 @@ def clean_result(raw, mode: str = "hotels") -> dict:
         raise PortalQuoteError("resultado inválido")
     if raw.get("ok") is not True:
         reason = raw.get("reason")
-        return {"ok": False, "reason": reason if reason in FAILURES else "error"}
+        failed = {"ok": False, "reason": reason if reason in FAILURES else "error"}
+        detail = raw.get("detail")
+        if isinstance(detail, str) and detail.strip():   # what the page showed when the walk could not go on: it travels so the cause is read from the message (text only, cut, no markup)
+            failed["detail"] = re.sub(r"[\u0000-\u001f<>]", " ", detail).strip()[:200]
+        return failed
     if mode == "quote":   # the address of the quotation HotelDO made, and the total the portal showed for the trip
         url = raw.get("quote_url")
         if not isinstance(url, str) or not QUOTATION_URL.fullmatch(url):
@@ -703,7 +726,7 @@ def _with_note(request: dict, result: dict, note: str) -> str:
 def render_result(request: dict, result: dict) -> str:
     """The options as the person reads them on WhatsApp. Built by code from the stored result: the portal's own "Final cliente" figure, cheapest first, the flight of a package as the portal showed it."""
     if not result["ok"]:
-        return FAILURES[result["reason"]]
+        return FAILURES[result["reason"]] + (f"\n\n(Lo que vi: {result['detail']})" if result.get("detail") else "")
     if request["mode"] == "flights":
         return _render_fares(request, result) if request.get("faresFor") else _render_flights(request, result)
     return _render_hotel_search(request, result, for_agent=True)
@@ -793,7 +816,15 @@ def agent_data(conn, tenant_id: int, person_id: int) -> dict:
     return {k: v for k, v in data.items() if v}
 
 
-def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | None = None, base_url: str | None = None) -> dict:
+MIN_PREFETCH_VERSION = (0, 9, 13)   # the first extension that walks the quotations a search asks for (document 55): older ones ignore the order, so nothing is promised to them
+
+
+def _version_tuple(text: str | None) -> tuple[int, int, int] | None:
+    found = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", (text or "").strip())
+    return tuple(int(part) for part in found.groups()) if found else None
+
+
+def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | None = None, base_url: str | None = None, extension_version: str | None = None) -> dict:
     """The browser posts what it read. Every refusal is the same 404 for a missing job or a wrong token (nothing to learn by guessing); a job answered once or past its 30 minutes is refused as such."""
     now = now or datetime.now(timezone.utc)
     with conn.cursor() as cur:
@@ -823,14 +854,25 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
             found = cur.fetchone()
             number = found[0] if found else None
-    if number and (not request.get("prefetch") or request.get("notify")):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
+    retrying = bool(request.get("prefetch")) and not result["ok"] and (request["prefetch"].get("attempt", 1) < 2) and bool(base_url) and bool(request.get("portal_host"))   # a failed quotation made ahead is tried once more before anyone is told
+    if number and (not request.get("prefetch") or (request.get("notify") and not retrying)):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
         parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
         for i, body in enumerate(parts):
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
     reply = {"status": "received" if result["ok"] else "failed"}
+    if retrying:
+        from staff_bot_v2 import portal_prefetch
+        again = portal_prefetch.retry(conn, tenant_id, person_id, request, base_url, now=now)
+        if again:
+            reply["followups"] = [again]   # the browser that is making the quotations makes this one next
     if base_url and result["ok"] and request.get("mode") in ("hotels", "packages", "flights") and not request.get("faresFor"):
         from staff_bot_v2 import portal_prefetch
+        current = _version_tuple(extension_version)   # an extension that does not say its version (before 0.9.12) is an old one
+        if current is None or current < MIN_PREFETCH_VERSION:
+            if number:
+                portal_prefetch.enqueue_update_note(conn, tenant_id, person_id, number, base_url, extension_version)
+            return reply
         made = portal_prefetch.followups(conn, tenant_id, person_id, request, base_url, search_job=job_id, now=now)   # the quotations of the top options, for the browser to make next
         if made:
             reply["followups"] = made

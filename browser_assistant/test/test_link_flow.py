@@ -386,7 +386,8 @@ def test_a_quotation_whose_hotel_is_not_on_the_page_stops_at_once_and_says_so_to
     page = ctx.new_page()
     page.goto(link({**REQUEST, "mode": "quote", "query": {}, "quote": {**QUOTE_PACKAGE, "hotel": "Hotel Que No Esta"}, "job": 9, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/9/results"}))
     wait_posted(page, state, 60000)
-    assert state["posted"] and state["posted"][0]["body"] == {"ok": False, "reason": "quote_hotel_not_found"}, (overlay_text(page), state["visited"][-6:])
+    body = state["posted"][0]["body"] if state["posted"] else None
+    assert body and body["ok"] is False and body["reason"] == "quote_hotel_not_found" and body["detail"].startswith("vi 2 tarjetas"), (overlay_text(page), state["visited"][-6:])   # and what the page showed travels with it
     assert not any(v.startswith("/trip/accommodations/detail/") for v in state["visited"])
 
 
@@ -468,3 +469,4 @@ def test_a_search_whose_answer_carries_quotations_makes_them_one_after_the_other
     assert [p["url"].rsplit("/", 2)[-2] for p in state["posted"]] == ["30", "31", "32"], (overlay_text(page), state["visited"][-8:])
     assert state["posted"][0]["body"]["ok"] is True and all(p["body"] == {"ok": True, "quote_url": f"{HOST}/quotations/{QUOTATION_ID}", "total": 4602} for p in state["posted"][1:])
     assert not any("#v=" in u and "/q/" in u for u in state["urls"])
+    assert sum("/suggestions" in u for u in state["urls"]) == 1                                         # the destination was resolved once, by the first search: the quotations went back to its list, they did not search again

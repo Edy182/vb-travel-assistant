@@ -138,8 +138,20 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
                 ResultType.NOT_DONE, reason="esa opción ya no está vigente. Dime qué necesitas."))
         elif route == "quote_link":   # a tap on «Cotización N»: the quotation made ahead, «being prepared» or the one-tap link, by code (document 55)
             from staff_bot_v2 import portal_prefetch
-            text = portal_prefetch.button_reply(get_conn(), state["user"]["tenant_id"], state["user"]["salesperson_id"], shortcut.data["kind"], shortcut.data["number"], base_url)
-            update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=text))
+            conn = get_conn()
+            texts = portal_prefetch.button_reply(conn, state["user"]["tenant_id"], state["user"]["salesperson_id"], shortcut.data["kind"], shortcut.data["number"], base_url)
+            if len(texts) > 1:   # the text for the client goes first and ALONE (it is forwarded as it is); the quotation message is the answer of the turn
+                from staff_bot_v2 import outbound, person_numbers
+                with conn.cursor() as cur:
+                    number = person_numbers.reply_number(cur, state["user"]["tenant_id"], state["user"]["salesperson_id"])
+                    if not number:
+                        cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (state["user"]["salesperson_id"], state["user"]["tenant_id"]))
+                        found = cur.fetchone()
+                        number = found[0] if found else None
+                if number:
+                    for i, extra in enumerate(texts[:-1]):
+                        outbound.enqueue_message(conn, state["user"]["tenant_id"], state["user"]["salesperson_id"], number, "text", {"body": extra}, sort_order=i, idempotency_key=f"quote_button:{state['input'].get('sid')}:{i}", commit=True)
+            update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=texts[-1]))
         elif route == "queue_drop":
             update.update(route="respond", request_queue=[], result=_result(
                 ResultType.GENERAL_ANSWER, text="Listo, lo dejo. Dime qué necesitas."))

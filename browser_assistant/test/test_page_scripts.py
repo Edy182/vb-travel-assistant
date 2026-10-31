@@ -426,7 +426,7 @@ def test_the_hotel_of_the_package_is_opened_by_its_name_and_a_hotel_that_is_not_
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
     assert _step(page) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-grand"]
     page = _page_at(browser, "/trip/accommodations/results/PR1?flow=FH", RESULT_CARDS)
-    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas"} and _pressed(page) == []
+    assert _step(page, {**QUOTE, "hotel": "Hotel Que No Esta"}) == {"ok": False, "reason": "quote_hotel_not_found", "hint": "vi 2 tarjetas, 2 con nombre: Extended Suites Cancún Cumbres / Grand Park Royal Cancún"} and _pressed(page) == []
 
 
 def _rate(final, cancel, mark):
@@ -634,5 +634,25 @@ def test_a_hotel_that_the_list_loads_only_after_scrolling_is_found_and_a_missing
     assert _step(page, {**HOTEL_ONLY, "hotel": "Urban Hotel"}) == {"ok": True, "step": "hotel"} and _pressed(page) == ["detail-urban"]
     page = _page_at(browser, "/accommodations/results/CIT_4545/2026-12-17/2026-12-20/2", LAZY_LIST)
     out = _step(page, {**HOTEL_ONLY, "hotel": "Hotel Que No Esta"})
-    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"] == "vi 3 tarjetas" and _pressed(page) == []
+    assert out["ok"] is False and out["reason"] == "quote_hotel_not_found" and out["hint"].startswith("vi 3 tarjetas, 3 con nombre: ") and _pressed(page) == []
+
+
+FARES_WITH_CROSS = FARES_SCRIPT + """
+const drawn = cards;
+cards = function () {
+  drawn();
+  const cross = document.createElement('i');
+  cross.className = 'modal-close';
+  cross.addEventListener('click', () => { document.querySelector('#modal').innerHTML = ''; });
+  document.querySelector('#modal').prepend(cross);
+};
+"""
+
+
+def test_the_fares_of_a_flight_are_read_and_the_dialog_is_closed_for_the_next_one(browser):
+    page = _page(browser, FARES_PAGE)
+    page.evaluate(FARES_WITH_CROSS)
+    out = page.evaluate("(t) => VoyagePage.readFares(t, 3000, true)", FARES_TARGET)
+    assert out["ok"] is True and [(i["name"], i["extra"]) for i in out["fares"]["items"]][:2] == [("Light", 0), ("Basic", 725)] and out["fares"]["items"][1]["perPerson"] is True
+    assert page.evaluate("document.querySelectorAll('.cards-wrapper upselling-card').length") == 0                # closed, ready for the next flight
 
