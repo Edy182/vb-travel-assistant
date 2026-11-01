@@ -26,3 +26,5 @@ tzdata
 phonenumbers>=8.13
 # prepare_material (document 34): the text of a PDF with a text layer, read locally with no model. BSD licence (PyMuPDF is AGPL: not used).
 pypdf>=6.9.1
+# portal_session.py: the person's signed-in portal session is kept encrypted (Fernet); the key is the PORTAL_SESSION_KEY variable
+cryptography>=43
