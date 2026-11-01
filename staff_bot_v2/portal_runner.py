@@ -94,6 +94,10 @@ class Runner:
             self.page.wait_for_timeout(500)
         return fragment in self.page.url.split("?")[0]
 
+    def on_login_page(self) -> bool:
+        """The portal sent this browser to its sign-in page: the session it carries is no good any more."""
+        return "/login" in self.page.url.split("?")[0]
+
     def call(self, expression: str, arg=None):
         return self.page.evaluate(expression, arg) if arg is not None else self.page.evaluate(expression)
 
