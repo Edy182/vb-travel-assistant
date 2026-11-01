@@ -886,7 +886,6 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             raise
         stored = {**result, "extension": re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20]}   # which version of the extension answered: asked for when a phone did not do what the latest one does (2026-10-31); nothing else reads it
         cur.execute("UPDATE portal_quote_jobs SET status = %s, result = %s, received_at = %s WHERE id = %s AND tenant_id = %s", ("received" if result["ok"] else "failed", Jsonb(stored), now, job_id, tenant_id))
-        cur.execute("DELETE FROM outbox WHERE tenant_id = %s AND idempotency_key = %s AND status = 'pending'", (tenant_id, f"portal_nudge:{job_id}"))   # the answer came: the reminder is not needed
         number = person_numbers.reply_number(cur, tenant_id, person_id)
         if not number:
             cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))

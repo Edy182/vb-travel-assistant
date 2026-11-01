@@ -198,3 +198,9 @@ test("the remote config can only replace a known selector with a well-formed one
   L.applyConfig({});   // an empty config (the server's kill switch) goes back to the built-in ones
   assert.strictEqual(L.sel("flightCard"), ".cluster-container");
 });
+
+test("the link just tapped keeps the walk active before its job exists", () => {
+  const now = 10_000_000_000;
+  assert.strictEqual(L.walkActive({ pendingLink: { token: "x", at: now - 5_000 } }, now), true);
+  assert.strictEqual(L.walkActive({ pendingLink: { token: "x", at: now - 31 * 60_000 } }, now), false);
+});

@@ -98,12 +98,22 @@ const Awake = (() => {
     if (playing) { playing = false; stopOffscreen(); }
     if (!keepNote) note({ on: false });
   }
+  // The tone starts the moment the link is tapped (`pendingLink`, written by job.js before the portal page even loads: a person who leaves right away used to leave before any job existed, and the page froze half
+  // way: Edgar's search of 2026-10-31 18:19 was answered 36 minutes later) and it is NOT stopped between one step and the next: job, pending link and queue are replaced one by one, and a stop-start in those
+  // milliseconds cannot restart sound from the background, so it stops only after GRACE_MS without any of them.
+  const GRACE_MS = 90 * 1000;
+  let graceTimer = null;
   async function sync() {
-    const stored = await ext.storage.local.get(["job", "queue"]);
-    if (VoyageLib.walkActive(stored, Date.now())) await on();
-    else if (osc || playing || stopTimer) off();
+    const stored = await ext.storage.local.get(["job", "queue", "pendingLink"]);
+    if (VoyageLib.walkActive(stored, Date.now())) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+      await on();
+    } else if ((osc || playing || stopTimer) && !graceTimer) {
+      graceTimer = setTimeout(() => { graceTimer = null; sync().then(() => { if (!graceTimer && (osc || playing || stopTimer)) off(); }).catch(() => {}); }, GRACE_MS);
+    }
   }
-  ext.storage.onChanged.addListener((changes, area) => { if (area === "local" && (changes.job || changes.queue)) sync().catch(() => {}); });
+  ext.storage.onChanged.addListener((changes, area) => { if (area === "local" && (changes.job || changes.queue || changes.pendingLink)) sync().catch(() => {}); });
   return { sync };
 })();
 

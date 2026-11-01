@@ -242,36 +242,6 @@ def warn_if_behind(conn, tenant_id: int, person_id: int, base_url: str) -> None:
         enqueue_update_note(conn, tenant_id, person_id, number, base_url, row[0])
 
 
-NUDGE_AFTER = timedelta(minutes=2)   # HEURISTIC: a search takes about 25 to 60 s when the browser works; what would replace it: the measured p95 of a search
-NUDGE_TEXT = "Si todavía no te llegan las opciones, abre el navegador donde tocaste el enlace: la búsqueda se hace ahí y a veces se detiene cuando sales de él."
-
-
-def nudge_if_nothing_arrives(conn, tenant_id: int, person_id: int, search_job: int) -> None:
-    """Sent with the search link, to go out `NUDGE_AFTER` later and cancelled when the result arrives (`receive_result`): the search runs in the person's own browser, which can stop when they leave it (Edgar,
-    2026-10-31: the answer came 36 minutes late, when he opened Firefox again). Best effort: it never stops the link."""
-    try:
-        from staff_bot_v2 import outbound, person_numbers
-        with conn.cursor() as cur:
-            number = person_numbers.reply_number(cur, tenant_id, person_id)
-            if not number:
-                cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
-                found = cur.fetchone()
-                number = found[0] if found else None
-        if not number:
-            return
-        queued = outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": NUDGE_TEXT}, sort_order=70, idempotency_key=f"portal_nudge:{search_job}", commit=False)
-        if queued.get("id"):
-            with conn.cursor() as cur:
-                cur.execute("UPDATE outbox SET available_at = now() + %s WHERE id = %s", (NUDGE_AFTER, queued["id"]))
-        conn.commit()
-    except Exception:   # noqa: BLE001  best effort
-        log.exception("could not queue the nudge")
-        try:
-            conn.rollback()
-        except Exception:   # noqa: BLE001
-            pass
-
-
 LATE_BUTTONS_AFTER = timedelta(minutes=5)   # HEURISTIC: the three quotations took up to about five minutes on 2026-10-31; what would replace it: the measured p95 of the walk of the three
 
 
