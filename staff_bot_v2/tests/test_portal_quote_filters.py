@@ -1698,3 +1698,16 @@ def test_two_options_that_are_the_same_hotel_send_its_photos_once(conn, who):
     urls = [b["url"] for kind, b in sequence if kind == "attachment"]
     assert len(urls) == 3 and len(set(urls)) == 3 and sum(kind == "text" for kind, _ in sequence) == 4      # heading, two options' texts, closing: the photos once
 
+
+def test_the_three_packages_are_three_different_hotels_even_when_one_hotel_wins_two_labels_with_other_flights():
+    """Edgar, 2026-11-01: the cheapest and the best were the same hotel with other flights. The cheaper flight has a stop (penalised), the other is direct."""
+    one_stop = {**reference_leg(), "stops": "1 Escala"}
+    cheap_flight = [one_stop, reference_leg("CUN", "NLU", "07:56", "09:30")]
+    direct_flight = [reference_leg(airline="Viva"), reference_leg("CUN", "NLU", "10:34", "11:56", "Viva")]
+    hotels = [{**card("H1", stars=4, price=5000.0, basis="per_person"), "commission_amount": 100.0}, {**card("H2", stars=4, price=5100.0, basis="per_person"), "commission_amount": 200.0},
+              {**card("H3", stars=4, price=5200.0, basis="per_person"), "commission_amount": 300.0}]
+    result = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": cheap_flight, "flight_options": [option_of(38621.0, *cheap_flight), option_of(39259.0, *direct_flight)], "base_hotel": "H1"})
+    picks = portal_packages.curate(package_request(), result)
+    assert [p["hotel"]["hotel_name"] for p in picks] == ["H1", "H2", "H3"] and [p["labels"] for p in picks] == [["cheapest"], ["best"], ["commission"]]
+
+
