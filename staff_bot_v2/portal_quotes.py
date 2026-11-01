@@ -614,7 +614,7 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if mode == "session":   # the cookies of the person's signed-in portal tab: kept encrypted by `receive_result`, never returned
         from staff_bot_v2 import portal_session
         try:
-            return {"ok": True, "hotels": [], "flight": [], "cookies": portal_session.clean_cookies(raw.get("cookies"))}
+            return {"ok": True, "hotels": [], "flight": [], "cookies": portal_session.clean_cookies(raw.get("cookies")), "probe": portal_session.clean_probe(raw.get("probe"))}
         except ValueError:
             raise PortalQuoteError("resultado inválido")
     if mode == "quote":   # the address of the quotation HotelDO made, and the total the portal showed for the trip
@@ -906,7 +906,7 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             except portal_session.SessionKeyMissing:
                 conn.rollback()
                 raise PortalQuoteError("no disponible", 503)   # no key to encrypt with: nothing is stored and the job stays open
-            result = {"ok": True, "hotels": [], "flight": [], "saved": saved}   # the job keeps how many, never the cookies
+            result = {"ok": True, "hotels": [], "flight": [], "saved": saved, "probe": result.get("probe")}   # the job keeps how many and the NAMES the browser gave (the probe), never the cookies
         stored = {**result, "extension": "server" if extension_version == "server" else re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20],
                   "awake": re.sub(r"[^A-Za-z0-9:_ ./-]", "", str(payload.get("awake") or "") if isinstance(payload, dict) else "")[:40]}   # whether the background tone ran on that phone («on», «off», «none» or «error: …»)   # which version of the extension answered: asked for when a phone did not do what the latest one does (2026-10-31); nothing else reads it
         cur.execute("UPDATE portal_quote_jobs SET status = %s, result = %s, received_at = %s WHERE id = %s AND tenant_id = %s", ("received" if result["ok"] else "failed", Jsonb(stored), now, job_id, tenant_id))
