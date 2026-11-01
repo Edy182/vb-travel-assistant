@@ -429,12 +429,26 @@
 
   // Whether a walk is in progress, as the storage says it (a job or a queue touched in the last half hour): while it is, the background keeps the browser awake with a soft sound (document 55, 2026-10-31).
   const WALK_TTL_MS = 30 * 60 * 1000;
+  // A portal tab that stopped half way (Edgar, 2026-10-31, 20:42): he left Firefox while HotelDO was loading and found «La conexión ha expirado»: the page's request timed out in the background, and a content script
+  // does not run on an error page, so nothing ever retried and the search waited for him. The background looks for such a tab while a walk is active: one whose title says the load failed, or one that has made no
+  // progress in two minutes (no stage saved, no link or queue touched), and reloads it (the job in storage makes the page continue). At most four times per walk and never more than once every 30 s.
+  const ERROR_TITLE = /problema al cargar|problem loading|conexi[oó]n ha expirado|connection (?:has )?timed out|no se puede conectar|unable to connect|server not found|no se encuentra el servidor|offline/i;
+  function stalledTab(stored, tabs, now, state) {
+    if (!walkActive(stored, now) || (state && (state.reloads >= 4 || now - (state.at || 0) < 30000))) return null;
+    const portal = (tabs || []).filter((t) => /^https:\/\/[a-z0-9-]+\.e-agencias\.com\//.test(t.url || "") && !/^\/login/.test((t.url || "").replace(/^https:\/\/[^/]+/, "")));
+    if (!portal.length) return null;
+    const broken = portal.find((t) => ERROR_TITLE.test(t.title || ""));
+    if (broken) return broken;
+    const last = Math.max((stored.job && (stored.job.stageAt || stored.job.at)) || 0, (stored.pendingLink && stored.pendingLink.at) || 0, (stored.queue && stored.queue.at) || 0);
+    return now - last > 120000 ? portal[0] : null;
+  }
+
   function walkActive(stored, now) {
     const job = stored && stored.job, queue = stored && stored.queue, link = stored && stored.pendingLink;
     return !!(job && now - (job.at || 0) < WALK_TTL_MS) || !!(link && now - (link.at || 0) < WALK_TTL_MS) || !!(queue && Array.isArray(queue.items) && queue.items.length && now - (queue.at || 0) < WALK_TTL_MS);
   }
 
-  const api = { sel, cleanConfig, applyConfig, loadConfig, SELECTOR_DEFAULTS, walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { stalledTab, sel, cleanConfig, applyConfig, loadConfig, SELECTOR_DEFAULTS, walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

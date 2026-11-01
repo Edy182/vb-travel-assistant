@@ -40,6 +40,7 @@ const Awake = (() => {
   if (!offscreenMode && (ext.sidePanel || typeof AudioContext === "undefined" || typeof Audio === "undefined")) return null;
   const MAX_MS = 15 * 60 * 1000;
   let ctx = null, osc = null, element = null, timer = null, stopTimer = null, playing = false;
+  let watch = { at: 0, reloads: 0 };   // the reloads this walk has made of a stalled portal tab (`VoyageLib.stalledTab`)
   async function startOffscreen() {
     const has = ext.runtime.getContexts ? (await ext.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] })).length > 0 : false;
     if (!has) await ext.offscreen.createDocument({ url: "offscreen.html", reasons: ["AUDIO_PLAYBACK"], justification: "A soft tone keeps the browser awake while Voyage makes a quotation in the portal." });
@@ -49,6 +50,14 @@ const Awake = (() => {
   function stopOffscreen() {
     try { ext.runtime.sendMessage({ type: "voyage-tone", on: false }).catch(() => {}); } catch (e) { /* ignore */ }
     try { ext.offscreen.closeDocument().catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  async function watchdog() {
+    try {
+      const stored = await ext.storage.local.get(["job", "queue", "pendingLink"]);
+      if (!VoyageLib.walkActive(stored, Date.now())) { watch = { at: 0, reloads: 0 }; return; }
+      const tab = VoyageLib.stalledTab(stored, await ext.tabs.query({}), Date.now(), watch);
+      if (tab) { watch = { at: Date.now(), reloads: watch.reloads + 1 }; await ext.tabs.reload(tab.id); }
+    } catch (e) { /* the watch is a help, never a stop */ }
   }
   const note = (patch) => ext.storage.local.get("awake").then((got) => ext.storage.local.set({ awake: { ...(got.awake || {}), ...patch, at: Date.now() } })).catch(() => {});
   async function on() {
@@ -60,7 +69,7 @@ const Awake = (() => {
       try {
         await startOffscreen();
         playing = true;
-        timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); }, 10000);
+        timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); watchdog(); }, 10000);
         await note({ on: true, worked: true });
       } catch (e) {
         await note({ on: false, worked: false, error: String((e && e.message) || e).slice(0, 120) });
@@ -82,7 +91,7 @@ const Awake = (() => {
       element.srcObject = dest.stream;
       await element.play();
       try { navigator.mediaSession.metadata = new MediaMetadata({ title: "Voyage está cotizando", artist: "Puedes salir de esta pantalla" }); } catch (e) { /* optional */ }
-      timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); }, 10000);   // the event page is kept from being stopped while it plays
+      timer = setInterval(() => { ext.runtime.getPlatformInfo().catch(() => {}); watchdog(); }, 10000);   // the event page is kept from being stopped while it plays
       await note({ on: true, worked: true });
     } catch (e) {
       await note({ on: false, worked: false, error: String(e && e.message || e).slice(0, 120) });   // «the screen must stay open» is then the truth, and the page says so
@@ -95,6 +104,7 @@ const Awake = (() => {
     try { if (element) { element.pause(); element.srcObject = null; } } catch (e) { /* ignore */ }
     try { if (ctx) ctx.close(); } catch (e) { /* ignore */ }
     ctx = osc = element = null;
+    watch = { at: 0, reloads: 0 };
     if (playing) { playing = false; stopOffscreen(); }
     if (!keepNote) note({ on: false });
   }

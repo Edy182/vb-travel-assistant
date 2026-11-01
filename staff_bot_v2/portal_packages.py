@@ -373,7 +373,7 @@ def _quote_job(request: dict, pick: dict) -> dict:
     """The job that makes HotelDO's own quotation of `pick` (a hotel, the flight and the total that were said), for the trip of `request`. Mode `quote`: it never answers a search, so the latest-search lookups skip it."""
     legs = [{"from": leg["from"], "to": leg["to"], "depart": leg["depart"], "arrive": leg["arrive"], "airline": leg.get("airline", "")} for leg in pick["legs"]]
     quote = {"hotel": pick["hotel"]["hotel_name"], "legs": legs, "freeCancellation": pick["hotel"]["free_cancellation"], "total": float(pick["total"]), "currency": pick["hotel"]["price_currency"]}
-    if (pick["legs"][0] or {}).get("fare_extra"):   # the flight was priced with a better fare to have the luggage that was asked for: the walk must choose THAT fare in the picker (2026-10-31: the quotation came out with the base fare, no carry-on)
+    if pick["legs"] and pick["legs"][0].get("fare_extra"):   # the flight was priced with a better fare to have the luggage that was asked for: the walk must choose THAT fare in the picker (2026-10-31: the quotation came out with the base fare, no carry-on)
         quote["fareExtra"] = float(pick["legs"][0]["fare_extra"])
     return {"mode": "quote", "destination": request["destination"], "origin": request["origin"], "checkIn": request["checkIn"], "checkOut": request["checkOut"], "adults": request["adults"], "childAges": request["childAges"],
             "portal_query": request.get("portal_query") or {}, "quote": quote}

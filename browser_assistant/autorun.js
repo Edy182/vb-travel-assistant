@@ -342,6 +342,12 @@
     } catch (e) {
       out = { ok: false, reason: "exception", hint: String(e).slice(0, 160) };
     }
+    if (!out.ok && out.reason === "no_results" && !job.pickerReloaded) {   // the picker showed no flights (Edgar's package of 20:35 and of 17:08, while the 18:55 one did read them): the portal loads it slowly or not at all, so once more
+      await save({ pickerReloaded: true, stage: "picker", stageAt: Date.now() });
+      O.status("Reintentando las opciones de vuelo…");
+      location.reload();
+      return;
+    }
     if (!out.ok) {
       // Say what the picker looked like, in the diagnostic the person can copy (nothing of it travels to Voyage).
       const picker = { reason: out.reason, hint: out.hint || "", ...P.probeFlights() };

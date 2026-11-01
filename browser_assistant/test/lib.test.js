@@ -204,3 +204,18 @@ test("the link just tapped keeps the walk active before its job exists", () => {
   assert.strictEqual(L.walkActive({ pendingLink: { token: "x", at: now - 5_000 } }, now), true);
   assert.strictEqual(L.walkActive({ pendingLink: { token: "x", at: now - 31 * 60_000 } }, now), false);
 });
+
+test("a portal tab that failed to load or made no progress for two minutes is the one to reload, a few times at most", () => {
+  const now = 10_000_000_000, portal = "https://ag1-hoteldo.e-agencias.com/accommodations/results/x";
+  const walk = { job: { at: now - 10_000, stageAt: now - 10_000 } };
+  const tab = (title, url) => ({ id: 1, title, url: url || portal });
+  assert.strictEqual(L.stalledTab(walk, [tab("La conexión ha expirado")], now, { at: 0, reloads: 0 }).id, 1);          // the error page of Edgar's phone
+  assert.strictEqual(L.stalledTab(walk, [tab("Resultados")], now, { at: 0, reloads: 0 }), null);                          // progressing: left alone
+  const stuck = { job: { at: now - 200_000, stageAt: now - 200_000 } };
+  assert.strictEqual(L.stalledTab(stuck, [tab("Resultados")], now, { at: 0, reloads: 0 }).id, 1);                         // no progress for two minutes
+  assert.strictEqual(L.stalledTab(stuck, [tab("Resultados")], now, { at: now - 5_000, reloads: 1 }), null);               // not twice in 30 s
+  assert.strictEqual(L.stalledTab(stuck, [tab("Resultados")], now, { at: 0, reloads: 4 }), null);                         // never more than four per walk
+  assert.strictEqual(L.stalledTab(stuck, [tab("Iniciar sesión", "https://ag1-hoteldo.e-agencias.com/login/signin")], now, { at: 0, reloads: 0 }), null);   // a login waits for the person
+  assert.strictEqual(L.stalledTab({}, [tab("La conexión ha expirado")], now, { at: 0, reloads: 0 }), null);              // no walk: nothing to rescue
+  assert.strictEqual(L.stalledTab(walk, [tab("La conexión ha expirado", "https://example.com/")], now, { at: 0, reloads: 0 }), null);   // only the portal's tabs
+});
