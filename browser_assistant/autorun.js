@@ -319,11 +319,16 @@
     for (let i = 0; i < wanting.length; i++) {
       const o = wanting[i];
       O.status(`Leyendo las tarifas con equipaje (${i + 1} de ${wanting.length})…`);
-      let read;
-      try {
-        read = await P.readFares({ price_total: o.price_total, currency: o.currency, legs: o.legs.map((l) => ({ from: l.from, to: l.to, depart: l.depart, arrive: l.arrive })) }, 8000, true);
-      } catch (e) {
-        read = { ok: false };
+      let read = { ok: false };
+      // One retry per flight after a pause: on Edgar's phone (2026-10-31, answer of 18:55) only the FIRST of ten flights got its fares, so the carry-on fares of the others were never seen. The page needs a moment to redraw the
+      // list after the previous dialog is closed.
+      for (let attempt = 0; attempt < 2 && !read.ok; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 1500));
+        try {
+          read = await P.readFares({ price_total: o.price_total, currency: o.currency, legs: o.legs.map((l) => ({ from: l.from, to: l.to, depart: l.depart, arrive: l.arrive })) }, 8000, true);
+        } catch (e) {
+          read = { ok: false };
+        }
       }
       if (read.ok) o.fares = read.fares.items.map((f) => ({ extra: f.perPerson ? f.extra * party : f.extra, baggage: f.baggage }));
     }

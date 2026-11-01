@@ -347,7 +347,6 @@ class AgentTools:
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
         from staff_bot_v2 import portal_prefetch
-        portal_prefetch.nudge_if_nothing_arrives(self.conn, self.tenant, self.person, job_id)   # a reminder if the options do not arrive (cancelled when they do)
         portal_prefetch.warn_if_behind(self.conn, self.tenant, self.person, self.base_url)   # an old extension is told so along with the link, not only after the result
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
 
