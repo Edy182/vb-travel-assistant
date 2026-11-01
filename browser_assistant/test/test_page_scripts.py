@@ -73,6 +73,13 @@ def _page(browser, body):
     return page
 
 
+def test_a_card_that_only_offers_options_with_free_cancellation_is_not_a_price_with_free_cancellation(browser):
+    card = lambda tag: f'<div class="accommodation-cluster"><h2 class="accommodation-name">Hotel {tag[:6]}</h2><span class="list-item-text">{tag}</span><span class="currency">MXN$</span><span class="main-value">9,671</span></div>'   # noqa: E731
+    page = _page(browser, card("Opciones con cancelación gratis") + card("Reserva flexible") + card("Cancelación gratis"))
+    out = page.evaluate("VoyagePage.waitAndExtract(3000)")
+    assert [(h["hotel_name"], h["free_cancellation"]) for h in out["hotels"]] == [("Hotel Opcion", False), ("Hotel Reserv", True), ("Hotel Cancel", True)]
+
+
 def test_it_reads_the_real_card_layout_once_per_hotel_and_skips_cards_without_a_price(browser):
     page = _page(browser, CARDS)
     out = page.evaluate("VoyagePage.waitAndExtract(3000)")

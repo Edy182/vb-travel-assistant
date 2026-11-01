@@ -148,7 +148,10 @@
         price_basis: /por persona/i.test(firstMessage) ? "per_person" : "stay_total",
         product: text(card.querySelector(".product-message")),
         taxes_included: /impuestos/i.test(text(card.querySelector(".tax-message"))) && /incluy|incluid/i.test(text(card.querySelector(".tax-message"))),
-        free_cancellation: /cancelaci[oó]n gratis|reserva flexible/i.test(Array.from(card.querySelectorAll(".list-item-text")).map(text).join(" ")),
+        // «Reserva flexible» (what the card says once the portal's free-cancellation filter is on) and «Cancelación gratis» are about the price on the card. «Opciones con cancelación gratis» (a search without the filter)
+        // only says the hotel HAS such rates: the price on the card is its cheapest rate, which may not allow cancelling (Hotel Club del Sol Acapulco, 2026-11-01: card 9,671 «Opciones con cancelación gratis»,
+        // that rate «No puedes cancelar», the free-cancellation rate 10,388).
+        free_cancellation: Array.from(card.querySelectorAll(".list-item-text")).map(text).some((t) => /cancelaci[oó]n gratis|reserva flexible/i.test(t) && !/^opciones con/i.test(t)),
         discount: text(card.querySelector(".label-text")),
         sponsored: !!card.querySelector(".sponsored-label"),
         zone: text(card.querySelector("[class*=location], [class*=address]")),
