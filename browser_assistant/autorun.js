@@ -214,6 +214,14 @@
       await fail("HotelDO no mostró resultados (sesión vencida, verificación o sin disponibilidad)." + (out.hint ? ` Esto decía la página: «${out.hint}»` : ""), out.reason === "wrong_page" ? "wrong_page" : "no_results");
       return;
     }
+    // The all-inclusive filter travels in the search's address and HotelDO applies it (checked live on 2026-10-31, phone layout, same address: 21 priced hotels, every one «All inclusive»). Gisela's phone read 21 hotels of
+    // 2 and 3 stars, none with a plan: the unfiltered list. When the filter was asked for and fewer than half of the cards say «Todo Incluido», the search is made again once before the list is trusted.
+    const wantsAllInclusive = (((request.query || {}).meal_plans) || []).includes("A");
+    if ((request.mode === "hotels" || request.mode === "packages") && wantsAllInclusive && !job.filterRetried && out.hotels.length && out.hotels.filter((h) => /^Todo Incluido/.test(h.board || "")).length < out.hotels.length / 2) {
+      await save({ filterRetried: true, stage: "new" });
+      O.status("Reaplicando el filtro de todo incluido…");
+      return startSearch();
+    }
     if (request.mode === "packages" && !job.pickerTried) {
       const sortedHotels = out.hotels.slice().sort((a, b) => a.price_client - b.price_client);
       const pickerUrl = L.flightPickerUrl(location.href, uuid());
