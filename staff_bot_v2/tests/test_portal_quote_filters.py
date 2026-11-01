@@ -1618,3 +1618,31 @@ def test_asking_for_carry_on_and_getting_a_fare_that_also_has_the_checked_bag_is
     assert portal_packages._luggage_note(request, legs) == ["ℹ️ La tarifa más barata con equipaje de mano ya incluye la maleta documentada."]
     assert portal_packages._luggage_note(package_request(filters={"baggage": "checked"}), legs) == [] and portal_packages._luggage_note(request, [{**legs[0], "fare_extra": 0}]) == []
 
+
+def test_the_search_link_comes_with_a_reminder_that_waits_two_minutes_and_is_cancelled_when_the_answer_arrives(conn, who):
+    """Edgar, 2026-10-31: the answer came 36 minutes late because the search stopped when he left the browser."""
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    assert tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)["sent_to_the_person"] is True
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, body->>'body', available_at > now(), idempotency_key FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key LIKE 'portal_nudge:%%'", (tenant, person))
+        row = cur.fetchone()
+        cur.execute("SELECT id, token_hash FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s ORDER BY id DESC LIMIT 1", (tenant, person))
+        job_id = cur.fetchone()[0]
+    assert row[0] == "pending" and row[2] is True and row[1] == portal_prefetch.NUDGE_TEXT and row[3] == f"portal_nudge:{job_id}"
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key = %s", (tenant, person, row[3]))   # (what the answer does below, checked on its own)
+    conn.commit()
+
+
+def test_receiving_the_answer_cancels_the_pending_reminder(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    from staff_bot_v2 import outbound
+    outbound.enqueue_message(conn, tenant, person, _whatsapp_of(conn, tenant, person), "text", {"body": portal_prefetch.NUDGE_TEXT}, sort_order=70, idempotency_key=f"portal_nudge:{job_id}")
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Uno", price=9000.0)], "flight": []})
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key = %s", (tenant, person, f"portal_nudge:{job_id}"))
+        assert cur.fetchone()[0] == 0
+
