@@ -717,3 +717,12 @@ It never guesses: a flight that is still not there stops the walk as before. Ser
 
 Open, named: the total said in the message (hotel price x party + the flight's difference measured in the FIRST hotel's picker) was $34,839 for job 85 and HotelDO's own quotation showed $33,693. The 2026-10-29
 check (40 of 40 hotels exact) did not hold here; the cause is not yet measured.
+
+## «Opciones con cancelación gratis» is not a price with free cancellation (2026-11-01, extension 0.9.38)
+
+Gisela's warning «El total en HotelDO es $10,388 y mi mensaje decía $9,671» (Hotel Club del Sol Acapulco): the card, read without the portal's free-cancellation filter, says «Opciones con cancelación gratis» and its
+price is the hotel's cheapest rate, which «No puedes cancelar ni realizar cambios»; the free-cancellation rate costs 10,388. The reader took the tag as «this price has free cancellation», the message said so, and the walk
+picked the cheapest free-cancellation rate. With the portal's filter on, the card says «Reserva flexible» and its price is the free-cancellation rate (measured on Edgar's package search, six cards). Now only
+«Reserva flexible» and a plain «Cancelación gratis» count; «Opciones con …» does not. Not yet measured: a hotel whose CHEAPEST rate itself is refundable, in a search without the filter (what its card says).
+
+Edgar's warning of the same day (job 85, 34,839 vs 33,693) is a different error, still open: the flight difference in the message (+1,305, read in the search with the carry-on filter on) was +159 in the hotel's own picker.
