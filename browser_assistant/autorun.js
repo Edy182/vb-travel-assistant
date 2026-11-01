@@ -67,7 +67,13 @@
   async function report(payload) {
     if (!request.post) return null;
     try {
-      const reply = await ext.runtime.sendMessage({ type: "post-result", url: request.post.url, token: request.post.token, payload });
+      // What the background tone is doing on this phone, sent with every result so the server can say, per person, whether it works in their browser (Edgar, 2026-10-31: Gisela never saw «Ya puedes salir»).
+      let awake = "none";
+      try {
+        const got = (await ext.storage.local.get("awake")).awake;
+        awake = got ? (got.worked ? "on" : got.error ? "error: " + String(got.error).slice(0, 30) : "off") : "none";
+      } catch (e) { /* the report goes without it */ }
+      const reply = await ext.runtime.sendMessage({ type: "post-result", url: request.post.url, token: request.post.token, payload: { ...payload, awake } });
       followups = reply && reply.ok && Array.isArray(reply.followups) ? reply.followups : [];
       if (reply && reply.update) O.updateBanner(reply.update);   // a newer version exists: a button on the panel, which stays
       return reply && reply.ok ? "sent" : reply && reply.status === 410 ? "expired" : "refused";
