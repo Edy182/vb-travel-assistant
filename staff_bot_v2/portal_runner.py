@@ -197,6 +197,8 @@ class Runner:
         self.wait_path("/shop/flights/results/" if flight_only else "/accommodations/results/" if hotel_only else "/trip/accommodations/results/", 90)
         context = self.page.context
         quote, total = request["quote"], None
+        if request.get("flight_query"):   # the flight boxes the search ticked: a hotel's own picker needs them to list the package's flight
+            quote = {**quote, "flightQuery": request["flight_query"]}
         for _ in range(QUOTE_MAX_STEPS):
             if len(context.pages) > 1:   # the desktop layout opens the next page in a new tab: follow it
                 self.page = context.pages[-1]

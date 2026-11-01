@@ -95,7 +95,7 @@ def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, 
                     quote = _decode(queue.pop(0))
                     if not quote or quote.get("mode") != "quote":
                         continue
-                    result = runner.quote({**quote, "portal_query": quote.get("query") or {}})
+                    result = runner.quote({**quote, "portal_query": quote.get("query") or {}, "flight_query": request.get("flight_query") or {}})
                     again = portal_quotes.receive_result(conn, quote["job"], quote["token"], result, base_url=base_url, extension_version="server")
                     queue += list(again.get("followups") or [])   # a try again the server asks for after a failure
         except Fallback as why:
