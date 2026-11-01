@@ -117,11 +117,12 @@ def test_the_whole_pipeline_from_the_bots_tool_to_what_the_phone_receives(conn, 
 
     # 4. what the server kept
     with conn.cursor() as cur:
-        cur.execute("SELECT request->>'mode', status, result->>'extension', result->'quote'->>'total', jsonb_array_length(coalesce(result->'hotels', '[]'::jsonb)), result->'hotels'->0->'photos' "
+        cur.execute("SELECT request->>'mode', status, result->>'extension', result->'quote'->>'total', jsonb_array_length(coalesce(result->'hotels', '[]'::jsonb)), result->'hotels'->0->'photos', result->>'awake' "
                     "FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s ORDER BY id", (tenant, person))
         jobs = cur.fetchall()
     manifest = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
     assert [(j[0], j[1]) for j in jobs] == [("hotels", "received"), ("quote", "received")], (jobs, panel)
+    assert [j[6] for j in jobs] == ["none", "none"]                                              # headless Chromium has no background tone: the extension says so with every result
     assert jobs[0][2] == manifest["version"] and jobs[1][2] == manifest["version"]            # the server knows which version answered
     assert jobs[0][5] == PHOTO_IDS[:5] and jobs[1][3] == "4602.0"                               # the first five pictures of the card; the quotation's total as HotelDO showed it
     assert all(status == 200 for _, _, status in posted), posted

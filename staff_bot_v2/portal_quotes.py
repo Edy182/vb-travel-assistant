@@ -884,7 +884,8 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
         except PortalQuoteError:
             conn.rollback()
             raise
-        stored = {**result, "extension": re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20]}   # which version of the extension answered: asked for when a phone did not do what the latest one does (2026-10-31); nothing else reads it
+        stored = {**result, "extension": re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20],
+                  "awake": re.sub(r"[^A-Za-z0-9:_ ./-]", "", str(payload.get("awake") or "") if isinstance(payload, dict) else "")[:40]}   # whether the background tone ran on that phone («on», «off», «none» or «error: …»)   # which version of the extension answered: asked for when a phone did not do what the latest one does (2026-10-31); nothing else reads it
         cur.execute("UPDATE portal_quote_jobs SET status = %s, result = %s, received_at = %s WHERE id = %s AND tenant_id = %s", ("received" if result["ok"] else "failed", Jsonb(stored), now, job_id, tenant_id))
         number = person_numbers.reply_number(cur, tenant_id, person_id)
         if not number:
