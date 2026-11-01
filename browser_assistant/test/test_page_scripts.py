@@ -488,25 +488,27 @@ def test_the_flight_of_the_package_is_chosen_by_airports_and_times_and_its_price
 PICKER_SIDEBAR = """
 <div id="side"><label><input type="checkbox" name="inline-filters-outboundAirports" value="NLU"> AIFA</label></div><div id="list"></div>
 <script>
-const OTHER = %s, WANTED = %s;
-function draw() { document.getElementById("list").innerHTML = document.querySelector('[value="NLU"]').checked ? OTHER + WANTED : OTHER; }
+const OTHER = %s, WANTED = %s, CHEAP = %s;   // CHEAP: the same flight listed without the box ticked, at a lower price (no luggage)
+function draw() { document.getElementById("list").innerHTML = document.querySelector('[value="NLU"]').checked ? OTHER + WANTED : OTHER + CHEAP; }
 document.querySelector('[value="NLU"]').addEventListener("change", () => setTimeout(draw, 50));
 draw();
 </script>
 """
 
 
-def test_a_flight_the_hotels_own_picker_lists_only_after_the_searchs_boxes_are_ticked_is_found_by_ticking_them(browser):
-    # job 86, 2026-11-01: the package's flight was not among the 10 the hotel's picker listed and was among the 10 after ticking the search's airport box
+def test_the_flight_is_chosen_with_the_searchs_boxes_ticked_so_it_is_the_fare_and_price_the_message_said(browser):
+    # job 85, 2026-11-01: without the boxes the picker listed the flight at 33,693 (no carry-on); with them, at the 34,839 the message said (with it). Job 86: the flight was not even among the 10 listed without them.
     other = _cluster("TLC", "CUN", ("08:25", "11:42"), ("21:40", "22:59"), "Volaris", 33719, "other")
     wanted = _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Aeroméxico", 37902, "aero")
-    body = PICKER_SIDEBAR % (json.dumps(other), json.dumps(wanted))
+    cheap = _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Aeroméxico", 37000, "cheap")
+    body = PICKER_SIDEBAR % (json.dumps(other), json.dumps(wanted), json.dumps(cheap))
+    boxes = {"flightQuery": {"outboundAirports": ["NLU"]}}
     page = _page_at(browser, "/trip/flight/PR1", body)
-    assert _step(page) == {"ok": False, "reason": "quote_flight_not_found"} and _pressed(page) == []                           # without the boxes it is not there
+    assert _step(page, {**QUOTE, **boxes}) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]          # ticked first: the listing of the search, not the cheaper one without the luggage
     page = _page_at(browser, "/trip/flight/PR1", body)
-    assert _step(page, {**QUOTE, "flightQuery": {"outboundAirports": ["NLU"]}}) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]
+    assert _step(page) == {"ok": True, "step": "flight", "total": 37000.0} and _pressed(page) == ["cheap"]                           # nothing to tick (the extension's own link): the list as it is
     page = _page_at(browser, "/trip/flight/PR1", body)
-    assert _step(page, {**QUOTE, "flightQuery": {"outboundAirports": ["NLU"]}, "legs": [{**QUOTE["legs"][0], "depart": "09:00"}, QUOTE["legs"][1]]}) == {"ok": False, "reason": "quote_flight_not_found"}   # ticking never makes it guess
+    assert _step(page, {**QUOTE, **boxes, "legs": [{**QUOTE["legs"][0], "depart": "09:00"}, QUOTE["legs"][1]]}) == {"ok": False, "reason": "quote_flight_not_found"}   # ticking never makes it guess
 
 
 def test_the_summary_is_left_by_its_one_buy_button_which_only_opens_the_form_and_a_page_with_two_is_not_trusted(browser):

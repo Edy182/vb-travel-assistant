@@ -726,3 +726,10 @@ picked the cheapest free-cancellation rate. With the portal's filter on, the car
 «Reserva flexible» and a plain «Cancelación gratis» count; «Opciones con …» does not. Not yet measured: a hotel whose CHEAPEST rate itself is refundable, in a search without the filter (what its card says).
 
 Edgar's warning of the same day (job 85, 34,839 vs 33,693) is a different error, still open: the flight difference in the message (+1,305, read in the search with the carry-on filter on) was +159 in the hotel's own picker.
+
+## The quotation picks the flight with the search's boxes ticked (2026-11-01)
+
+Edgar's warning «El total en HotelDO es $33,693 y mi mensaje decía $34,839» (job 85) was NOT a wrong message: replayed in Steel with his session, the hotel's own picker lists that flight at 34,839 with «Equipaje de
+mano» ticked (the search's luggage box) and at 33,693 without it. The walk picked it with no boxes ticked and made a quotation WITHOUT the carry-on the agent had asked for. Now the server run's quotation ticks the
+search's `flight_query` before choosing (always, not only when the flight is missing as in the entry above). The extension's own link does not carry the boxes in a quotation, so that path keeps the gap (named).
+The earlier theory in this document, «the flight difference read at search time was +1,305 and +159 in the hotel's picker», was the same fact seen from the wrong side: +159 is the fare WITHOUT the carry-on.
