@@ -603,15 +603,15 @@
         const pick = L.pickFlight(options.map((x) => x.option), quote.legs);
         return pick && options.find((x) => x.option === pick);
       };
-      let found = locate();
-      // A hotel's own picker lists only some of its flights until the sidebar is ticked (measured on 2026-11-01, job 86: the flight of the package, Viva MEX 06:05, was NOT among the 10 listed and WAS among the 10
-      // listed after ticking the search's luggage and airport boxes). The search found the flight with those boxes ticked, so when it is not there the walk ticks the same boxes and looks again.
-      if (!found && quote.flightQuery && Object.keys(quote.flightQuery).length) {
+      // The flight is chosen with the SAME boxes ticked as in the search (luggage, airports...): a hotel's own picker lists other flights and other fares until they are ticked. Measured on 2026-11-01: job 86's flight
+      // (Viva MEX 06:05) was not among the 10 listed without the boxes; and job 85's flight was listed at 33,693 without them and at 34,839 (the total the message said) with «Equipaje de mano» ticked, so a walk that did
+      // not tick them made a quotation WITHOUT the carry-on the agent had asked for.
+      if (quote.flightQuery && Object.keys(quote.flightQuery).length) {
         stage("quote-flight-filters");
         await applyFlightFilters(quote.flightQuery);
         await new Promise((r) => setTimeout(r, 700));
-        found = locate();
       }
+      const found = locate();
       const wanted = found && found.option;
       const next = found && found.cluster.querySelector(root.VoyageLib.sel("flightBuy"));
       if (!next || text(next) !== "Siguiente") return { ok: false, reason: "quote_flight_not_found" };
