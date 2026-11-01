@@ -135,6 +135,19 @@ def _create_directory(cur) -> None:
         )
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_quote_jobs_person ON portal_quote_jobs (tenant_id, vendedor_id, status)")
+    # The person's signed-in portal session, ENCRYPTED (portal_session.py): one per person and portal, three days. The blob is a Fernet token; nothing else of it is kept.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS portal_sessions (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id  INTEGER NOT NULL REFERENCES vendedores(id),
+            portal_host  TEXT NOT NULL,
+            blob         TEXT NOT NULL,
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            expires_at   TIMESTAMPTZ NOT NULL,
+            UNIQUE (tenant_id, vendedor_id, portal_host)
+        )
+    """)
 
 
 def _create_core(cur) -> None:

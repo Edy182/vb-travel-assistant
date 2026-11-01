@@ -480,6 +480,9 @@ def open_payload(conn, code: str, base_url: str, *, now: datetime | None = None)
     request, host = row[0], row[0].get("portal_host")
     if not isinstance(host, str) or not HOTELDO_HOST.match(host):
         return None, "gone"
+    if request.get("mode") == "session":   # a link that hands the signed-in session over (portal_session.py), not a search
+        from staff_bot_v2 import portal_session
+        return (host, portal_session.fragment(job_id, token, base_url, now=row[4])), None
     plain = build_link(host, job_id, token, request, base_url, now=row[4])   # `exp` counted from the moment the job was made, as the long link always did
     return (host, plain.split("#v=", 1)[1]), None
 
@@ -604,6 +607,12 @@ def clean_result(raw, mode: str = "hotels") -> dict:
         if isinstance(detail, str) and detail.strip():   # what the page showed when the walk could not go on: it travels so the cause is read from the message (text only, cut, no markup)
             failed["detail"] = re.sub(r"[\u0000-\u001f<>]", " ", detail).strip()[:700]
         return failed
+    if mode == "session":   # the cookies of the person's signed-in portal tab: kept encrypted by `receive_result`, never returned
+        from staff_bot_v2 import portal_session
+        try:
+            return {"ok": True, "hotels": [], "flight": [], "cookies": portal_session.clean_cookies(raw.get("cookies"))}
+        except ValueError:
+            raise PortalQuoteError("resultado inválido")
     if mode == "quote":   # the address of the quotation HotelDO made, and the total the portal showed for the trip
         url = raw.get("quote_url")
         if not isinstance(url, str) or not QUOTATION_URL.fullmatch(url):
@@ -707,6 +716,8 @@ def _date_range(check_in: str, check_out: str) -> str:
 def render_messages(request: dict, result: dict) -> list[str]:
     """The answer as the messages the person gets: ONE, always (Edgar, 2026-10-29: two at once was too much to read). A package search: the three finished packages (`portal_packages`), or the full list when they cannot
     be made. A hotel-only search: the list with the commission of each option. The text for the client (without the commission) comes when they pick one: `portal_packages.package_for_client` and `hotel_for_client`."""
+    if request.get("mode") == "session":
+        return ["✅ Guardé tu sesión de HotelDO en Voyage, cifrada. Dura unos días." if result["ok"] else "No pude guardar tu sesión de HotelDO. Vuelve a tocar el enlace."]
     if result["ok"] and request["mode"] == "packages":
         from staff_bot_v2 import portal_packages
         picks = portal_packages.curate(request, result)
@@ -884,6 +895,14 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
         except PortalQuoteError:
             conn.rollback()
             raise
+        if request.get("mode") == "session" and result["ok"]:
+            from staff_bot_v2 import portal_session
+            try:
+                saved = portal_session.store(cur, tenant_id, person_id, request.get("portal_host") or "", result.pop("cookies"), now=now)
+            except portal_session.SessionKeyMissing:
+                conn.rollback()
+                raise PortalQuoteError("no disponible", 503)   # no key to encrypt with: nothing is stored and the job stays open
+            result = {"ok": True, "hotels": [], "flight": [], "saved": saved}   # the job keeps how many, never the cookies
         stored = {**result, "extension": re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20],
                   "awake": re.sub(r"[^A-Za-z0-9:_ ./-]", "", str(payload.get("awake") or "") if isinstance(payload, dict) else "")[:40]}   # whether the background tone ran on that phone («on», «off», «none» or «error: …»)   # which version of the extension answered: asked for when a phone did not do what the latest one does (2026-10-31); nothing else reads it
         cur.execute("UPDATE portal_quote_jobs SET status = %s, result = %s, received_at = %s WHERE id = %s AND tenant_id = %s", ("received" if result["ok"] else "failed", Jsonb(stored), now, job_id, tenant_id))

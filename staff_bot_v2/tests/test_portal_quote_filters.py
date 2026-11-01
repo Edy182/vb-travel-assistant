@@ -1626,3 +1626,61 @@ def test_a_package_option_whose_portal_showed_no_flight_still_gets_its_quotation
     job = portal_packages._quote_job(request, {"hotel": hotel, "legs": [], "total": 10000})
     assert job["quote"]["hotel"] == "Medio" and job["quote"]["legs"] == [] and "fareExtra" not in job["quote"]
 
+
+def _session_job(conn, who):
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, {"mode": "session", "portal_host": HOST})
+    return tenant, person, job_id, token
+
+
+COOKIES = [{"name": "sid", "value": "abc123", "domain": HOST, "path": "/", "secure": True, "httpOnly": True, "sameSite": "lax", "expirationDate": 1893456000.5},
+           {"name": "pref", "value": "x", "domain": ".e-agencias.com", "path": "/", "secure": False, "httpOnly": False}]
+
+
+def test_the_session_is_kept_encrypted_never_in_the_job_and_can_be_read_back_by_the_server(conn, who, monkeypatch):
+    from cryptography.fernet import Fernet
+    from staff_bot_v2 import portal_session
+    monkeypatch.setenv(portal_session.KEY_ENV, Fernet.generate_key().decode())
+    tenant, person, job_id, token = _session_job(conn, who)
+    before = len(outbox(conn, tenant, person))
+    assert portal_quotes.receive_result(conn, job_id, token, {"ok": True, "cookies": COOKIES})["status"] == "received"
+    with conn.cursor() as cur:
+        cur.execute("SELECT blob FROM portal_sessions WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        blob = cur.fetchone()[0]
+        cur.execute("SELECT result::text FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        job_text = cur.fetchone()[0]
+        loaded = portal_session.load(cur, tenant, person, HOST)
+    assert "abc123" not in blob and "abc123" not in job_text and '"saved": 2' in job_text          # encrypted at rest; the job keeps only how many
+    assert [c["name"] for c in loaded] == ["sid", "pref"] and loaded[0]["value"] == "abc123" and loaded[0]["sameSite"] == "Lax" and loaded[0]["expires"] == 1893456000.5
+    assert "Guardé tu sesión" in outbox(conn, tenant, person)[before]
+
+
+def test_without_the_key_nothing_is_stored_and_the_job_stays_open(conn, who, monkeypatch):
+    from staff_bot_v2 import portal_session
+    monkeypatch.delenv(portal_session.KEY_ENV, raising=False)
+    tenant, person, job_id, token = _session_job(conn, who)
+    with pytest.raises(PortalQuoteError) as refused:
+        portal_quotes.receive_result(conn, job_id, token, {"ok": True, "cookies": COOKIES})
+    assert refused.value.status == 503
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_sessions WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
+        assert cur.fetchone()[0] == 0
+        cur.execute("SELECT status FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        assert cur.fetchone()[0] == "link_sent"
+
+
+def test_cookies_of_another_site_or_malformed_are_refused():
+    from staff_bot_v2 import portal_session
+    for bad in ([], "x", [{"name": "a", "value": "b", "domain": "evil.example", "path": "/"}], [{"name": "", "value": "b", "domain": HOST, "path": "/"}], [{"name": "a", "value": "b" * 5000, "domain": HOST, "path": "/"}], [COOKIES[0]] * 81):
+        with pytest.raises(ValueError):
+            portal_session.clean_cookies(bad)
+
+
+def test_the_short_link_of_a_session_job_opens_the_session_payload_the_extension_recognises(conn, who):
+    tenant, person, job_id, token = _session_job(conn, who)
+    found, reason = portal_quotes.open_payload(conn, f"{job_id}.{token}", BASE)
+    assert reason is None and found[0] == HOST
+    import base64
+    raw = json.loads(base64.urlsafe_b64decode(found[1] + "=" * (-len(found[1]) % 4)))
+    assert raw["mode"] == "session" and raw["job"] == job_id and raw["callback"] == f"{BASE}/api/portal-quotes/{job_id}/results"
+

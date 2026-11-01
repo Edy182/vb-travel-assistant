@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Voyage Assistant (prototype)",
-  "version": "0.9.34",
+  "version": "0.9.35",
   "description": "Runs a HotelDO search in the agent's own logged-in browser and turns the results into a quote message. A search link from Voyage sends the options back to Voyage.",
   "permissions": [
     "storage",
     "sidePanel",
     "offscreen",
-    "clipboardWrite"
+    "clipboardWrite",
+    "cookies"
   ],
   "host_permissions": [
     "https://*.e-agencias.com/*",

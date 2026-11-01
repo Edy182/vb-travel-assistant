@@ -35,6 +35,26 @@
 
   await L.loadConfig(ext, Date.now());   // the server's selectors for the portal's structure, if it published any (otherwise the built-in ones)
 
+  // A link that hands the signed-in session over: not a search. The background reads the cookies of this very tab and posts them to Voyage (it needs the person already signed in).
+  if (stored.pendingLink) {
+    const handOver = L.parseSessionFragment(stored.pendingLink.token);
+    if (handOver) {
+      await ext.storage.local.remove("pendingLink");
+      if (location.pathname.startsWith("/login")) {
+        await ext.storage.local.set({ pendingLink: stored.pendingLink });   // continues after the person signs in
+        O.status("Inicia sesión en HotelDO. En cuanto entres, mando tu sesión a Voyage.");
+        return;
+      }
+      O.status("Mandando tu sesión de HotelDO a Voyage…");
+      let answer = null;
+      try {
+        answer = await ext.runtime.sendMessage({ type: "export-session", url: handOver.callback, token: handOver.token, job: handOver.job });
+      } catch (e) { /* said below */ }
+      O.status(answer && answer.ok ? "Listo: tu sesión quedó guardada en Voyage, cifrada." : "No pude mandar tu sesión a Voyage" + (answer && answer.status ? ` (${answer.status})` : "") + ". Vuelve a tocar el enlace.", !(answer && answer.ok));
+      return;
+    }
+  }
+
   let job = stored.job;
   if (stored.pendingLink) {
     await ext.storage.local.remove("pendingLink");
