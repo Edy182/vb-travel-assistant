@@ -210,6 +210,7 @@ def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict
     rest go back to 'pending' (document 16: order within a conversation,
     "confirmed" is never sent before the summary if the summary didn't
     arrive)."""
+    with_pictures = any(m.get("type") == "attachment" for m in batch)   # in such a batch order matters more and everything is slower: every message waits for the one before it to leave
     for index, message in enumerate(batch):
         try:
             sid = provider.send(message)
@@ -219,7 +220,7 @@ def process_outbound_batch(tenant_id: int, salesperson_id: int, batch: list[dict
             return
         else:
             mark_sent(conn, message["id"], sid)
-            if message.get("type") == "attachment" and index + 1 < len(batch):   # a picture is slower to leave than what follows: the next message waits until it has (Twilio's own status), or a fixed time
+            if with_pictures and index + 1 < len(batch):   # the next message waits until this one has left (Twilio's own status), or a fixed time
                 waiter = getattr(provider, "wait_until_sent", None)
                 if waiter is not None:
                     waiter(sid)

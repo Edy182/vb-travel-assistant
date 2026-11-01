@@ -297,7 +297,7 @@ def test_after_each_picture_the_next_message_waits_so_the_answer_keeps_its_order
     outbound.enqueue_message(conn, tenant_id, salesperson_id, "+5215500000000", "text", {"text": "closing"}, sort_order=4, idempotency_key="G4")
     batch = outbound.claim_outbound_batch(conn, tenant_id, salesperson_id)
     outbound.process_outbound_batch(tenant_id, salesperson_id, batch, FakeProvider(), conn)
-    assert slept == [outbound.PICTURE_GAP_SECONDS, outbound.PICTURE_GAP_SECONDS]     # after each of the two pictures, never after a text and never after the last message
+    assert slept == [outbound.PICTURE_GAP_SECONDS] * 3     # in a batch with pictures every message waits for the one before it to leave, never after the last one
 
 
 def test_a_provider_that_can_say_when_a_picture_has_left_is_waited_for_instead_of_a_fixed_time(conn, tenant_id, monkeypatch):
