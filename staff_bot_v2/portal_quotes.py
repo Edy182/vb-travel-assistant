@@ -903,7 +903,7 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
                 conn.rollback()
                 raise PortalQuoteError("no disponible", 503)   # no key to encrypt with: nothing is stored and the job stays open
             result = {"ok": True, "hotels": [], "flight": [], "saved": saved}   # the job keeps how many, never the cookies
-        stored = {**result, "extension": re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20],
+        stored = {**result, "extension": "server" if extension_version == "server" else re.sub(r"[^0-9.]", "", str(extension_version or ""))[:20],
                   "awake": re.sub(r"[^A-Za-z0-9:_ ./-]", "", str(payload.get("awake") or "") if isinstance(payload, dict) else "")[:40]}   # whether the background tone ran on that phone («on», «off», «none» or «error: …»)   # which version of the extension answered: asked for when a phone did not do what the latest one does (2026-10-31); nothing else reads it
         cur.execute("UPDATE portal_quote_jobs SET status = %s, result = %s, received_at = %s WHERE id = %s AND tenant_id = %s", ("received" if result["ok"] else "failed", Jsonb(stored), now, job_id, tenant_id))
         number = person_numbers.reply_number(cur, tenant_id, person_id)
@@ -923,7 +923,7 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
     conn.commit()
     reply = {"status": "received" if result["ok"] else "failed"}
-    current = _version_tuple(extension_version)   # an extension that does not say its version (before 0.9.15) is an old one
+    current = (99, 0, 0) if extension_version == "server" else _version_tuple(extension_version)   # the server's own browser is always current; an extension that does not say its version (before 0.9.15) is an old one
     if base_url:
         from staff_bot_v2 import extension_updates, portal_prefetch
         newest = extension_updates.latest_version()

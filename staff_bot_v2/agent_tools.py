@@ -339,13 +339,19 @@ class AgentTools:
             job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
         except portal_quotes.PortalQuoteError as error:
             return {"error": str(error)}
+        from staff_bot_v2 import portal_server_run
+        by_server = portal_server_run.can_run(self.conn, self.tenant, self.person, host)   # a saved session and the browser's key: the server searches by itself (the extension's link only if it cannot)
         link = portal_quotes.build_open_link(host, job_id, token, request, self.base_url)
-        self._say_as_is("Sigue el enlace para buscar en HotelDO:\n" + link + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
+        self._say_as_is(("Estoy buscando en HotelDO; te mando las opciones en un minuto, sin que tengas que abrir nada." if by_server else "Sigue el enlace para buscar en HotelDO:\n" + link) + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
                       + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
                       + (f"\n\n{filter_note}" if filter_note else "")
                       + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))
         self.changed = True   # a job was written: the message must not be processed twice by a hand-off
         self.portal_link_sent = True
+        if by_server:
+            self.conn.commit()   # the job and its token are visible to the background run before it starts
+            portal_server_run.start(job_id, token, request, self.tenant, self.person, host, self.base_url)
+            return {"sent_to_the_person": True, "note": "the person is told the server is searching and receives the options on WhatsApp by themselves, built by code: write NOTHING more"}
         from staff_bot_v2 import portal_prefetch
         portal_prefetch.warn_if_behind(self.conn, self.tenant, self.person, self.base_url)   # an old extension is told so along with the link, not only after the result
         return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
