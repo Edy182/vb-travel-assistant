@@ -342,7 +342,7 @@ class AgentTools:
         from staff_bot_v2 import portal_server_run
         by_server = portal_server_run.can_run(self.conn, self.tenant, self.person, host)   # a saved session and the browser's key: the server searches by itself (the extension's link only if it cannot)
         link = portal_quotes.build_open_link(host, job_id, token, request, self.base_url)
-        self._say_as_is(("Estoy buscando en HotelDO; te mando las opciones en un minuto, sin que tengas que abrir nada." if by_server else "Sigue el enlace para buscar en HotelDO:\n" + link) + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
+        self._say_as_is(("Estoy buscando en HotelDO; te mando las opciones en un minuto." if by_server else "Sigue el enlace para buscar en HotelDO:\n" + link) + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
                       + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
                       + (f"\n\n{filter_note}" if filter_note else "")
                       + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))

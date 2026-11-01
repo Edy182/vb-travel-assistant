@@ -1684,3 +1684,17 @@ def test_the_short_link_of_a_session_job_opens_the_session_payload_the_extension
     raw = json.loads(base64.urlsafe_b64decode(found[1] + "=" * (-len(found[1]) % 4)))
     assert raw["mode"] == "session" and raw["job"] == job_id and raw["callback"] == f"{BASE}/api/portal-quotes/{job_id}/results"
 
+
+def test_two_options_that_are_the_same_hotel_send_its_photos_once(conn, who):
+    """Edgar's package of 2026-11-01: options 1 and 2 were The Grand Oasis with other flights and its photos came twice."""
+    request = package_request()
+    cards = [{**card("Uno", stars=5, price=5000.0, basis="per_person"), "commission_amount": 300.0, "photos": PHOTO_IDS[:3]}]
+    result = portal_quotes.clean_result({"ok": True, "hotels": cards, "flight": [], "flight_options": [], "base_hotel": "Uno"})
+    picks = portal_packages.curate(request, result)
+    doubled = [picks[0], {**picks[0]}]                                                           # the same hotel twice: another option with another flight
+    from unittest import mock
+    with mock.patch.object(portal_packages, "curate", return_value=doubled):
+        sequence = portal_quotes.answer_with_photos(request, result)
+    urls = [b["url"] for kind, b in sequence if kind == "attachment"]
+    assert len(urls) == 3 and len(set(urls)) == 3 and sum(kind == "text" for kind, _ in sequence) == 4      # heading, two options' texts, closing: the photos once
+
