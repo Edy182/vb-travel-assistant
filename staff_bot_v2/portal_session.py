@@ -31,6 +31,18 @@ def _fernet():
         raise SessionKeyMissing(f"{KEY_ENV} is missing or is not a Fernet key") from error
 
 
+def clean_probe(raw) -> dict | None:
+    """The report of what a browser's cookie API gave the extension (names and flags, NEVER values), bounded and text only: Orion's hand-over came with 3 cookies and none of the sign-in (2026-11-01), and this
+    is how the cause is read. `None` when the extension sent none."""
+    if not isinstance(raw, dict):
+        return None
+    cookies = []
+    for c in (raw.get("cookies") if isinstance(raw.get("cookies"), list) else [])[:200]:
+        if isinstance(c, dict) and isinstance(c.get("n"), str):
+            cookies.append({"how": str(c.get("how"))[:12], "n": c["n"][:64], "d": str(c.get("d") or "")[:80], "h": c.get("h") is True, "s": c.get("s") is True})
+    return {"ua": str(raw.get("ua") or "")[:160], "stores": raw.get("stores") if isinstance(raw.get("stores"), int) and not isinstance(raw.get("stores"), bool) else None, "cookies": cookies}
+
+
 def clean_cookies(raw) -> list[dict]:
     """The cookies the browser sent, rebuilt field by field: only what a browser needs to replay them, bounded, text only."""
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_COOKIES:

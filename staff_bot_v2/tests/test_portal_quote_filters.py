@@ -1655,6 +1655,21 @@ def test_the_session_is_kept_encrypted_never_in_the_job_and_can_be_read_back_by_
     assert "Guardé tu sesión" in outbox(conn, tenant, person)[before]
 
 
+def test_the_probe_of_the_browsers_cookie_api_is_kept_as_names_and_flags_never_values(conn, who, monkeypatch):
+    from cryptography.fernet import Fernet
+    from staff_bot_v2 import portal_session
+    monkeypatch.setenv(portal_session.KEY_ENV, Fernet.generate_key().decode())
+    tenant, person, job_id, token = _session_job(conn, who)
+    probe = {"ua": "Mozilla/5.0 (iPhone) Orion", "stores": 1, "cookies": [{"how": "domain", "n": "wl_dvc_id", "d": ".e-agencias.com", "h": False, "s": True, "value": "SECRET"}, {"how": "page", "n": "trackeame_cookie"}, "junk", {"n": 5}]}
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "cookies": COOKIES, "probe": probe})
+    with conn.cursor() as cur:
+        cur.execute("SELECT result FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        result = cur.fetchone()[0]
+    assert result["probe"]["ua"].endswith("Orion") and result["probe"]["stores"] == 1
+    assert [(c["how"], c["n"], c["h"]) for c in result["probe"]["cookies"]] == [("domain", "wl_dvc_id", False), ("page", "trackeame_cookie", False)]
+    assert "SECRET" not in str(result) and "abc123" not in str(result)
+
+
 def test_without_the_key_nothing_is_stored_and_the_job_stays_open(conn, who, monkeypatch):
     from staff_bot_v2 import portal_session
     monkeypatch.delenv(portal_session.KEY_ENV, raising=False)

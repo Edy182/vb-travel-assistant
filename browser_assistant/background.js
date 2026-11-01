@@ -153,10 +153,20 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   const host = new URL(tabUrl).hostname;
   // Every cookie the portal's own tab would send (its host's and the ones of its parent domain), and no other subdomain's: the domain's cookies are listed, then the ones that do not apply to this host are dropped.
-  ext.cookies.getAll({ domain: "e-agencias.com" })
-    .then((all) => all.filter((c) => { const d = String(c.domain || "").replace(/^\./, ""); return host === d || host.endsWith("." + d); }))
-    .then((cookies) => fetch(message.url, { method: "POST", headers: { Authorization: "Bearer " + message.token, "Content-Type": "application/json", "X-Voyage-Extension": String((ext.runtime.getManifest() || {}).version || "") },
-      body: JSON.stringify({ ok: true, cookies: cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate })) }) }))
+  // The probe (0.9.36): Orion on an iPhone handed over 3 cookies and none of the sign-in, so the same question is asked three ways and only the NAMES and flags are reported with the session, never a value.
+  const meta = (list, how) => list.map((c) => ({ how, n: String(c.name || "").slice(0, 64), d: String(c.domain || "").slice(0, 80), h: !!c.httpOnly, s: !!c.secure }));
+  const attempt = (query) => Promise.resolve().then(() => ext.cookies.getAll(query)).catch(() => []);
+  const stores = Promise.resolve().then(() => (ext.cookies.getAllCookieStores ? ext.cookies.getAllCookieStores() : [])).then((s) => s.length).catch(() => null);
+  Promise.all([attempt({ domain: "e-agencias.com" }), attempt({ url: tabUrl }), attempt({}), stores])
+    .then(([byDomain, byUrl, every, storeCount]) => {
+      const probe = { ua: String((typeof navigator !== "undefined" && navigator.userAgent) || ""), stores: storeCount,
+        cookies: meta(byDomain, "domain").concat(meta(byUrl, "url"), meta(every.filter((c) => /e-agencias\.com$/.test(String(c.domain || ""))), "all"),
+                                                  (Array.isArray(message.page) ? message.page : []).map((n) => ({ how: "page", n: String(n).slice(0, 64) }))) };
+      return { all: byDomain, probe };
+    })
+    .then(({ all, probe }) => ({ cookies: all.filter((c) => { const d = String(c.domain || "").replace(/^\./, ""); return host === d || host.endsWith("." + d); }), probe }))
+    .then(({ cookies, probe }) => fetch(message.url, { method: "POST", headers: { Authorization: "Bearer " + message.token, "Content-Type": "application/json", "X-Voyage-Extension": String((ext.runtime.getManifest() || {}).version || "") },
+      body: JSON.stringify({ ok: true, probe, cookies: cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate })) }) }))
     .then((r) => sendResponse({ ok: r.ok, status: r.status }))
     .catch(() => sendResponse({ ok: false, status: 0 }));
   return true;
