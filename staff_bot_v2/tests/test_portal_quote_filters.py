@@ -1617,3 +1617,12 @@ def test_asking_for_carry_on_and_getting_a_fare_that_also_has_the_checked_bag_is
     legs = [{**reference_leg("MEX", "CUN"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"], "fare_extra": 8175.0}, {**reference_leg("CUN", "MEX", "07:56", "09:30"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"]}]
     assert portal_packages._luggage_note(request, legs) == ["ℹ️ La tarifa más barata con equipaje de mano ya incluye la maleta documentada."]
     assert portal_packages._luggage_note(package_request(filters={"baggage": "checked"}), legs) == [] and portal_packages._luggage_note(request, [{**legs[0], "fare_extra": 0}]) == []
+
+
+def test_a_package_option_whose_portal_showed_no_flight_still_gets_its_quotation_job(conn, who):
+    """Edgar's package of 2026-10-31 20:35: HotelDO showed no flight, the answer had its three options and NO buttons, because building the quotation job read legs[0] of an empty list."""
+    hotel = {"hotel_name": "Medio", "free_cancellation": True, "price_currency": "MXN"}
+    request = {"destination": "Cancún", "origin": "Ciudad de México", "checkIn": "2026-12-12", "checkOut": "2026-12-17", "adults": 2, "childAges": []}
+    job = portal_packages._quote_job(request, {"hotel": hotel, "legs": [], "total": 10000})
+    assert job["quote"]["hotel"] == "Medio" and job["quote"]["legs"] == [] and "fareExtra" not in job["quote"]
+
