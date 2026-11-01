@@ -242,6 +242,28 @@ def warn_if_behind(conn, tenant_id: int, person_id: int, base_url: str) -> None:
         enqueue_update_note(conn, tenant_id, person_id, number, base_url, row[0])
 
 
+LATE_BUTTONS_AFTER = timedelta(minutes=5)   # HEURISTIC: the three quotations took up to about five minutes on 2026-10-31; what would replace it: the measured p95 of the walk of the three
+
+
+def enqueue_late_buttons(conn, tenant_id: int, person_id: int, number: str, mode: str, count: int, search_job: int) -> None:
+    """The buttons of a search that go out after `LATE_BUTTONS_AFTER` if the quotations have not all settled by then (the tab was closed, or the browser stopped): without this the person would never get a button
+    (Edgar, 2026-10-31: «no trae los botones»). A tap on one whose quotation is not ready gets the promise or the one-tap link. `buttons_when_ready` cancels this one when it sends the ones for the quotations made."""
+    kind = BUTTON_KIND.get(mode)
+    if not kind or not 1 <= count <= TOP:
+        return
+    from staff_bot_v2 import outbound
+    body = {"body": "¿Quieres la cotización de HotelDO de alguna? Toca el botón.", "buttons": [{"id": f"hq:{kind}:{i}", "label": f"Cotización {i}"} for i in range(1, count + 1)]}
+    queued = outbound.enqueue_message(conn, tenant_id, person_id, number, "buttons", body, sort_order=50, idempotency_key=_late_key(search_job), commit=False)
+    if queued.get("id"):
+        with conn.cursor() as cur:
+            cur.execute("UPDATE outbox SET available_at = now() + %s WHERE id = %s", (LATE_BUTTONS_AFTER, queued["id"]))
+    conn.commit()
+
+
+def _late_key(search_job: int) -> str:
+    return f"portal_quote_buttons_late:{search_job}"
+
+
 def buttons_when_ready(conn, tenant_id: int, person_id: int, number: str, search_job: int) -> None:
     """The buttons «Cotización 1/2/3» go out only when every quotation made ahead for that search has settled (Edgar, 2026-10-31): the options were already sent at once, and a tap on a button is then answered at
     once, never with «la estoy preparando». Called after each quotation made ahead is received. A button is only for an option whose quotation was made; one that failed has none (it can still be asked for by
@@ -256,6 +278,13 @@ def buttons_when_ready(conn, tenant_id: int, person_id: int, number: str, search
     if not rows or any(status == "link_sent" and expires > now for _n, status, _ok, expires in rows):
         return   # some quotation is still being made (or about to be tried again): not yet
     made = sorted({int(n) for n, status, ok, _e in rows if status == "received" and ok and n})
+    with conn.cursor() as cur:
+        cur.execute("SELECT status FROM outbox WHERE tenant_id = %s AND idempotency_key = %s", (tenant_id, _late_key(search_job)))
+        late = cur.fetchone()
+        if late is not None and late[0] != "pending":
+            return   # the late buttons already went out: these would be a second set
+        cur.execute("DELETE FROM outbox WHERE tenant_id = %s AND idempotency_key = %s AND status = 'pending'", (tenant_id, _late_key(search_job)))   # everything settled in time: the late ones are not needed
+    conn.commit()
     if made:
         enqueue_buttons(conn, tenant_id, person_id, number, mode, made, search_job)
 

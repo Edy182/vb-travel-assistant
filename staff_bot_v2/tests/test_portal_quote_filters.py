@@ -1333,7 +1333,7 @@ def test_an_option_that_was_never_made_ahead_gets_the_one_tap_link(conn, who):
 
 def _last_buttons(conn, tenant, person):
     with conn.cursor() as cur:
-        cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons' ORDER BY id DESC LIMIT 1", (tenant, person))
+        cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons' AND idempotency_key NOT LIKE 'portal_quote_buttons_late:%%' ORDER BY id DESC LIMIT 1", (tenant, person))
         row = cur.fetchone()
     return row[0] if row else None
 
@@ -1583,3 +1583,38 @@ def test_when_the_portal_showed_no_flight_at_all_the_note_says_the_flights_could
     result = portal_quotes.clean_result({"ok": True, "hotels": [{**card("Uno", stars=5, price=5000.0, basis="per_person"), "commission_amount": 300.0}], "flight": [], "flight_options": [], "base_hotel": "Uno"})
     text = portal_quotes.render_messages(request, result)[0]   # the answer the person gets (the three packages)
     assert "No pude leer los vuelos de HotelDO esta vez" in text and "Ningún vuelo del portal cumple" not in text
+
+
+def _late_buttons(conn, tenant, person):
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, body, available_at > now() FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND idempotency_key LIKE 'portal_quote_buttons_late:%%'", (tenant, person))
+        return cur.fetchone()
+
+
+def test_if_the_quotations_never_settle_the_buttons_go_out_after_a_while_for_every_option(conn, who):
+    """Edgar, 2026-10-31: the walk of the quotations did not run and no button ever came. A late set (all the options) waits in the outbox and goes out five minutes after the options."""
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    assert len(reply["followups"]) == 3 and _last_buttons(conn, tenant, person) is None
+    status, body, in_the_future = _late_buttons(conn, tenant, person)
+    assert status == "pending" and in_the_future is True and [b["id"] for b in body["buttons"]] == ["hq:hotel:1", "hq:hotel:2", "hq:hotel:3"]
+
+
+def test_when_the_quotations_settle_in_time_the_late_buttons_are_cancelled_and_never_doubled(conn, who):
+    tenant, person, _ = who
+    reply = _hotel_search_with_followups(conn, who)
+    for job in map(_decode_fragment, reply["followups"]):
+        portal_quotes.receive_result(conn, job["job"], job["token"], {"ok": True, "quote_url": QUOTATION, "total": job["quote"]["total"]}, base_url=BASE)
+    assert _late_buttons(conn, tenant, person) is None                                          # cancelled
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'buttons'", (tenant, person))
+        assert cur.fetchone()[0] == 1
+
+
+def test_asking_for_carry_on_and_getting_a_fare_that_also_has_the_checked_bag_is_said(conn, who):
+    """Edgar's package of 2026-10-31: «solo equipaje de mano» and the flight shown had the checked bag too (its cheapest fare with the carry-on does): the answer says so."""
+    request = package_request(filters={"baggage": "carry_on"})
+    legs = [{**reference_leg("MEX", "CUN"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"], "fare_extra": 8175.0}, {**reference_leg("CUN", "MEX", "07:56", "09:30"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"]}]
+    assert portal_packages._luggage_note(request, legs) == ["ℹ️ La tarifa más barata con equipaje de mano ya incluye la maleta documentada."]
+    assert portal_packages._luggage_note(package_request(filters={"baggage": "checked"}), legs) == [] and portal_packages._luggage_note(request, [{**legs[0], "fare_extra": 0}]) == []
+

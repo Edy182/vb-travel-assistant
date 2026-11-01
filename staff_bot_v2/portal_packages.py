@@ -310,6 +310,13 @@ def _flight_lines(request: dict, result: dict, legs: list[dict]) -> list[str]:
     return [f"✈️ {fmt.header(legs)}"] + fmt.flight_lines(legs, request["checkIn"], request["checkOut"], origin=fmt.main_origin(result))
 
 
+def _luggage_note(request: dict, legs: list[dict]) -> list[str]:
+    """Edgar asked for carry-on only and got a flight with a checked bag too (2026-10-31): the cheapest fare that has the carry-on is the one that also has the checked bag. Said, so it does not look like a mistake."""
+    if (request.get("filters") or {}).get("baggage") == "carry_on" and legs and legs[0].get("fare_extra") and any("document" in str(b).lower() for leg in legs for b in leg.get("baggage") or []):
+        return ["ℹ️ La tarifa más barata con equipaje de mano ya incluye la maleta documentada."]
+    return []
+
+
 def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[str], list[list[str]], list[str]]:
     """The package answer in its three parts (see `curated_hotels_parts`)."""
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
@@ -320,7 +327,7 @@ def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[
         head.append(_relaxed_note(request, result))
     blocks = []
     for i, pick in enumerate(picks, start=1):
-        block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
+        block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"]) + _luggage_note(request, pick["legs"])
         if pick["commission"] > 0:
             block.append(f"🧾 Comisión {_peso(pick['commission'])}")
         blocks.append(block)
