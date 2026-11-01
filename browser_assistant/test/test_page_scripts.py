@@ -2,6 +2,7 @@
 """`page_scripts.js` run in a real Chromium against a synthetic page shaped like HotelDO's result cards.
 No network and no portal: the fixture only has the class names the extractor reads (taken from providers/hoteldo_scraper.py)."""
 import glob
+import json
 import os
 import pathlib
 
@@ -475,6 +476,30 @@ def test_the_flight_of_the_package_is_chosen_by_airports_and_times_and_its_price
     assert _step(page) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]          # the same times on two airlines: the airline decides
     page = _page_at(browser, "/trip/flight/PR1", picker)
     assert _step(page, {**QUOTE, "legs": [{**QUOTE["legs"][0], "depart": "09:00"}, QUOTE["legs"][1]]}) == {"ok": False, "reason": "quote_flight_not_found"} and _pressed(page) == []
+
+
+PICKER_SIDEBAR = """
+<div id="side"><label><input type="checkbox" name="inline-filters-outboundAirports" value="NLU"> AIFA</label></div><div id="list"></div>
+<script>
+const OTHER = %s, WANTED = %s;
+function draw() { document.getElementById("list").innerHTML = document.querySelector('[value="NLU"]').checked ? OTHER + WANTED : OTHER; }
+document.querySelector('[value="NLU"]').addEventListener("change", () => setTimeout(draw, 50));
+draw();
+</script>
+"""
+
+
+def test_a_flight_the_hotels_own_picker_lists_only_after_the_searchs_boxes_are_ticked_is_found_by_ticking_them(browser):
+    # job 86, 2026-11-01: the package's flight was not among the 10 the hotel's picker listed and was among the 10 after ticking the search's airport box
+    other = _cluster("TLC", "CUN", ("08:25", "11:42"), ("21:40", "22:59"), "Volaris", 33719, "other")
+    wanted = _cluster("MEX", "CUN", ("18:55", "22:31"), ("06:01", "07:35"), "Aeroméxico", 37902, "aero")
+    body = PICKER_SIDEBAR % (json.dumps(other), json.dumps(wanted))
+    page = _page_at(browser, "/trip/flight/PR1", body)
+    assert _step(page) == {"ok": False, "reason": "quote_flight_not_found"} and _pressed(page) == []                           # without the boxes it is not there
+    page = _page_at(browser, "/trip/flight/PR1", body)
+    assert _step(page, {**QUOTE, "flightQuery": {"outboundAirports": ["NLU"]}}) == {"ok": True, "step": "flight", "total": 37902.0} and _pressed(page) == ["aero"]
+    page = _page_at(browser, "/trip/flight/PR1", body)
+    assert _step(page, {**QUOTE, "flightQuery": {"outboundAirports": ["NLU"]}, "legs": [{**QUOTE["legs"][0], "depart": "09:00"}, QUOTE["legs"][1]]}) == {"ok": False, "reason": "quote_flight_not_found"}   # ticking never makes it guess
 
 
 def test_the_summary_is_left_by_its_one_buy_button_which_only_opens_the_form_and_a_page_with_two_is_not_trusted(browser):

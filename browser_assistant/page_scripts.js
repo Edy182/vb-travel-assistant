@@ -595,9 +595,21 @@
       const clusters = () => Array.from(document.querySelectorAll(root.VoyageLib.sel("flightCard")));
       if (!(await until(() => clusters().some((c) => /(MXN|USD)\$?\s*\d/.test(text(c.querySelector(root.VoyageLib.sel("flightTotal")) || {})))))) return { ok: false, reason: "no_results" };
       await new Promise((r) => setTimeout(r, 700));
-      const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option);
-      const wanted = L.pickFlight(options.map((x) => x.option), quote.legs);
-      const found = wanted && options.find((x) => x.option === wanted);
+      const locate = () => {
+        const options = clusters().map((c) => ({ cluster: c, option: readFlightCluster(c) })).filter((x) => x.option);
+        const pick = L.pickFlight(options.map((x) => x.option), quote.legs);
+        return pick && options.find((x) => x.option === pick);
+      };
+      let found = locate();
+      // A hotel's own picker lists only some of its flights until the sidebar is ticked (measured on 2026-11-01, job 86: the flight of the package, Viva MEX 06:05, was NOT among the 10 listed and WAS among the 10
+      // listed after ticking the search's luggage and airport boxes). The search found the flight with those boxes ticked, so when it is not there the walk ticks the same boxes and looks again.
+      if (!found && quote.flightQuery && Object.keys(quote.flightQuery).length) {
+        stage("quote-flight-filters");
+        await applyFlightFilters(quote.flightQuery);
+        await new Promise((r) => setTimeout(r, 700));
+        found = locate();
+      }
+      const wanted = found && found.option;
       const next = found && found.cluster.querySelector(root.VoyageLib.sel("flightBuy"));
       if (!next || text(next) !== "Siguiente") return { ok: false, reason: "quote_flight_not_found" };
       if (quote.fareExtra > 0) {
