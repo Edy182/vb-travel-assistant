@@ -183,7 +183,10 @@ def world():
             if req.url.endswith("/extension/config.json"):   # the selectors the server publishes: not a result; a test can set state["config"]
                 state["config_asked"] = state.get("config_asked", 0) + 1
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(state.get("config", {"selectors": {}})))
-            state["posted"].append({"url": req.url, "auth": req.headers.get("authorization"), "body": req.post_data_json if req.post_data else None})
+            body = req.post_data_json if req.post_data else None
+            if isinstance(body, dict) and "awake" in body:   # the tone's state travels with every result: kept apart so the tests compare what the search itself said
+                state.setdefault("awake", []).append(body.pop("awake"))
+            state["posted"].append({"url": req.url, "auth": req.headers.get("authorization"), "body": body})
             reply = {"status": "received"}
             if state.get("update"):   # the server says a newer version exists
                 reply["update"] = state["update"]
@@ -562,4 +565,12 @@ def test_the_panel_says_the_person_can_leave_as_soon_as_the_tone_runs_and_not_be
         assert "Extensión" not in overlay_text(page)
     finally:
         sw.evaluate("() => chrome.storage.local.remove('awake')")
+
+
+def test_every_result_says_whether_the_background_tone_ran(world):
+    ctx, state = world
+    page = ctx.new_page()
+    page.goto(voyage_link())
+    wait_posted(page, state, 20000)
+    assert state["awake"] == ["none"]      # headless Chromium has no tone (the Firefox build does: «on» when it started)
 
