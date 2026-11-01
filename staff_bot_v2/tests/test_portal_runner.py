@@ -89,3 +89,21 @@ def test_a_hotel_only_quotation_is_walked_to_its_public_address_with_the_total_t
     assert payload["ok"] is True, payload
     assert payload["quote_url"] == f"{HOST}/quotations/{fake.QUOTATION_ID}" and payload["total"] == 4602
     assert portal_quotes.clean_result({"ok": True, "quote_url": payload["quote_url"], "total": payload["total"]}, "quote")["quote"]["url"] == payload["quote_url"]
+
+
+def test_a_package_quotation_waits_for_the_list_behind_the_loading_page_before_it_walks(page):
+    """Edgar's first server search (2026-11-01): the search address shows `/trip/start/` for seconds and every quotation answered wrong_page in 3 s."""
+    FLAGS["quote"] = False
+    page.context.unroute(f"{HOST}/**")
+
+    def serve(route):
+        where = route.request.url[len(HOST):].split("?")[0]
+        if "/suggestions" in route.request.url:
+            return route.fulfill(status=200, content_type="application/json", body=json.dumps(fake.SUGGESTIONS))
+        key = next((k for k in fake.QUOTE_FLOW if where.startswith(k)), None)
+        route.fulfill(status=200, content_type="text/html; charset=utf-8", body=fake.QUOTE_FLOW[key] if key else "<html><body>inicio</body></html>")
+
+    page.context.route(f"{HOST}/**", serve)
+    payload = Runner(page, HOST).quote(_request(mode="quote", quote={**fake.QUOTE_PACKAGE}))
+    assert payload.get("reason") != "wrong_page", payload          # it got past the loading page: whatever the fake flow does next, the walk started on the list
+

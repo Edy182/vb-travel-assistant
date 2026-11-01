@@ -190,6 +190,11 @@ class Runner:
         if url is None:
             return {"ok": False, "reason": "error", "detail": "the portal did not recognise a city"}
         self.goto(url)
+        # The search address first shows a loading page (`/trip/start/…` for a package) and only later the list: the walk waits for the list, as `autorun.js` does (it answered «wrong_page» in 3 s for every quotation
+        # of Edgar's first server search, 2026-11-01, because this wait was missing).
+        flight_only = bool((request.get("quote") or {}).get("flightOnly"))
+        hotel_only = bool((request.get("quote") or {}).get("hotelOnly"))
+        self.wait_path("/shop/flights/results/" if flight_only else "/accommodations/results/" if hotel_only else "/trip/accommodations/results/", 90)
         context = self.page.context
         quote, total = request["quote"], None
         for _ in range(QUOTE_MAX_STEPS):

@@ -513,8 +513,12 @@ def answer_with_photos(request: dict, result: dict) -> list[tuple[str, dict]] | 
         return None
     head, blocks, foot = (portal_packages.curated_parts if packages else portal_packages.curated_hotels_parts)(request, result, picks)
     out = [("text", {"body": "\n".join(head)})]
+    shown = set()
     for number, (block, pick) in enumerate(zip(blocks, picks), 1):
         out.append(("text", {"body": "\n".join(block)}))
+        if pick["hotel"]["hotel_name"] in shown:   # two options can be the same hotel with another flight (Edgar's search of 2026-11-01): its photos are sent once
+            continue
+        shown.add(pick["hotel"]["hotel_name"])
         out += [("attachment", {"url": PHOTO_URL.format(id=photo), "name": f"{number}-{position + 1}.jpg"}) for position, photo in enumerate(pick["hotel"].get("photos") or [])]
     out.append(("text", {"body": "\n".join(foot)}))
     return out

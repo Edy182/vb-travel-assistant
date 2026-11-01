@@ -174,13 +174,32 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     top_commission = max(c["commission"] for c in candidates)
     if top_commission > 0:
         winners.append(("commission", min((c for c in candidates if c["commission"] == top_commission), key=lambda c: rank(c, "adjusted", "total"))))
+    # Three DIFFERENT hotels (Edgar, 2026-11-01: «si la segunda opción es la misma que la primera, eso no debería pasar»): a label whose winner is a hotel already offered with ANOTHER flight takes the best of the other hotels
+    # (the other flights of a hotel are in the full list). The same hotel with the SAME flight winning several labels is still one package with every label.
+    def choose(label: str, pool: list[dict]):
+        if label == "cheapest":
+            return min(pool, key=lambda c: rank(c, "total", "adjusted"))
+        if label == "best":
+            return min(pool, key=lambda c: rank(c, "adjusted", "total"))
+        top = max(c["commission"] for c in pool)
+        return min((c for c in pool if c["commission"] == top), key=lambda c: rank(c, "adjusted", "total")) if top > 0 else None
     picks: list[dict] = []
-    for label, candidate in winners:
-        same = next((p for p in picks if p["hotel"]["hotel_name"] == candidate["hotel"]["hotel_name"] and _flight_key(p["legs"]) == _flight_key(candidate["legs"])), None)
+    for label in ("cheapest", "best", "commission"):
+        candidate = choose(label, candidates)
+        if candidate is None:
+            continue
+        name = candidate["hotel"]["hotel_name"]
+        same = next((p for p in picks if p["hotel"]["hotel_name"] == name and _flight_key(p["legs"]) == _flight_key(candidate["legs"])), None)
         if same:
             same["labels"].append(label)
-        else:
-            picks.append({**candidate, "labels": [label]})
+            continue
+        if any(p["hotel"]["hotel_name"] == name for p in picks):   # the same hotel with another flight: the best of the OTHER hotels, if there are any
+            rest = [c for c in candidates if all(c["hotel"]["hotel_name"] != p["hotel"]["hotel_name"] for p in picks)]
+            candidate = choose(label, rest) if rest else None
+            if candidate is None:
+                next(p for p in picks if p["hotel"]["hotel_name"] == name)["labels"].append(label)
+                continue
+        picks.append({**candidate, "labels": [label]})
     for pick in picks:
         pick["reasons"] = [_reason(label, pick) for label in pick["labels"]]
         pick["relaxed"] = relaxed
