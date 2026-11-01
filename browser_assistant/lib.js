@@ -375,6 +375,19 @@
 
   const clean = (v, max) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max) : "");
 
+  // The link that hands the signed-in session over (document 55, portal_session.py): `{mode: "session", job, token, exp, callback}`. Nothing else travels in it; it is recognised by the mode.
+  function parseSessionFragment(token) {
+    try {
+      if (typeof token !== "string" || !/^[A-Za-z0-9_-]{8,4000}$/.test(token)) return null;
+      const raw = JSON.parse(b64urlDecode(token));
+      if (!raw || raw.mode !== "session" || !Number.isInteger(raw.job) || typeof raw.token !== "string" || raw.token.length < 20 || raw.token.length > 100) return null;
+      if (!allowedCallback(raw.callback, raw.job) || (raw.exp && Date.now() / 1000 > raw.exp)) return null;
+      return { job: raw.job, token: raw.token, callback: raw.callback };
+    } catch (e) {
+      return null;
+    }
+  }
+
   function parseJobFragment(token) {
     let raw;
     try {
@@ -448,7 +461,7 @@
     return !!(job && now - (job.at || 0) < WALK_TTL_MS) || !!(link && now - (link.at || 0) < WALK_TTL_MS) || !!(queue && Array.isArray(queue.items) && queue.items.length && now - (queue.at || 0) < WALK_TTL_MS);
   }
 
-  const api = { stalledTab, sel, cleanConfig, applyConfig, loadConfig, SELECTOR_DEFAULTS, walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
+  const api = { parseSessionFragment, stalledTab, sel, cleanConfig, applyConfig, loadConfig, SELECTOR_DEFAULTS, walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VoyageLib = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

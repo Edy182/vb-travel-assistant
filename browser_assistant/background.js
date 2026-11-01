@@ -142,6 +142,26 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
+// The signed-in session of the portal tab that asks, to Voyage (document 55, portal_session.py): the cookies the browser would send to that tab's address, to the job's own callback only (the same allow-list as a result),
+// with the job's own token. Only a portal tab may ask; the cookies are never kept here.
+ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.type !== "export-session") return false;
+  const tabUrl = (sender && sender.tab && sender.tab.url) || "";
+  if (!/^https:\/\/[a-z0-9-]+\.e-agencias\.com\//.test(tabUrl) || !ext.cookies || typeof message.token !== "string" || !VoyageLib.allowedCallback(message.url, Number(message.job))) {
+    sendResponse({ ok: false, status: 0 });
+    return false;
+  }
+  const host = new URL(tabUrl).hostname;
+  // Every cookie the portal's own tab would send (its host's and the ones of its parent domain), and no other subdomain's: the domain's cookies are listed, then the ones that do not apply to this host are dropped.
+  ext.cookies.getAll({ domain: "e-agencias.com" })
+    .then((all) => all.filter((c) => { const d = String(c.domain || "").replace(/^\./, ""); return host === d || host.endsWith("." + d); }))
+    .then((cookies) => fetch(message.url, { method: "POST", headers: { Authorization: "Bearer " + message.token, "Content-Type": "application/json", "X-Voyage-Extension": String((ext.runtime.getManifest() || {}).version || "") },
+      body: JSON.stringify({ ok: true, cookies: cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate })) }) }))
+    .then((r) => sendResponse({ ok: r.ok, status: r.status }))
+    .catch(() => sendResponse({ ok: false, status: 0 }));
+  return true;
+});
+
 // Posts a result to Voyage. Only a portal tab may ask, and only for the results route of a job on Voyage's own server
 // (the allowlist is `VoyageLib.allowedCallback`; the manifest's host permission is the second lock).
 ext.runtime.onMessage.addListener((message, sender, sendResponse) => {

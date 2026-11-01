@@ -219,3 +219,15 @@ test("a portal tab that failed to load or made no progress for two minutes is th
   assert.strictEqual(L.stalledTab({}, [tab("La conexión ha expirado")], now, { at: 0, reloads: 0 }), null);              // no walk: nothing to rescue
   assert.strictEqual(L.stalledTab(walk, [tab("La conexión ha expirado", "https://example.com/")], now, { at: 0, reloads: 0 }), null);   // only the portal's tabs
 });
+
+
+test("a session link is recognised by its mode, its job, its own callback and its expiry", () => {
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const good = { mode: "session", job: 7, token: "t".repeat(30), exp: Math.floor(Date.now() / 1000) + 600, callback: "https://staff-bot-web-production.up.railway.app/api/portal-quotes/7/results" };
+  assert.deepStrictEqual(L.parseSessionFragment(enc(good)), { job: 7, token: "t".repeat(30), callback: good.callback });
+  assert.strictEqual(L.parseSessionFragment(enc({ ...good, callback: "https://evil.example/api/portal-quotes/7/results" })), null);   // another server
+  assert.strictEqual(L.parseSessionFragment(enc({ ...good, callback: good.callback.replace("/7/", "/8/") })), null);                   // another job
+  assert.strictEqual(L.parseSessionFragment(enc({ ...good, exp: 1 })), null);                                                          // expired
+  assert.strictEqual(L.parseSessionFragment(enc({ ...good, mode: "hotels" })), null);                                                  // a search is not a hand-over
+});
+

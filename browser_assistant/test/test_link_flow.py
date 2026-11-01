@@ -587,3 +587,18 @@ def test_a_list_that_ignored_the_all_inclusive_filter_is_searched_again_once_bef
     assert [h["hotel_name"] for h in state["posted"][0]["body"]["hotels"]] == ["Hotel Prueba"]          # the second list, the filtered one: the first (no plan on any card) was not sent
     assert sum(v.startswith("/accommodations/results/") for v in state["visited"]) >= 2
 
+
+def test_the_session_link_posts_the_cookies_of_the_signed_in_tab_to_voyage_and_nothing_else(world):
+    ctx, state = world
+    ctx.add_cookies([{"name": "sid", "value": "abc123", "url": HOST + "/", "httpOnly": True, "secure": True}, {"name": "pref", "value": "x", "domain": ".e-agencias.com", "path": "/", "secure": True}])
+    fragment = base64.urlsafe_b64encode(json.dumps({"mode": "session", "job": 50, "token": TOKEN, "exp": 4102444800, "callback": f"{SERVER}/api/portal-quotes/50/results"}).encode()).decode().rstrip("=")
+    page = ctx.new_page()
+    page.goto(f"{HOST}/#v={fragment}")
+    wait_posted(page, state, 20000)
+    body = state["posted"][0]["body"]
+    assert state["posted"][0]["url"] == f"{SERVER}/api/portal-quotes/50/results" and state["posted"][0]["auth"] == f"Bearer {TOKEN}"
+    assert body["ok"] is True and {c["name"]: c["value"] for c in body["cookies"]} == {"sid": "abc123", "pref": "x"}
+    assert any(c["name"] == "sid" and c["httpOnly"] is True for c in body["cookies"])               # the signed-in cookie the page's own scripts cannot read
+    wait_overlay(page, "Listo: tu sesión quedó guardada en Voyage")
+    assert "/suggestions" not in " ".join(state["visited"])                                         # no search was made
+
