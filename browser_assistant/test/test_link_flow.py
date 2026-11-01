@@ -174,7 +174,10 @@ def world():
             elif path_.startswith("/shop/flights/results/"):   # a flight search: the options and, per option, the fare dialog
                 route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{FARES_PAGE}<script>{FARES_SCRIPT}</script></body></html>")
             elif path_.startswith("/accommodations/results/"):
-                route.fulfill(status=200, content_type="text/html", body="<html><body>Sin resultados</body></html>" if state.get("no_results") else RESULTS)
+                unfiltered = state.get("unfiltered_first") and not state.get("served_unfiltered")   # the portal's list WITHOUT the filter the address asked for, once (Gisela's phone, 2026-10-31)
+                if unfiltered:
+                    state["served_unfiltered"] = True
+                route.fulfill(status=200, content_type="text/html", body=RESULTS.replace("Hotel Prueba", "Hotel Sin Plan").replace("All inclusive", "") if unfiltered else "<html><body>Sin resultados</body></html>" if state.get("no_results") else RESULTS)
             else:
                 route.fulfill(status=200, content_type="text/html", body="<html><body>inicio</body></html>")
 
@@ -573,4 +576,14 @@ def test_every_result_says_whether_the_background_tone_ran(world):
     page.goto(voyage_link())
     wait_posted(page, state, 20000)
     assert state["awake"] == ["none"]      # headless Chromium has no tone (the Firefox build does: «on» when it started)
+
+
+def test_a_list_that_ignored_the_all_inclusive_filter_is_searched_again_once_before_it_is_trusted(world):
+    ctx, state = world
+    state["unfiltered_first"] = True
+    page = ctx.new_page()
+    page.goto(link({**REQUEST, "query": {"meal_plans": ["A"], "sorting": ["total_price_ascending"]}, "job": 41, "token": TOKEN, "callback": f"{SERVER}/api/portal-quotes/41/results"}))
+    wait_posted(page, state, 60000)
+    assert [h["hotel_name"] for h in state["posted"][0]["body"]["hotels"]] == ["Hotel Prueba"]          # the second list, the filtered one: the first (no plan on any card) was not sent
+    assert sum(v.startswith("/accommodations/results/") for v in state["visited"]) >= 2
 
