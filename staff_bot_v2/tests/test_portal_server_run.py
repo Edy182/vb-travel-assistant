@@ -81,7 +81,12 @@ def test_the_server_receives_the_search_as_the_extension_would_makes_the_quotati
     assert QUOTATION in portal_prefetch.button_reply(conn, tenant, person, "hotel", 1, ORIGIN)[0]
 
 
-def test_a_failed_server_run_gives_the_person_the_extensions_link_for_the_same_job(conn, who, monkeypatch):
+def _said(conn, who):
+    tenant, person, _ = who
+    return " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
+
+
+def test_a_failed_server_run_tells_the_person_to_ask_again_and_closes_the_job_with_no_link(conn, who, monkeypatch):
     _save_session(conn, who, monkeypatch)
 
     class Broken(FakeRunner):
@@ -89,36 +94,63 @@ def test_a_failed_server_run_gives_the_person_the_extensions_link_for_the_same_j
             raise RuntimeError("steel went away")
 
     tenant, person, job_id = _run(conn, who, Broken(None, None))
-    said = " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
-    assert "No pude hacer la búsqueda desde el servidor" in said and "/q/" in said and f"{job_id}." in said
+    said = _said(conn, who)
+    assert portal_server_run.NOT_NOW in said and "/q/" not in said                              # no search link, no session link: the session is not the cause
     with conn.cursor() as cur:
         cur.execute("SELECT status FROM portal_quote_jobs WHERE id = %s", (job_id,))
-        assert cur.fetchone()[0] == "link_sent"                                                  # the job is still open for the extension
+        assert cur.fetchone()[0] == "failed"                                                     # it must not stay open
 
 
-def test_a_session_the_portal_no_longer_accepts_is_forgotten_and_the_person_gets_the_link(conn, who, monkeypatch):
+def test_a_session_the_portal_no_longer_accepts_is_forgotten_and_the_person_gets_the_link_that_saves_it_again(conn, who, monkeypatch):
     _save_session(conn, who, monkeypatch)
     tenant, person, _ = who
     tenant, person, job_id = _run(conn, who, FakeRunner(None, None, search={"ok": False, "reason": "no_results"}, login=True))
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM portal_sessions WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
         assert cur.fetchone()[0] == 0
-    assert "venció" in " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
+        cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s AND vendedor_id = %s AND request->>'mode' = 'session'", (tenant, person))
+        waiting = cur.fetchone()[0]
+    said = _said(conn, who)
+    assert portal_server_run.ASK_FOR_SESSION in said and "/q/" in said
+    assert waiting["pending"]["destination"] == request_for()["destination"] and "portal_host" not in waiting["pending"]   # the search the person asked for waits inside the job
 
 
-def test_the_tool_has_the_server_search_only_with_a_saved_session_and_the_browsers_key_and_otherwise_sends_the_link(conn, who, monkeypatch):
+def test_the_tool_searches_by_itself_with_a_saved_session_and_otherwise_sends_the_one_link_that_saves_it(conn, who, monkeypatch):
     tenant, person, _ = who
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     started = []
     monkeypatch.setattr(portal_server_run, "start", lambda *a, **k: started.append(a))
-    ask = lambda: tools_for(conn, who).request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)   # noqa: E731
     monkeypatch.delenv("STEEL_API_KEY", raising=False)
     tools = tools_for(conn, who)
-    assert tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)["sent_to_the_person"] and "/q/" in tools.verbatim[0]["body"] and started == []    # no session: the link
-    _save_session(conn, who, monkeypatch)
-    assert portal_server_run.can_run(conn, tenant, person, HOST) is False                         # a session but no browser key: still the link
+    out = tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)
+    assert "error" in out and "not available" in out["error"] and started == []                  # no browser key: nothing can search, and no link of any kind
     monkeypatch.setenv("STEEL_API_KEY", "x")
+    tools = tools_for(conn, who)
+    assert tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)["sent_to_the_person"]
+    assert portal_server_run.ASK_FOR_SESSION in tools.verbatim[0]["body"] and "/q/" in tools.verbatim[0]["body"] and started == []   # no session: the link that saves it
+    _save_session(conn, who, monkeypatch)
     tools = tools_for(conn, who)
     out = tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-18", 2)
     assert out["sent_to_the_person"] and "/q/" not in tools.verbatim[0]["body"] and "Estoy buscando" in tools.verbatim[0]["body"] and len(started) == 1
     assert started[0][3:5] == (tenant, person)                                                    # the background run gets the person's own ids
+
+
+def test_a_search_that_waited_for_the_session_starts_by_itself_once_when_it_arrives(conn, who, monkeypatch):
+    _save_session(conn, who, monkeypatch)
+    monkeypatch.setenv("STEEL_API_KEY", "x")
+    tenant, person, _ = who
+    pending = {k: v for k, v in {**request_for(), "portal_host": HOST}.items() if k != "portal_host"}
+    link = portal_server_run.ask_for_session(conn, tenant, person, HOST, ORIGIN, pending)
+    job_id, token = int(link.rsplit("/q/", 1)[1].split(".")[0]), link.rsplit(".", 1)[1]
+    started = []
+    starter = lambda *a: started.append(a)   # noqa: E731
+    assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # the session job has not been answered yet: nothing starts
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "cookies": [{"name": "sid", "value": "v", "domain": HOST, "path": "/", "secure": True, "httpOnly": True}]})
+    assert "Ya estoy buscando lo que pediste" in _said(conn, who)
+    assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 1 and len(started) == 1
+    assert started[0][2]["destination"] == pending["destination"] and started[0][2]["portal_host"] == HOST and started[0][3:5] == (tenant, person)
+    assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # a second tick never runs it twice
+    with conn.cursor() as cur:
+        cur.execute("UPDATE portal_quote_jobs SET request = request - 'launched', received_at = now() - interval '2 hours' WHERE id = %s", (job_id,))
+    conn.commit()
+    assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # asked too long ago: the person asks again

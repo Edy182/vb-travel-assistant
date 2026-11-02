@@ -721,7 +721,7 @@ def render_messages(request: dict, result: dict) -> list[str]:
     """The answer as the messages the person gets: ONE, always (Edgar, 2026-10-29: two at once was too much to read). A package search: the three finished packages (`portal_packages`), or the full list when they cannot
     be made. A hotel-only search: the list with the commission of each option. The text for the client (without the commission) comes when they pick one: `portal_packages.package_for_client` and `hotel_for_client`."""
     if request.get("mode") == "session":
-        return ["✅ Guardé tu sesión de HotelDO en Voyage, cifrada. Dura unos días." if result["ok"] else "No pude guardar tu sesión de HotelDO. Vuelve a tocar el enlace."]
+        return [("✅ Guardé tu sesión de HotelDO. Ya estoy buscando lo que pediste." if request.get("pending") else "✅ Guardé tu sesión de HotelDO en Voyage, cifrada.") if result["ok"] else "No pude guardar tu sesión de HotelDO. Vuelve a tocar el enlace."]
     if result["ok"] and request["mode"] == "packages":
         from staff_bot_v2 import portal_packages
         picks = portal_packages.curate(request, result)

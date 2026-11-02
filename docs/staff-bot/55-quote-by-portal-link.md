@@ -733,3 +733,18 @@ Edgar's warning «El total en HotelDO es $33,693 y mi mensaje decía $34,839» (
 mano» ticked (the search's luggage box) and at 33,693 without it. The walk picked it with no boxes ticked and made a quotation WITHOUT the carry-on the agent had asked for. Now the server run's quotation ticks the
 search's `flight_query` before choosing (always, not only when the flight is missing as in the entry above). The extension's own link does not carry the boxes in a quotation, so that path keeps the gap (named).
 The earlier theory in this document, «the flight difference read at search time was +1,305 and +159 in the hotel's picker», was the same fact seen from the wrong side: +159 is the fare WITHOUT the carry-on.
+
+## No search link, no backup (Edgar, 2026-11-01)
+
+«No quiero el enlace como respaldo ni el tono, no quiero respaldo.» The server's browser is the only one that searches. The ONE link left is the one that saves the person's HotelDO session:
+
+- **No saved session, or the portal no longer accepts it** (HotelDO's sessions last hours, not days, measured the same day): the tool creates a *session job* that carries the search the person asked for (`pending`) and sends its short
+  link («Para buscar en HotelDO necesito tu sesión…»). When the extension posts the session, the person is told «Ya estoy buscando lo que pediste», and the worker's loop `portal_server_run.launch_forever` (every 5 s,
+  only where `STEEL_API_KEY` is set) starts the waiting search once (`launch_pending` marks the job `launched` first; a job older than 30 minutes is not started).
+- **Any other failure of the server's browser:** the job is closed (`failed`) and the person is told to ask again in a few minutes. No link of any kind.
+- **No `STEEL_API_KEY`:** the tool says searching is not available; nothing is sent.
+- `refine_portal_quote` re-searches through the same tool, so it follows the same rules.
+
+Not done in this step (named, so it is not forgotten): (1) the one-tap QUOTATION links that `portal_prefetch.quote_message` still sends when a quotation was not made ahead are also an extension backup; (2) the model's description of
+`request_portal_quote` still says the person receives a link to tap in their own browser (changing it means re-recording the conversation evals, `--grabar`, about $0.38: needs Edgar's approval); (3) the extension's
+background tone (`Awake`) and its search code are still in the extension, now unused by the search; (4) the old test of the extension-update note along with the search link was removed with that link.

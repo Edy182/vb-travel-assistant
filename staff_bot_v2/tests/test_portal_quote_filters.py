@@ -242,7 +242,8 @@ def tools_for(conn, who):
     return AgentTools(conn, user, today=TODAY, turn_key="PQ", base_url=BASE)
 
 
-def test_the_request_tool_keeps_the_filters_and_says_what_it_cannot_filter(conn, who):
+def test_the_request_tool_keeps_the_filters_and_says_what_it_cannot_filter(conn, who, monkeypatch):
+    monkeypatch.setenv("STEEL_API_KEY", "x")   # no saved session: the one link there is saves it, and the search waits inside that job (`pending`)
     tenant, _, _ = who
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
@@ -250,7 +251,8 @@ def test_the_request_tool_keeps_the_filters_and_says_what_it_cannot_filter(conn,
     assert out["sent_to_the_person"]
     with conn.cursor() as cur:
         cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s", (tenant,))
-        assert cur.fetchone()[0]["filters"] == {"min_stars": 5, "all_inclusive": True}
+        saved = cur.fetchone()[0]
+        assert saved["mode"] == "session" and saved["pending"]["filters"] == {"min_stars": 5, "all_inclusive": True}
     said = " ".join(m["body"] for m in tools.verbatim)
     assert "/q/" in said and "Filtros que aplicaré: 5 estrellas, todo incluido." in said and "No puedo filtrar por el aeropuerto de salida ni estar frente al mar: revísalo en el portal." in said
 
@@ -268,7 +270,8 @@ def test_the_refine_tool_filters_the_latest_result_and_refuses_what_is_not_sound
     assert "error" in tools_for(conn, who).refine_portal_quote({"min_stars": 9})
 
 
-def test_a_refinement_wider_than_the_search_sends_a_new_link_for_the_same_trip(conn, who):
+def test_a_refinement_wider_than_the_search_sends_a_new_link_for_the_same_trip(conn, who, monkeypatch):
+    monkeypatch.setenv("STEEL_API_KEY", "x")
     tenant, person, _ = who
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(filters={"min_stars": 5}))
@@ -281,11 +284,13 @@ def test_a_refinement_wider_than_the_search_sends_a_new_link_for_the_same_trip(c
     with conn.cursor() as cur:
         cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s ORDER BY id", (tenant,))
         jobs = [row[0] for row in cur.fetchall()]
-    assert len(jobs) == 2 and jobs[1]["destination"] == "Cancún" and jobs[1]["checkIn"] == "2026-11-12" and jobs[1]["portal_query"]["stars"] == ["4", "5"]
+    assert len(jobs) == 2 and jobs[1]["mode"] == "session"                                          # no saved session: the search waits inside the job that saves it
+    assert jobs[1]["pending"]["destination"] == "Cancún" and jobs[1]["pending"]["checkIn"] == "2026-11-12" and jobs[1]["pending"]["portal_query"]["stars"] == ["4", "5"]
 
 
 
-def test_a_second_call_in_the_same_message_sends_no_second_link(conn, who):
+def test_a_second_call_in_the_same_message_sends_no_second_link(conn, who, monkeypatch):
+    monkeypatch.setenv("STEEL_API_KEY", "x")
     tenant, _, _ = who
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
@@ -612,7 +617,8 @@ def test_the_fares_tool_sends_a_link_by_code_and_refuses_what_it_cannot_find(con
     assert "error" in tools.request_flight_fares(1)                                                  # one link per message
 
 
-def test_the_link_message_also_says_the_flight_filters_it_will_apply(conn, who):
+def test_the_link_message_also_says_the_flight_filters_it_will_apply(conn, who, monkeypatch):
+    monkeypatch.setenv("STEEL_API_KEY", "x")
     tenant, _, _ = who
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
@@ -1517,27 +1523,6 @@ def test_the_server_publishes_the_selector_config_and_it_ships_empty():
     from staff_bot_v2 import extension_updates
     content, mime = extension_updates.read("config.json")
     assert mime == "application/json" and json.loads(content) == {"selectors": {}}      # empty: every copy uses its built-in selectors until one is published here
-
-
-def test_a_person_whose_last_extension_is_older_than_the_newest_is_told_to_update_along_with_the_link_once_every_twelve_hours(conn, who):
-    from staff_bot_v2 import extension_updates
-    tenant, person, _ = who
-    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
-    job_id, token = quotation_job(conn, who)
-    with conn.cursor() as cur:   # an old extension answered that job (what the server keeps since 0.9.29), with no note of its own: what is measured is the one that goes with the NEXT link
-        cur.execute("UPDATE portal_quote_jobs SET status = 'received', result = %s, received_at = now() WHERE id = %s", (Jsonb({"ok": True, "extension": "0.9.1"}), job_id))
-    conn.commit()
-    tools = tools_for(conn, who)
-    assert tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-17", 2)["sent_to_the_person"] is True
-    with conn.cursor() as cur:
-        cur.execute("SELECT body->>'body' FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
-        notes = [row[0] for row in cur.fetchall()]
-    assert len(notes) == 1 and "versión 0.9.1" in notes[0] and f"/extension/{extension_updates.latest_xpi()}" in notes[0] and "Orion (iPhone)" in notes[0]
-    again = tools_for(conn, who)
-    again.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-18", 2)
-    with conn.cursor() as cur:
-        cur.execute("SELECT count(*) FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND body->>'body' LIKE %s", (tenant, person, portal_prefetch.UPDATE_NOTE_START + "%"))
-        assert cur.fetchone()[0] == 1                                                              # not again within twelve hours
 
 
 PHOTO_IDS = ["e81ca247-946d-48da-aa49-7f2973ddbf35", "54672821-babb-4c92-8e02-e21107b3bc3b", "f5189ed3-413a-4df9-b192-63a21dcfe556", "0f24101d-d3e2-4629-a7e6-137fc9a913c9", "7503b6ac-409e-43f3-b747-64f31ce74959", "3ad97b54-604d-42f0-bd8f-c97dd036ea33"]
