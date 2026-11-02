@@ -1777,3 +1777,34 @@ def test_the_three_packages_are_three_different_hotels_even_when_one_hotel_wins_
     assert [p["hotel"]["hotel_name"] for p in picks] == ["H1", "H2", "H3"] and [p["labels"] for p in picks] == [["cheapest"], ["best"], ["commission"]]
 
 
+
+
+def _six_hotels(**change):
+    """Six hotels where the cheapest also has the most commission: it wins all three labels, so without filling the answer would be ONE package."""
+    return [{**card(f"H{i}", stars=4, price=5000.0 + 100 * i, basis="per_person"), "commission_amount": 600.0 - 50 * i, **change} for i in range(6)]
+
+
+def test_an_answer_is_never_just_one_or_two_packages_when_there_are_more_hotels_and_has_five_at_most(conn, who):
+    ref = [reference_leg(), reference_leg("CUN", "NLU", "14:00", "15:20")]
+    result = portal_quotes.clean_result({"ok": True, "hotels": _six_hotels(), "flight": ref, "flight_options": [option_of(38621.0, *ref)], "base_hotel": "H0"})
+    picks = portal_packages.curate(package_request(), result)
+    assert len(picks) == portal_packages.PACKAGES_SHOWN == 5 and len({p["hotel"]["hotel_name"] for p in picks}) == 5        # five different hotels
+    assert picks[0]["labels"] == ["cheapest", "best", "commission"] and all(p["labels"] == ["also"] for p in picks[1:])    # the first wins everything; the others fill in, best first
+    assert [p["hotel"]["hotel_name"] for p in picks[1:]] == ["H1", "H2", "H3", "H4"]
+    assert "*2. Otra buena opción*" in portal_quotes.render_messages(package_request(), result)[0]
+    two = portal_quotes.clean_result({"ok": True, "hotels": _six_hotels()[:2], "flight": ref, "flight_options": [option_of(38621.0, *ref)], "base_hotel": "H0"})
+    assert len(portal_packages.curate(package_request(), two)) == 2                                                      # only two hotels exist: two packages, not invented ones
+
+
+def test_what_a_bad_schedule_is_worth_grows_with_the_price_of_the_trip(conn, who):
+    """Edgar, 2026-11-02: a fixed 200 pesos weighed nothing next to the price difference between two flights. At 40,000 pesos a flight that is 1,700 dearer but arrives early and comes back in the afternoon beats the one
+    that arrives at 4:56 pm and leaves at 8:30 am (10% of the total), which the fixed pesos (800 for two people) would have chosen."""
+    bad = [reference_leg(), reference_leg("CUN", "NLU", "08:30", "10:04")]
+    good = [reference_leg("NLU", "CUN", "07:00", "09:50"), reference_leg("CUN", "NLU", "14:00", "15:20")]
+    hotels = [{**card("H1", stars=4, price=20000.0, basis="per_person"), "commission_amount": 10.0}, {**card("H2", stars=4, price=20100.0, basis="per_person"), "commission_amount": 20.0},
+              {**card("H3", stars=4, price=20200.0, basis="per_person"), "commission_amount": 30.0}]
+    result = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": bad, "flight_options": [option_of(38621.0, *bad), option_of(40321.0, *good)], "base_hotel": "H1"})
+    picks = portal_packages.curate(package_request(), result)
+    best = next(p for p in picks if "best" in p["labels"])
+    assert best["legs"][1]["depart"] == "14:00" and best["legs"][0]["depart"] == "07:00"                                  # the comfortable flight, although it costs 1,700 more
+    assert next(p for p in picks if "cheapest" in p["labels"])["legs"][1]["depart"] == "08:30"                            # the cheapest one is still the cheapest

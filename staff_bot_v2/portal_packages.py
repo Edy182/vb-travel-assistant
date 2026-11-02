@@ -33,7 +33,17 @@ RATING_FLOOR = 8.0
 ARRIVE_BY = "14:00"
 RETURN_FROM, RETURN_UNTIL = "13:00", "16:00"
 
-LABELS = {"cheapest": "La más barata", "best": "La mejor opción", "commission": "La que más te deja"}
+# What a discomfort is worth in the PACKAGES' «best», as a FRACTION of the package's total (Edgar, 2026-11-02: a fixed 200 pesos weighed nothing next to the price difference between two flights, and the search engines weigh
+# price against convenience relative to the search: Kayak says so, Google Flights and Skyscanner blend price with duration, stops and airport changes). HEURISTICS, set by the author, to be adjusted with the franchises' feedback:
+# at about $5,000 per person they equal the old fixed pesos (a stop 750, an airport 400, a leg outside Gisela's rule 200, no free cancellation 300, 250 per rating point), and they grow with the price.
+STOP_SHARE = 0.12                     # per stop in a leg
+AIRPORT_SHARE = 0.08                  # the trip leaves from one airport and comes back to another
+SCHEDULE_SHARE = 0.05                 # each leg outside Gisela's rule
+NO_FREE_CANCELLATION_SHARE = 0.05
+RATING_BONUS_SHARE = 0.03             # per rating point above RATING_FLOOR
+PACKAGES_SHOWN = 5                    # the cheapest, the best, the one that leaves the most commission, and the next best hotels up to this many (5 to 10 options is what the search engines show)
+
+LABELS = {"cheapest": "La más barata", "best": "La mejor opción", "commission": "La que más te deja", "also": "Otra buena opción"}
 NO_PACKAGE_REASONS = {
     "no_search": "there is no package or hotel search of this person with results from the last 6 hours: they have to ask for one (request_portal_quote)",
     "bad_package": "that number is not one of the packages they received: ask which one they mean",
@@ -140,6 +150,26 @@ def _flight_penalty(legs: list[dict]) -> int:
     return penalty
 
 
+def _flight_discomfort(legs: list[dict]) -> float:
+    """What makes this flight uncomfortable, as a fraction of the package's total (see the shares above)."""
+    share = sum(STOP_SHARE * (fmt.stops_of(leg.get("stops")) or 0) for leg in legs)
+    if len(legs) >= 2:
+        going, coming = legs[0], legs[1]
+        share += AIRPORT_SHARE * ((going["from"] != coming["to"]) + (going["to"] != coming["from"]))
+        if not RETURN_FROM <= coming["depart"] <= RETURN_UNTIL:
+            share += SCHEDULE_SHARE
+    if legs and (legs[0]["days_later"] or legs[0]["arrive"] > ARRIVE_BY):
+        share += SCHEDULE_SHARE
+    return share
+
+
+def _hotel_discomfort(hotel: dict) -> float:
+    share = 0.0 if hotel["free_cancellation"] else NO_FREE_CANCELLATION_SHARE
+    if hotel.get("rating") is not None:
+        share -= max(0.0, hotel["rating"] - RATING_FLOOR) * RATING_BONUS_SHARE
+    return share
+
+
 def _hotel_penalty(hotel: dict) -> float:
     penalty = 0 if hotel["free_cancellation"] else NO_FREE_CANCELLATION_PENALTY
     if hotel.get("rating") is not None:
@@ -152,7 +182,8 @@ def _flight_key(legs: list[dict]) -> tuple:
 
 
 def curate(request: dict, result: dict) -> list[dict] | None:
-    """Up to three packages: the cheapest, the best, and the one that leaves the most commission (one package that wins several is shown once with every label). None when there is nothing to choose from or the prices
+    """Up to `PACKAGES_SHOWN` packages, each with its own hotel: the cheapest, the best and the one that leaves the most commission (one package that wins several is shown once with every label), then the next best
+    hotels. None when there is nothing to choose from or the prices
     are not per person in pesos (then the full list is the answer)."""
     if request.get("mode") != "packages" or not result.get("ok") or not result.get("hotels"):
         return None
@@ -168,7 +199,7 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     for hotel in hotels:
         for legs, delta in flights:
             total = round(hotel["price_client"] * party) + delta
-            adjusted = total + party * (_flight_penalty(legs) + _hotel_penalty(hotel))
+            adjusted = total * (1 + _flight_discomfort(legs) + _hotel_discomfort(hotel))
             candidates.append({"hotel": hotel, "legs": legs, "total": total, "adjusted": adjusted, "commission": hotel["commission_amount"] * party})
     rank = lambda c, *keys: (*[c[k] for k in keys], c["hotel"]["hotel_name"])   # noqa: E731  (the hotel's name breaks every tie the same way)
     winners = [("cheapest", min(candidates, key=lambda c: rank(c, "total", "adjusted"))), ("best", min(candidates, key=lambda c: rank(c, "adjusted", "total")))]
@@ -201,6 +232,11 @@ def curate(request: dict, result: dict) -> list[dict] | None:
                 next(p for p in picks if p["hotel"]["hotel_name"] == name)["labels"].append(label)
                 continue
         picks.append({**candidate, "labels": [label]})
+    while len(picks) < PACKAGES_SHOWN:   # never just two (a package that wins several labels is shown once): the next best of the OTHER hotels fills the rest
+        rest = [c for c in candidates if all(c["hotel"]["hotel_name"] != p["hotel"]["hotel_name"] for p in picks)]
+        if not rest:
+            break
+        picks.append({**min(rest, key=lambda c: rank(c, "adjusted", "total")), "labels": ["also"]})
     for pick in picks:
         pick["reasons"] = [_reason(label, pick) for label in pick["labels"]]
         pick["relaxed"] = relaxed
@@ -306,7 +342,8 @@ def _reason(label: str, pick: dict) -> str:
         facts.append("cancelación gratis")
     if hotel.get("rating") is not None and hotel["rating"] > RATING_FLOOR:
         facts.append(f"calificación {hotel['rating']:.1f}")
-    return "El mejor equilibrio entre precio y comodidad" + (f": {_list_words(facts)}." if facts else ".")
+    lead = "Buen equilibrio entre precio y comodidad" if "also" in pick["labels"] else "El mejor equilibrio entre precio y comodidad"
+    return lead + (f": {_list_words(facts)}." if facts else ".")
 
 
 def _title(pick: dict) -> str:
