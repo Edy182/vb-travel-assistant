@@ -1703,7 +1703,7 @@ def test_the_session_is_kept_encrypted_never_in_the_job_and_can_be_read_back_by_
         loaded = portal_session.load(cur, tenant, person, HOST)
     assert "abc123" not in blob and "abc123" not in job_text and '"saved": 2' in job_text          # encrypted at rest; the job keeps only how many
     assert [c["name"] for c in loaded] == ["sid", "pref"] and loaded[0]["value"] == "abc123" and loaded[0]["sameSite"] == "Lax" and loaded[0]["expires"] == 1893456000.5
-    assert "Guardé tu sesión" in outbox(conn, tenant, person)[before]
+    assert outbox(conn, tenant, person)[before] == "Listo."
 
 
 def test_the_probe_of_the_browsers_cookie_api_is_kept_as_names_and_flags_never_values(conn, who, monkeypatch):

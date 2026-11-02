@@ -353,7 +353,7 @@ class AgentTools:
                 job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
             except portal_quotes.PortalQuoteError as error:
                 return {"error": str(error)}
-            self._say_as_is("Estoy buscando en HotelDO; te mando las opciones en un minuto." + extras)
+            self._say_as_is("Voy a buscar en HotelDO y te mando las opciones en cuanto las tenga." + extras)
             self.changed = True   # a job was written: the message must not be processed twice by a hand-off
             self.portal_link_sent = True
             self.conn.commit()   # the job and its token are visible to the background run before it starts
