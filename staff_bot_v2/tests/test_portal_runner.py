@@ -160,3 +160,12 @@ def test_a_picker_without_the_hour_sliders_is_left_as_it_is_and_never_raises(pag
     runner = Runner(page, HOST)
     runner.inject()
     assert runner.set_time_windows() == {"outboundTimeRange": None, "inboundTimeRange": None}
+
+
+def test_a_flight_only_search_narrows_the_hour_sliders_and_reads_the_list_again(page):
+    from staff_bot_v2 import flight_hours
+    page.context.route(f"{HOST}/shop/flights/results/**", lambda route: route.fulfill(status=200, content_type="text/html; charset=utf-8", body=f"<html><body>{FAKE_SLIDERS}</body></html>"))
+    payload = Runner(page, HOST).search(_request(mode="flights"))
+    assert payload["ok"] is True and payload["flights"]
+    assert len(payload["flights"]) < 6                                                                  # the page lists 6 at first (night flights among them): the narrowed list is what comes back
+    assert all(flight_hours.humane(f["legs"]) for f in payload["flights"])

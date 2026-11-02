@@ -789,4 +789,4 @@ extension's one-tap link. Five packages with up to five photos each is up to 25 
 
 **Same five for hotel-only and flight-only (Edgar, 2026-11-02, «¿por default?»: yes, by default and for the three kinds of search).** `curate_hotels` fills up to `PACKAGES_SHOWN` hotels (label «Otra buena opción»,
 next best by the same adjusted price); `portal_flights.curate` completes to `FLIGHTS_SHOWN = 5` with the next cheapest. The flight-only answer now also drops the flights outside `flight_hours` when others exist (it
-used to show the 10 cheapest, red-eyes included). Not done for flight-only: the picker's hour sliders are only driven in the PACKAGE search, so a flight-only search still reads the 10 the portal lists first.
+used to show the 10 cheapest, red-eyes included). The flight-only search also drives the hour sliders now (`Runner.search`, mode flights: read, narrow, read again; if the narrowed list is empty the first one stays). NOT verified on the live flight-only page: the markup of its sliders is assumed to be the picker's, and the test uses a fake page; the first live flight-only search will say.
