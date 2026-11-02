@@ -190,7 +190,8 @@ def _sources(result: dict) -> list[tuple[str, dict]]:
 
 
 def is_multi(result: dict) -> bool:
-    return bool(result.get("others"))
+    """The search was made in more than one platform (even if only HotelDO's answer came back)."""
+    return bool(result.get("others") or result.get("multi"))
 
 
 def _flight_key(legs: list[dict]) -> tuple:
@@ -318,6 +319,8 @@ def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tupl
     The parts exist so that, when the cards carried photos, each option can travel as its own message followed by its photos (Edgar, 2026-10-31)."""
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     head = [f"*Hoteles en {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
+    if result.get("missing"):
+        head.append(_missing_note(result))
     filters = request.get("filters") or {}
     if filters:
         met, notes = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))
@@ -409,12 +412,19 @@ def _luggage_note(request: dict, legs: list[dict]) -> list[str]:
     return []
 
 
+def _missing_note(result: dict) -> str:
+    names = result["missing"]
+    return f"⚠️ No pude leer {' ni '.join(names)} después de intentarlo varias veces: estas opciones no la incluyen. Pídeme la búsqueda otra vez para volver a intentarlo."
+
+
 def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[str], list[list[str]], list[str]]:
     """The package answer in its three parts (see `curated_hotels_parts`)."""
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
     head = [f"*Paquetes para {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
     if request.get("filters"):
         head.append(f"Filtros: {pq.describe_all_filters(request['filters'])}.")
+    if result.get("missing"):
+        head.append(_missing_note(result))
     if picks and picks[0].get("relaxed"):
         head.append(_relaxed_note(request, result))
     blocks = []

@@ -4,7 +4,7 @@ recoger Voyage desde WhatsApp pidiéndoselo al usuario»).
 
 `ask` is called by the scraper's thread while the server's browser waits on the portal's code page: it writes a row, sends the person ONE message and polls for the answer. `receive` is called by the inbound
 message handler (`understand.shortcuts_node`) BEFORE any model: a message that is only 4 to 8 digits, from a person with a code waiting, is the code. The model never sees the code and the code never goes to a log.
-HEURISTIC (named): the wait (`WAIT_SECONDS`, 150) is a guess at how long a person takes to read their e-mail; past it the search goes on without that platform."""
+HEURISTIC (named): the wait (`WAIT_SECONDS`, 600) is a guess at how long a person takes to read their e-mail (Edgar took 6 minutes on 2026-11-02, with 2.5 allowed: «que sí se espere al código»); past it the search goes on without that platform."""
 from __future__ import annotations
 
 import re
@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from staff_bot_v2 import outbound
 
 CODE = re.compile(r"^\s*(\d{4,8})\s*$")
-WAIT_SECONDS = 150
+WAIT_SECONDS = 600
 POLL_SECONDS = 3.0
 
 

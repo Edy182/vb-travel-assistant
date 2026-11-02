@@ -833,3 +833,15 @@ búsqueda.»); the code is never read by a model and is erased from the row afte
 session of Travel Inn is kept ENCRYPTED in `portal_sessions` (host `res.priceagencies.com.mx`, per person), so the code is asked only when that session no longer works; the scraper types the code in the page's own field.
 Travel Inn's time limit is 420 s (it may wait for the person). NOT verified live: the field/submit selectors of the code page were guessed from the scraper's own checks; the first live code will say. The e-mail goes to
 the account's owner: the person who asked the search must be able to read it (a franchise with a different owner needs the code relayed).
+
+## The platforms at the same time, the code is waited for, no pictures in multi-platform (Edgar, 2026-11-03)
+
+Edgar's first real multi-platform search (2026-11-02) took 13.5 minutes: HotelDO 2.7, then Travel Inn 7 (2.5 waiting for a code, 2 more by the scraper's own wait, then a failed search), then Xiinbal (its page reloaded
+mid-search and it failed). Changes: (1) `portal_platforms.OthersRun`: Travel Inn and Xiinbal start WITH HotelDO's own search, each in its own thread and Steel session, and the answer waits for all of them (each with its own
+limit); (2) Travel Inn WAITS for the code: `portal_verification.WAIT_SECONDS = 600` and a 900 s limit («que sí se espere al código»), no early giving up and no special reply to a late code; (3) Xiinbal gets a second try
+when the first gives nothing; (4) the database transaction is closed before the browsers work (it stayed open 12 minutes); (5) a search made in more than HotelDO is marked `multi` in its result even when only HotelDO's
+answer came back: no pictures (temporarily) and no HotelDO links/buttons. Not measured: whether Steel's plan lets three sessions run at once (if it refuses, the platform that could not start is left out).
+
+**All three, not HotelDO as a fallback (Edgar, 2026-11-03).** A multi-platform search is made in all the platforms: one that fails FAST is searched again (up to `ROUNDS = 3`, within 900 s; one that used up its time, like Travel Inn
+waiting for a code that never came, is not asked twice; Xiinbal also has its own second try inside a round). If a platform still gives nothing, the answer does not go out as if nothing was missing: its first lines say
+«⚠️ No pude leer X después de intentarlo varias veces: estas opciones no la incluyen. Pídeme la búsqueda otra vez para volver a intentarlo.» (`result["missing"]`).
