@@ -35,6 +35,7 @@ MAX_NIGHTS = 60
 MAX_HOTELS = 50              # the result keeps this many cards; the message shows OPTIONS_SHOWN
 MAX_LEGS = 4
 OPTIONS_SHOWN = 5
+OTHER_PLATFORMS = ("Travel Inn", "Xiinbal")   # the platforms besides HotelDO whose answers can travel inside a result (`result["others"]`)
 MAX_RESULT_BYTES = 200_000
 GENERIC_HOTELDO_HOST = "es-hoteldo.e-agencias.com"   # the default of every franchise (panel_links.DEFAULT_LINKS): the real address carries the agency's code
 HOTELDO_HOST = re.compile(r"^[a-z0-9][a-z0-9-]*\.e-agencias\.com$")
@@ -509,7 +510,7 @@ def answer_with_photos(request: dict, result: dict) -> list[tuple[str, dict]] | 
     from staff_bot_v2 import portal_packages
     packages = request["mode"] == "packages"
     picks = portal_packages.curate(request, result) if packages else portal_packages.curate_hotels(request, result)
-    if not picks or not any(p["hotel"].get("photos") for p in picks):
+    if result.get("others") or not picks or not any(p["hotel"].get("photos") for p in picks):   # a multi-platform answer has no photos
         return None
     head, blocks, foot = (portal_packages.curated_parts if packages else portal_packages.curated_hotels_parts)(request, result, picks)
     out = [("text", {"body": "\n".join(head)})]
@@ -641,6 +642,19 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if options:   # the picker's clusters: each one the TOTAL price of the package with that flight and the hotel the portal had selected
         result["flight_options"] = [_flight_option(o) for o in options]
         result["base_hotel"] = _text(raw.get("base_hotel"), 0, 120)
+    others = raw.get("others")
+    if isinstance(others, dict) and others and mode in ("hotels", "packages"):   # the same search made in other platforms (Travel Inn, Xiinbal), each in this same shape: a platform that cannot be read is left out, not the answer
+        kept = {}
+        for name, part in list(others.items())[:len(OTHER_PLATFORMS)]:
+            if name in OTHER_PLATFORMS and isinstance(part, dict):
+                try:
+                    cleaned = clean_result({k: v for k, v in part.items() if k != "others"}, mode)
+                except PortalQuoteError:
+                    continue
+                if cleaned.get("ok") and cleaned.get("hotels"):
+                    kept[name] = cleaned
+        if kept:
+            result["others"] = kept
     return result
 
 

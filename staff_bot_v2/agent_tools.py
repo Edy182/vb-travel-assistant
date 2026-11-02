@@ -374,12 +374,19 @@ class AgentTools:
         text, problem = portal_packages.package_for_client(self.conn, self.tenant, self.person, package)
         if text is None:
             return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
+        if portal_packages.latest_is_multi(self.conn, self.tenant, self.person):   # several platforms: no link, the text for the client
+            self._say_as_is(text)
+            self.changed = True
+            self.portal_link_sent = True
+            return {"sent_to_the_person": True, "note": "the person receives the text for their client by themselves, built by code: write NOTHING more"}
         self._send_quote_link(lambda: portal_packages.quote_request(self.conn, self.tenant, self.person, package), fallback=text)   # Edgar, 2026-10-31: the pick is HotelDO's quotation as ONE message to forward; the long text only when it cannot be made
         return {"sent_to_the_person": True, "note": "the person receives HotelDO's quotation of that package as one message to forward (or, if it cannot be made, the text for their client) by themselves, built by code: write NOTHING more"}
 
     def hoteldo_quote_link(self, package: int | None = None, hotel: int | None = None, from_full_list: bool = False, flight: int | None = None) -> dict:
         """HotelDO's own quotation of a package or of a hotel the person received, asked for by name (document 55). The model only names the number; the link, the token and the later message are the code's."""
         from staff_bot_v2 import portal_packages
+        if portal_packages.latest_is_multi(self.conn, self.tenant, self.person):
+            return {"error": "that search was made in several platforms: there is no HotelDO quotation to bring. Offer the text for the client (package_text_for_client or hotel_text_for_client)."}
         if flight is not None:
             from staff_bot_v2 import portal_quotes
             find = lambda: portal_quotes.flight_quote_request(self.conn, self.tenant, self.person, flight)   # noqa: E731
@@ -426,6 +433,11 @@ class AgentTools:
         text, problem = portal_packages.hotel_for_client(self.conn, self.tenant, self.person, hotel, from_full_list=from_full_list is True)
         if text is None:
             return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
+        if portal_packages.latest_is_multi(self.conn, self.tenant, self.person):
+            self._say_as_is(text)
+            self.changed = True
+            self.portal_link_sent = True
+            return {"sent_to_the_person": True, "note": "the person receives the text for their client by themselves, built by code: write NOTHING more"}
         self._send_quote_link(lambda: portal_packages.hotel_quote_request(self.conn, self.tenant, self.person, hotel, from_full_list=from_full_list is True), fallback=text)
         return {"sent_to_the_person": True, "note": "the person receives HotelDO's quotation of that hotel as one message to forward (or, if it cannot be made, the text for their client) by themselves, built by code: write NOTHING more"}
 

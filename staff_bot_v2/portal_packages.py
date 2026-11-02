@@ -16,6 +16,7 @@ ranker: 30 currency units per stop and 15 per hour of travel) is of the same ord
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timezone
 
 from staff_bot_v2 import flight_hours
@@ -48,6 +49,7 @@ NO_PACKAGE_REASONS = {
     "no_search": "there is no package or hotel search of this person with results from the last 6 hours: they have to ask for one (request_portal_quote)",
     "bad_package": "that number is not one of the packages they received: ask which one they mean",
     "bad_hotel": "that number is not one of the hotels they received: ask which one they mean",
+    "multi": "that search was made in several platforms: there is no HotelDO quotation to bring; the text for the client is the answer",
     "bad_option": "that number is not one of the flights they received: ask which one they mean",
     "not_available": "that search has no packages to choose from (it has no hotels that meet the filters or no flight): tell them what the message said",
 }
@@ -177,6 +179,20 @@ def _hotel_penalty(hotel: dict) -> float:
     return penalty
 
 
+def hid(candidate: dict) -> str:
+    """The identity of a hotel across platforms: its name without accents, case or punctuation («Grand Oasis Cancún» is the same hotel in HotelDO and in Xiinbal)."""
+    return re.sub(r"[^a-z0-9]", "", fmt._plain(candidate["hotel"]["hotel_name"]))
+
+
+def _sources(result: dict) -> list[tuple[str, dict]]:
+    """The platforms an answer has: HotelDO's own result and, when the search was made in more places (Edgar, 2026-11-02), the others that could be read (`result["others"]`, Travel Inn and Xiinbal)."""
+    return [("HotelDO", result)] + [(name, part) for name, part in (result.get("others") or {}).items() if part.get("ok") and part.get("hotels")]
+
+
+def is_multi(result: dict) -> bool:
+    return bool(result.get("others"))
+
+
 def _flight_key(legs: list[dict]) -> tuple:
     return tuple((leg["from"], leg["depart"], leg["to"], leg["arrive"]) for leg in legs)
 
@@ -187,20 +203,22 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     are not per person in pesos (then the full list is the answer)."""
     if request.get("mode") != "packages" or not result.get("ok") or not result.get("hotels"):
         return None
-    hotels, flights = _inputs(request, result)
-    relaxed = False
-    if hotels and not flights:   # no flight meets what they asked (or the airports rule): the three packages are still the answer, with the flights that exist, and the message says it
-        hotels, flights = _inputs(request, result, relax=True)
-        relaxed = bool(flights)
-    if not hotels or not flights or any(h["price_basis"] != "per_person" or h["price_currency"] != "MXN" for h in hotels):
-        return None
     party = request["adults"] + len(request["childAges"])
-    candidates = []
-    for hotel in hotels:
-        for legs, delta in flights:
-            total = round(hotel["price_client"] * party) + delta
-            adjusted = total * (1 + _flight_discomfort(legs) + _hotel_discomfort(hotel))
-            candidates.append({"hotel": hotel, "legs": legs, "total": total, "adjusted": adjusted, "commission": hotel["commission_amount"] * party})
+    candidates, relaxed, sources = [], False, _sources(result)
+    for name, source in sources:   # every platform gives its own candidates (its hotels, its flights): they are ranked together
+        hotels, flights = _inputs(request, source)
+        if hotels and not flights:   # no flight meets what they asked (or the airports rule): the packages are still the answer, with the flights that exist, and the message says it
+            hotels, flights = _inputs(request, source, relax=True)
+            relaxed = relaxed or bool(flights)
+        if not hotels or not flights or any(h["price_basis"] != "per_person" or h["price_currency"] != "MXN" for h in hotels):
+            continue   # this platform's answer cannot be priced like a package: left out
+        for hotel in hotels:
+            for legs, delta in flights:
+                total = round(hotel["price_client"] * party) + delta
+                adjusted = total * (1 + _flight_discomfort(legs) + _hotel_discomfort(hotel))
+                candidates.append({"hotel": hotel, "legs": legs, "total": total, "adjusted": adjusted, "commission": hotel["commission_amount"] * party, "source": name})
+    if not candidates:
+        return None
     rank = lambda c, *keys: (*[c[k] for k in keys], c["hotel"]["hotel_name"])   # noqa: E731  (the hotel's name breaks every tie the same way)
     winners = [("cheapest", min(candidates, key=lambda c: rank(c, "total", "adjusted"))), ("best", min(candidates, key=lambda c: rank(c, "adjusted", "total")))]
     top_commission = max(c["commission"] for c in candidates)
@@ -220,26 +238,29 @@ def curate(request: dict, result: dict) -> list[dict] | None:
         candidate = choose(label, candidates)
         if candidate is None:
             continue
-        name = candidate["hotel"]["hotel_name"]
-        same = next((p for p in picks if p["hotel"]["hotel_name"] == name and _flight_key(p["legs"]) == _flight_key(candidate["legs"])), None)
+        name = hid(candidate)
+        same = next((p for p in picks if hid(p) == name and _flight_key(p["legs"]) == _flight_key(candidate["legs"])), None)
         if same:
             same["labels"].append(label)
             continue
-        if any(p["hotel"]["hotel_name"] == name for p in picks):   # the same hotel with another flight: the best of the OTHER hotels, if there are any
-            rest = [c for c in candidates if all(c["hotel"]["hotel_name"] != p["hotel"]["hotel_name"] for p in picks)]
+        if any(hid(p) == name for p in picks):   # the same hotel with another flight: the best of the OTHER hotels, if there are any
+            rest = [c for c in candidates if all(hid(c) != hid(p) for p in picks)]
             candidate = choose(label, rest) if rest else None
             if candidate is None:
-                next(p for p in picks if p["hotel"]["hotel_name"] == name)["labels"].append(label)
+                next(p for p in picks if hid(p) == name)["labels"].append(label)
                 continue
         picks.append({**candidate, "labels": [label]})
     while len(picks) < PACKAGES_SHOWN:   # never just two (a package that wins several labels is shown once): the next best of the OTHER hotels fills the rest
-        rest = [c for c in candidates if all(c["hotel"]["hotel_name"] != p["hotel"]["hotel_name"] for p in picks)]
+        rest = [c for c in candidates if all(hid(c) != hid(p) for p in picks)]
         if not rest:
             break
         picks.append({**min(rest, key=lambda c: rank(c, "adjusted", "total")), "labels": ["also"]})
+    multi = len({c["source"] for c in candidates}) > 1
     for pick in picks:
         pick["reasons"] = [_reason(label, pick) for label in pick["labels"]]
         pick["relaxed"] = relaxed
+        pick["multi"] = multi
+        pick["also_in"] = sorted(((c["source"], c["total"]) for c in candidates if hid(c) == hid(pick) and c["source"] != pick["source"]), key=lambda pair: pair[1])[:2] if multi else []
     return picks
 
 
@@ -249,9 +270,11 @@ def curate_hotels(request: dict, result: dict) -> list[dict] | None:
     if request.get("mode") != "hotels" or not result.get("ok") or not result.get("hotels"):
         return None
     filters = request.get("filters") or {}
-    hotels = pq.apply_filters(result["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else list(result["hotels"])
     party = request["adults"] + len(request["childAges"])
-    candidates = [{"hotel": h, "total": h["price_client"], "adjusted": h["price_client"] + party * _hotel_penalty(h), "commission": h["commission_amount"]} for h in hotels if h["price_basis"] == "stay_total"]
+    candidates = []
+    for name, source in _sources(result):   # every platform's hotels are ranked together
+        found = pq.apply_filters(source["hotels"], filters, adults=request["adults"], minors=len(request["childAges"]))[0] if filters else list(source["hotels"])
+        candidates += [{"hotel": h, "total": h["price_client"], "adjusted": h["price_client"] + party * _hotel_penalty(h), "commission": h["commission_amount"], "source": name} for h in found if h["price_basis"] == "stay_total"]
     if not candidates:
         return None
     rank = lambda c, *keys: (*[c[k] for k in keys], c["hotel"]["hotel_name"])   # noqa: E731  (the hotel's name breaks every tie the same way)
@@ -261,7 +284,7 @@ def curate_hotels(request: dict, result: dict) -> list[dict] | None:
         winners.append(("commission", min((c for c in candidates if c["commission"] == top_commission), key=lambda c: rank(c, "adjusted", "total"))))
     picks: list[dict] = []
     for label, candidate in winners:
-        same = next((p for p in picks if p["hotel"]["hotel_name"] == candidate["hotel"]["hotel_name"]), None)
+        same = next((p for p in picks if hid(p) == hid(candidate)), None)
         if same:
             same["labels"].append(label)
         else:
@@ -269,10 +292,13 @@ def curate_hotels(request: dict, result: dict) -> list[dict] | None:
     for candidate in sorted(candidates, key=lambda c: rank(c, "adjusted", "total")):   # never just one or two (Edgar, 2026-11-02): the next best hotels fill the answer up to PACKAGES_SHOWN
         if len(picks) >= PACKAGES_SHOWN:
             break
-        if all(p["hotel"]["hotel_name"] != candidate["hotel"]["hotel_name"] for p in picks):
+        if all(hid(p) != hid(candidate) for p in picks):
             picks.append({**candidate, "labels": ["also"]})
+    multi = len({c["source"] for c in candidates}) > 1
     for pick in picks:
         pick["reasons"] = [_hotel_reason(label, pick) for label in pick["labels"]]
+        pick["multi"] = multi
+        pick["also_in"] = sorted(((c["source"], c["total"]) for c in candidates if hid(c) == hid(pick) and c["source"] != pick["source"]), key=lambda pair: pair[1])[:2] if multi else []
     return picks
 
 
@@ -302,6 +328,9 @@ def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tupl
         hotel = pick["hotel"]
         taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
         block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {pq._money(pick['total'], hotel['price_currency'])} en total{taxes}"] + _hotel_lines(hotel)
+        if pick.get("multi"):
+            block.append(f"📍 {pick['source']}")
+            block += [f"También en {name} por {pq._money(total, hotel['price_currency'])}" for name, total in pick.get("also_in") or []]
         if pick["commission"] > 0:
             block.append(f"🧾 Tu comisión {pq._money(pick['commission'], hotel['price_currency'])} ({round(pick['commission'] / pick['total'] * 100)} %)")
         blocks.append(block)
@@ -391,6 +420,9 @@ def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[
     blocks = []
     for i, pick in enumerate(picks, start=1):
         block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"]) + _luggage_note(request, pick["legs"])
+        if pick.get("multi"):
+            block.append(f"📍 {pick['source']}")
+            block += [f"También en {name} por {_peso(total)}" for name, total in pick.get("also_in") or []]
         if pick["commission"] > 0:
             block.append(f"🧾 Comisión {_peso(pick['commission'])}")
         blocks.append(block)
@@ -449,6 +481,8 @@ def quote_request(conn, tenant_id: int, person_id: int, number: int, *, now: dat
     if found is None:
         return None, "no_search"
     request, result = found
+    if is_multi(result):   # Edgar, 2026-11-02: «apague la traída del enlace» when the search was made in several platforms
+        return None, "multi"
     picks = curate(request, result)
     if not picks:
         return None, "not_available"
@@ -494,9 +528,17 @@ def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_
     return "\n".join(lines + [" ".join(notes)]), None
 
 
+def latest_is_multi(conn, tenant_id: int, person_id: int, *, now: datetime | None = None) -> bool:
+    """The person's latest package or hotel search was made in more than one platform: there is no HotelDO quotation to bring, only the text for the client."""
+    found = _latest(conn, tenant_id, person_id, ("packages", "hotels"), now)
+    return found is not None and is_multi(found[1])
+
+
 def hotel_quote_request(conn, tenant_id: int, person_id: int, number: int, *, from_full_list: bool = False, now: datetime | None = None) -> tuple[dict | None, str | None]:
     """The job that makes HotelDO's own quotation of a HOTEL-ONLY pick (no flight: `hotelOnly`, no legs): the same trip, the hotel, whether its card had free cancellation and the total that was said.
     `(request, None)` or `(None, reason)` (no_search, bad_hotel)."""
+    if latest_is_multi(conn, tenant_id, person_id, now=now):
+        return None, "multi"
     request, hotel, problem = _hotel_pick(conn, tenant_id, person_id, number, from_full_list, now)
     if hotel is None:
         return None, problem
