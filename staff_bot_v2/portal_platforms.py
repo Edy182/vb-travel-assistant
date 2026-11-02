@@ -1,0 +1,82 @@
+# -*- coding: utf-8 -*-
+"""The platforms besides HotelDO a search can also be made in (Edgar, 2026-11-02): Travel Inn and Xiinbal, through their legacy scrapers (`providers/`), run from the worker in a Steel browser (`SCRAPER_BROWSER=steel`).
+
+A platform takes part only when its login is in the worker's environment (`TRAVELINN_USER`/`TRAVELINN_PASS`, `XIINBAL_USER`/`XIINBAL_PASS`: copied by Edgar from the project's .env, never printed). Each one runs after HotelDO's
+search, one at a time (Steel's plan), with a time limit; a platform that fails or is late is left out and the answer goes out without it. The scrapers' dictionaries are turned into the shape the bot knows by
+`provider_results.hotels_result`. HEURISTIC (named): `PLATFORM_SECONDS` is not measured. NOT verified live yet: this module was written against the scrapers' code and tests with fake scrapers."""
+from __future__ import annotations
+
+import logging
+import os
+import threading
+
+from staff_bot_v2 import provider_results
+
+log = logging.getLogger(__name__)
+PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
+PLATFORM_SECONDS = 240   # per platform: past this it is left out of the answer
+
+
+def available() -> list[str]:
+    """The platforms whose login is set in this environment, in a fixed order."""
+    return [name for name, keys in PLATFORMS.items() if all(os.environ.get(key) for key in keys)]
+
+
+def legacy_request(request: dict) -> dict:
+    """The dictionary the legacy scrapers read (`destino`, `fecha_ida`...), from a cleaned search request."""
+    filters = request.get("filters") or {}
+    package = request["mode"] == "packages"
+    kind = ("todo incluido + vuelo" if filters.get("all_inclusive") else "hotel + vuelo") if package else ("todo incluido" if filters.get("all_inclusive") else "hotel")
+    legacy = {"destino": request["destination"], "fecha_ida": request["checkIn"], "fecha_vuelta": request["checkOut"], "adultos": request["adults"], "ninos": len(request["childAges"]), "edades_ninos": list(request["childAges"]),
+              "tipo": kind, "ciudad_salida": request.get("origin") or "", "preferencias": "ninguna", "nombre_cliente": "Voyage"}
+    if filters.get("min_stars"):
+        legacy["categoria_hotel"] = f"{filters['min_stars']} estrellas"
+    return legacy
+
+
+def _real_scraper(name: str):
+    os.environ.setdefault("SCRAPER_BROWSER", "steel")   # the worker has no Chromium: the scrapers open a Steel session
+    if name == "Xiinbal":
+        from providers.xiinbal_scraper import search_xiinbal
+        return lambda legacy: search_xiinbal(legacy, max_results=15)
+    from browser_agent import search_travelinn
+    return lambda legacy: search_travelinn(legacy, max_results=15)
+
+
+def search(name: str, request: dict, *, scraper=None, seconds: float | None = None) -> dict | None:
+    """One platform's answer in the bot's shape, or None when it cannot be had (not set up, failed, late, nothing found). Never raises. `scraper` is injected by the tests."""
+    if request.get("mode") not in ("hotels", "packages") or name not in PLATFORMS:
+        return None
+    box: dict = {}
+
+    def work():
+        try:
+            run = scraper or _real_scraper(name)
+            box["raw"] = run(legacy_request(request))
+        except Exception:   # noqa: BLE001  a legacy scraper can fail in many ways: the answer goes out without it
+            log.exception("platform %s failed", name)
+
+    thread = threading.Thread(target=work, daemon=True, name=f"platform-{name}")
+    thread.start()
+    thread.join(seconds if seconds is not None else PLATFORM_SECONDS)
+    raw = box.get("raw")
+    if not raw or not raw.get("results"):
+        if thread.is_alive():
+            log.warning("platform %s took more than %s seconds: left out", name, seconds if seconds is not None else PLATFORM_SECONDS)
+        return None
+    try:
+        result = provider_results.hotels_result(raw, request)
+    except Exception:   # noqa: BLE001
+        log.exception("platform %s: its answer could not be converted", name)
+        return None
+    return result if result.get("ok") else None
+
+
+def search_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None) -> dict:
+    """`{name: answer}` for every platform that is set up (or in `names`) and gave something: what goes in `payload["others"]`."""
+    out = {}
+    for name in (names if names is not None else available()):
+        answer = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds)
+        if answer:
+            out[name] = answer
+    return out

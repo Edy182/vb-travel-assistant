@@ -166,3 +166,30 @@ def test_the_session_link_tells_the_page_when_a_search_is_waiting_for_it(conn, w
     plain, token = portal_quotes.create_job(conn, tenant, person, {"mode": "session", "portal_host": HOST})
     (host, fragment), why = portal_quotes.open_payload(conn, f"{plain}.{token}", ORIGIN)
     assert "search" not in json.loads(base64.urlsafe_b64decode(fragment + "=" * (-len(fragment) % 4)))                        # a plain hand-over just says «Listo.»
+
+
+def test_the_server_run_adds_the_other_platforms_to_a_hotel_search_and_goes_on_without_one_that_failed(conn, who, monkeypatch):
+    from staff_bot_v2 import portal_platforms
+    _save_session(conn, who, monkeypatch)
+    monkeypatch.setenv("XIINBAL_USER", "u")
+    monkeypatch.setenv("XIINBAL_PASS", "p")
+    monkeypatch.setenv("TRAVELINN_USER", "u")
+    monkeypatch.setenv("TRAVELINN_PASS", "p")
+    asked = []
+
+    def fake(name, request, *, scraper=None, seconds=None):
+        asked.append(name)
+        if name == "Travel Inn":
+            return None                                                                          # this one failed or was late
+        hotel = {**card("Solo Xiinbal", stars=4, price=7000.0), "commission_amount": 1050.0}
+        return portal_quotes.clean_result({"ok": True, "hotels": [hotel], "flight": []}, "hotels")
+
+    monkeypatch.setattr(portal_platforms, "search", fake)
+    tenant, person, job_id = _run(conn, who, FakeRunner(None, None, search=_hotels("Barato", "Medio", "Caro")))
+    assert asked == ["Travel Inn", "Xiinbal"]
+    with conn.cursor() as cur:
+        cur.execute("SELECT result FROM portal_quote_jobs WHERE id = %s", (job_id,))
+        result = cur.fetchone()[0]
+    assert list(result["others"]) == ["Xiinbal"]                                                  # the answer went out with the platform that answered
+    text = " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
+    assert "📍 Xiinbal" in text and "📍 HotelDO" in text and "Solo Xiinbal" in text

@@ -319,7 +319,7 @@ class AgentTools:
 
     def request_portal_quote(self, mode: str, destination: str, check_in: str, check_out: str, adults: int, child_ages: list | None = None, origin: str | None = None, filters: dict | None = None) -> dict:
         """A search at the portal, run by the person's own browser (document 55). The agent only reads the request; the link, the token and the later message are the code's."""
-        from staff_bot_v2 import portal_format, portal_quotes
+        from staff_bot_v2 import portal_format, portal_platforms, portal_quotes
         filters = dict(filters or {})
         installments_in_package = mode == "packages" and filters.pop("pay_in_installments", None) is True   # only tried on the hotel-only route: said, not applied
         foreign = [k for k, v in filters.items() if v and k in portal_quotes.FILTER_KEYS and ((mode == "hotels" and k in portal_quotes.FLIGHT_FILTER_KEYS) or (mode == "flights" and k not in portal_quotes.FLIGHT_FILTER_KEYS))]   # the filters of the other kind of search: said, not applied
@@ -353,7 +353,8 @@ class AgentTools:
                 job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
             except portal_quotes.PortalQuoteError as error:
                 return {"error": str(error)}
-            self._say_as_is("Voy a buscar en HotelDO y te mando las opciones en cuanto las tenga." + extras)
+            places = ["HotelDO"] + (portal_platforms.available() if mode in ("hotels", "packages") else [])
+            self._say_as_is(f"Voy a buscar en {', '.join(places[:-1]) + ' y ' + places[-1] if len(places) > 1 else places[0]} y te mando las opciones en cuanto las tenga." + extras)
             self.changed = True   # a job was written: the message must not be processed twice by a hand-off
             self.portal_link_sent = True
             self.conn.commit()   # the job and its token are visible to the background run before it starts

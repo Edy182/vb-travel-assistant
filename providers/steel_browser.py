@@ -309,6 +309,31 @@ def reuse_or_mint_cdp_url(
     )
 
 
+class _SteelBrowser:
+    """A Playwright browser connected to a Steel session. Closing it also releases the session (Steel charges by the browser-hour). Everything else is the browser's own."""
+
+    def __init__(self, browser, api_key: str, session_id: str):
+        self._browser, self._api_key, self._session_id = browser, api_key, session_id
+
+    def __getattr__(self, name):
+        return getattr(self._browser, name)
+
+    def close(self):
+        try:
+            self._browser.close()
+        finally:
+            _release_session(self._api_key, self._session_id)
+
+
+def launch_browser(p):
+    """What the legacy scrapers call instead of `p.chromium.launch(headless=True)`. Unchanged by default; with `SCRAPER_BROWSER=steel` (the staff bot's worker has no Chromium installed) it opens a Steel session
+    and connects to it, so the scraper's body runs as it always did."""
+    if os.getenv("SCRAPER_BROWSER", "").strip().lower() != "steel":
+        return p.chromium.launch(headless=True)
+    ws_url, session_id = mint_cdp_url()
+    return _SteelBrowser(p.chromium.connect_over_cdp(ws_url), (os.getenv("STEEL_API_KEY") or "").strip(), session_id)
+
+
 def mint_cdp_url(use_proxy: Optional[bool] = None,
                  solve_captcha: Optional[bool] = None,
                  session_context: Optional[dict] = None,
