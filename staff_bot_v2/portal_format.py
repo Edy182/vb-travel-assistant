@@ -43,6 +43,14 @@ def allowed_airports(origin: str | None) -> set[str] | None:
     return codes or None
 
 
+def airport_choices(origin: str | None) -> list[str]:
+    """How to name the airports of the city to leave from, when there is more than one to choose (Ciudad de México: «AICM (MEX)» and «AIFA (NLU)»); an empty list when the city has one airport or is not in the table."""
+    codes = sorted(allowed_airports(origin) or [])
+    if len(codes) < 2:
+        return []
+    return [f"{'AICM' if code == 'MEX' else AIRPORTS.get(code, code).split(',')[0]} ({code})" for code in codes]
+
+
 def asked_airports(request: dict) -> tuple[set[str] | None, str]:
     """The airports a flight must leave from and return to, and how to name them to the person. The airports they NAMED (the filter) win over the city's own: «solo MEX» is MEX at both ends, «MEX y AIFA» both,
     «también Toluca» adds it; without them, the airports of the city they asked to leave from (None when it is not in the table)."""
