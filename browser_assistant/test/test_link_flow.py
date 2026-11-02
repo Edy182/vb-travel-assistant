@@ -599,6 +599,6 @@ def test_the_session_link_posts_the_cookies_of_the_signed_in_tab_to_voyage_and_n
     assert state["posted"][0]["url"] == f"{SERVER}/api/portal-quotes/50/results" and state["posted"][0]["auth"] == f"Bearer {TOKEN}"
     assert body["ok"] is True and {c["name"]: c["value"] for c in body["cookies"]} == {"sid": "abc123", "pref": "x"}
     assert any(c["name"] == "sid" and c["httpOnly"] is True for c in body["cookies"])               # the signed-in cookie the page's own scripts cannot read
-    wait_overlay(page, "Listo: tu sesión quedó guardada en Voyage")
+    wait_overlay(page, "Listo.")
     assert "/suggestions" not in " ".join(state["visited"])                                         # no search was made
 
