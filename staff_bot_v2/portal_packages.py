@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
+from staff_bot_v2 import flight_hours
 from staff_bot_v2 import portal_format as fmt
 from staff_bot_v2 import portal_quotes as pq
 
@@ -78,7 +79,7 @@ def flight_plan(request: dict, result: dict) -> dict:
     flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
     offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else list(options)
     acceptable = _acceptable(request)
-    usable = [o for o in offered if acceptable is None or acceptable(o["legs"])]
+    usable = [o for o in offered if (acceptable is None or acceptable(o["legs"])) and flight_hours.humane(o["legs"])]
     ref_total = next((o["price_total"] for o in options if fmt.same_flight(o["legs"], reference)), None)
     plan = {"legs": reference, "shift": 0.0, "ref_total": ref_total, "base_total": ref_total, "offered": len(offered), "warning": ""}
     as_listed = next((o for o in usable if fmt.same_flight(o["legs"], reference)), None)
@@ -117,10 +118,10 @@ def _inputs(request: dict, result: dict, relax: bool = False) -> tuple[list[dict
     acceptable = None if relax else _acceptable(request)   # only flights that leave from the asked city and come back to it
     if options and base is not None:   # every alternative is measured against the reference flight's total, which is among them
         offered = pq.apply_flight_filters(options, flight_filters) if flight_filters else options
-        flights = [(o["legs"], o["price_total"] - base) for o in offered if acceptable is None or acceptable(o["legs"])]
+        flights = [(o["legs"], o["price_total"] - base) for o in offered if (acceptable is None or acceptable(o["legs"])) and (relax or flight_hours.humane(o["legs"]))]
     elif reference:   # no alternatives were read (or the reference is not among them): the reference flight is the only one that can be priced
         meets = pq.apply_flight_filters([{"legs": reference}], flight_filters) if flight_filters else [{"legs": reference}]
-        flights = [(reference, 0.0)] if meets and (acceptable is None or acceptable(reference)) else []
+        flights = [(reference, 0.0)] if meets and (acceptable is None or acceptable(reference)) and (relax or flight_hours.humane(reference)) else []
     else:
         flights = [([], 0.0)] if not flight_filters else []   # the portal showed no flight at all: the hotels' prices are all there is
     return hotels, flights

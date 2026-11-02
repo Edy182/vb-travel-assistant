@@ -489,7 +489,7 @@ def test_the_flight_options_of_a_package_are_rebuilt_with_the_hotel_they_were_pr
 def test_the_message_of_a_package_tells_the_other_flights_as_a_difference_against_the_one_the_prices_include(conn, who):
     tenant, person, _ = who
     job_id, token = portal_quotes.create_job(conn, tenant, person, package_request(filters={"max_stops": 0}))
-    reference = [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]
+    reference = [reference_leg(), reference_leg("CUN", "MEX", "08:30", "10:04")]
     viva = [reference_leg(airline="Viva", depart="19:50", arrive="23:00"), reference_leg("CUN", "MEX", "10:34", "11:56", "Viva")]
     one_stop = [{**reference_leg(airline="Volaris", depart="06:00", arrive="12:30"), "stops": "1 Escala"}, reference_leg("CUN", "MEX", "09:00", "11:00", "Volaris")]
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [card("Cinco", stars=5)], "flight": reference,
@@ -671,13 +671,13 @@ def reference_leg(frm="NLU", to="CUN", depart="13:30", arrive="16:56", airline="
 
 
 def option_of(total, *legs):
-    return {"price_total": total, "currency": "MXN", "legs": list(legs) or [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]}
+    return {"price_total": total, "currency": "MXN", "legs": list(legs) or [reference_leg(), reference_leg("CUN", "MEX", "08:30", "10:04")]}
 
 
 def package_payload(with_reference=True):
     hotels = [{**card("Barato", stars=2, price=4959.0, basis="per_person", cancel=False, board=""), "commission_amount": 403.0}, {**card("Medio", stars=3, price=5112.0, basis="per_person"), "commission_amount": 452.0},
               {**card("Caro", stars=4, price=6000.0, basis="per_person"), "commission_amount": 700.0}]
-    reference = [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]
+    reference = [reference_leg(), reference_leg("CUN", "MEX", "08:30", "10:04")]
     cheaper = option_of(38621.0)                                                                  # the selected one: the package total with the hotel the portal had selected
     viva = option_of(39259.0, reference_leg(airline="Viva", depart="19:50", arrive="23:00"), reference_leg("CUN", "NLU", "10:34", "11:56", "Viva"))
     return {"ok": True, "hotels": hotels, "flight": reference if with_reference else [], "flight_options": [cheaper, viva], "base_hotel": "Barato"}
@@ -698,7 +698,7 @@ def test_a_package_search_is_answered_with_three_finished_packages_in_one_messag
     text = messages[0]
     # Barato + the reference flight: 9,918. Medio + Viva: 5,112 x 2 + 638 = 10,862 and the lowest once the discomforts are priced (the reference flight comes back to another airport, arrives late and the cheapest hotel has no free
     # cancellation). Caro leaves the most commission (700 x 2) with the better of its two flights.
-    assert "*1. La más barata*\nEs la de menor precio.\n💰 $9,918 en total\n🏨 Barato, 2 estrellas\nCalificación 8.0\n✈️ Aeroméxico, vuelo directo\nIda jue 12: de 1:30 pm a 4:56 pm\nVuelta mar 17: de 7:56 am a 9:30 am" in text
+    assert "*1. La más barata*\nEs la de menor precio.\n💰 $9,918 en total\n🏨 Barato, 2 estrellas\nCalificación 8.0\n✈️ Aeroméxico, vuelo directo\nIda jue 12: de 1:30 pm a 4:56 pm\nVuelta mar 17: de 8:30 am a 10:04 am" in text
     assert "Ojo: sale de AIFA, Ciudad de México y regresa a Ciudad de México" in text
     assert "*2. La mejor opción*\nEl mejor equilibrio entre precio y comodidad: vuelo directo y cancelación gratis.\n💰 $10,862 en total\n🏨 Medio, 3 estrellas, todo incluido\nCalificación 8.0 y cancelación gratis" in text and "✈️ Viva, vuelo directo" in text
     assert "*3. La que más te deja*\nEs la que deja más comisión.\n💰 $12,638 en total" in text and "🧾 Comisión $1,400" in text and "🧾 Comisión $806" in text
@@ -811,7 +811,34 @@ def test_the_airports_of_the_asked_city_are_a_table_and_an_unknown_city_restrict
     assert portal_format.allowed_airports("Toluca") == {"TLC"} and portal_format.allowed_airports("Narnia") is None and portal_format.allowed_airports(None) is None
 
 
-def test_a_package_flight_that_comes_back_to_toluca_is_not_offered_when_they_asked_for_mexico_city():
+def _all_day(monkeypatch):
+    from staff_bot_v2 import flight_hours
+    monkeypatch.setattr(flight_hours, "OUTBOUND", ("00:00", "23:59"))
+    monkeypatch.setattr(flight_hours, "INBOUND", ("00:00", "23:59"))
+
+
+def test_the_hours_of_a_round_trip_are_judged_by_the_departure_of_each_direction():
+    from staff_bot_v2 import flight_hours
+    trip = lambda out, back: [reference_leg("MEX", "CUN", out, "23:00"), reference_leg("CUN", "MEX", back, "23:30")]   # noqa: E731
+    assert flight_hours.humane(trip("06:00", "08:00")) and flight_hours.humane(trip("20:00", "21:00")) and flight_hours.humane(trip("13:30", "15:00"))
+    assert not flight_hours.humane(trip("05:35", "15:00")) and not flight_hours.humane(trip("20:01", "15:00"))      # the flight going leaves too early / too late
+    assert not flight_hours.humane(trip("13:30", "01:25")) and not flight_hours.humane(trip("13:30", "07:56")) and not flight_hours.humane(trip("13:30", "21:01"))   # the one coming back, in the night / too early / too late
+    assert flight_hours.humane([reference_leg()]) and flight_hours.humane([])                                      # not a round trip: not judged
+
+
+def test_the_three_packages_never_use_a_flight_outside_the_hours_while_the_portal_has_another_and_say_so_when_it_has_none(conn, who):
+    night = option_of(38621.0, reference_leg("MEX", "CUN", "19:55", "23:07"), reference_leg("CUN", "MEX", "01:25", "02:50"))     # the reference: cheap, and it comes back at 01:25
+    day = option_of(39259.0, reference_leg("MEX", "CUN", "09:05", "12:10"), reference_leg("CUN", "MEX", "15:10", "16:40"))
+    payload = {**package_payload(), "flight": night["legs"], "flight_options": [night, day]}
+    picks = portal_packages.curate(package_request(), portal_quotes.clean_result(payload))
+    assert picks and all(p["legs"][1]["depart"] == "15:10" for p in picks)                                       # the night flight is not offered even though it is the portal's own reference
+    only_night = {**package_payload(), "flight": night["legs"], "flight_options": [night]}
+    relaxed = portal_packages.curate(package_request(), portal_quotes.clean_result(only_night))
+    assert relaxed and relaxed[0]["legs"][1]["depart"] == "01:25"                                                 # nothing else exists: the package is still the answer (the message says no flight met what they asked)
+
+
+def test_a_package_flight_that_comes_back_to_toluca_is_not_offered_when_they_asked_for_mexico_city(monkeypatch):
+    _all_day(monkeypatch)   # this test is about airports / luggage fares, not about hours
     """The portal pairs an outbound from AIFA with a return to Toluca and proposes it: the hotel prices are with THAT flight, so they are shifted to the cheapest flight that does leave from and return to the city."""
     toluca = [reference_leg("NLU", "CUN", "20:50", "23:59", "Viva"), reference_leg("CUN", "TLC", "18:36", "20:00", "Volaris")]
     cheap = [reference_leg("MEX", "CUN", "18:55", "22:31"), reference_leg("CUN", "MEX", "06:01", "07:35")]
@@ -839,7 +866,8 @@ def test_a_flight_only_search_for_mexico_city_hides_the_flights_of_toluca_and_sa
     assert "Ninguno de los vuelos del portal sale de Ciudad de Mexico y regresa a Ciudad de Mexico" in only
 
 
-def test_the_airports_they_name_win_over_the_citys_both_ways():
+def test_the_airports_they_name_win_over_the_citys_both_ways(monkeypatch):
+    _all_day(monkeypatch)   # this test is about airports / luggage fares, not about hours
     """«Solo MEX» is MEX at both ends (AIFA out, even coming back); «también Toluca» adds it. The portal's own flight, which the prices include, is held to the same rule."""
     aifa_both = [reference_leg("NLU", "CUN", "13:30", "16:56"), reference_leg("CUN", "NLU", "10:34", "11:56")]
     mex_back_aifa = [reference_leg("MEX", "CUN", "13:30", "16:56"), reference_leg("CUN", "NLU", "10:34", "11:56")]
@@ -859,9 +887,10 @@ def test_the_airports_they_name_win_over_the_citys_both_ways():
 
 # --- the flight the prices include must meet the luggage (and every other filter) too ---
 
-def test_a_luggage_filter_holds_the_flight_the_prices_include_to_it_and_the_prices_move_to_a_flight_that_has_it():
+def test_a_luggage_filter_holds_the_flight_the_prices_include_to_it_and_the_prices_move_to_a_flight_that_has_it(monkeypatch):
+    _all_day(monkeypatch)   # this test is about airports / luggage fares, not about hours
     """Live portal, 2026-10-29: ticking «Equipaje de mano» in a package's picker leaves the portal's own flight pinned on top with the backpack only; every other option has the hand luggage, with its real total."""
-    backpack = [reference_leg(), reference_leg("CUN", "MEX", "07:56", "09:30")]
+    backpack = [reference_leg(), reference_leg("CUN", "MEX", "08:30", "10:04")]
     with_hand = lambda legs: [{**leg, "baggage": ["Mochila", "Equipaje de mano"]} for leg in legs]   # noqa: E731
     cheap = with_hand([reference_leg("MEX", "CUN", "18:55", "22:31"), reference_leg("CUN", "MEX", "06:01", "07:35")])
     dear = with_hand([reference_leg("NLU", "CUN", "13:30", "16:56", "Viva"), reference_leg("CUN", "NLU", "10:34", "11:56", "Viva")])
@@ -1500,7 +1529,8 @@ def test_the_fares_read_for_a_flight_are_rebuilt_and_a_malformed_list_is_refused
         portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": [{**mixed, "fares": [{"extra": 1}] * 9}]}, "flights")
 
 
-def test_edgars_search_of_2026_10_31_gets_its_packages_priced_with_the_fare_that_has_the_luggage_both_ways():
+def test_edgars_search_of_2026_10_31_gets_its_packages_priced_with_the_fare_that_has_the_luggage_both_ways(monkeypatch):
+    _all_day(monkeypatch)   # this test is about airports / luggage fares, not about hours
     data = json.loads((__import__("pathlib").Path(__file__).parent / "fixtures" / "package_search_carry_on_2026_10_31.json").read_text(encoding="utf-8"))
     request, result = data["request"], data["result"]
     assert "Ningún vuelo del portal cumple" in portal_quotes.render_messages(request, result)[0]                # an extension that did not read the fares: said, as before
@@ -1635,7 +1665,7 @@ def test_when_the_quotations_settle_in_time_the_late_buttons_are_cancelled_and_n
 def test_asking_for_carry_on_and_getting_a_fare_that_also_has_the_checked_bag_is_said(conn, who):
     """Edgar's package of 2026-10-31: «solo equipaje de mano» and the flight shown had the checked bag too (its cheapest fare with the carry-on does): the answer says so."""
     request = package_request(filters={"baggage": "carry_on"})
-    legs = [{**reference_leg("MEX", "CUN"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"], "fare_extra": 8175.0}, {**reference_leg("CUN", "MEX", "07:56", "09:30"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"]}]
+    legs = [{**reference_leg("MEX", "CUN"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"], "fare_extra": 8175.0}, {**reference_leg("CUN", "MEX", "08:30", "10:04"), "baggage": ["Mochila", "Equipaje de mano", "Equipaje documentado"]}]
     assert portal_packages._luggage_note(request, legs) == ["ℹ️ La tarifa más barata con equipaje de mano ya incluye la maleta documentada."]
     assert portal_packages._luggage_note(package_request(filters={"baggage": "checked"}), legs) == [] and portal_packages._luggage_note(request, [{**legs[0], "fare_extra": 0}]) == []
 
@@ -1738,7 +1768,7 @@ def test_two_options_that_are_the_same_hotel_send_its_photos_once(conn, who):
 def test_the_three_packages_are_three_different_hotels_even_when_one_hotel_wins_two_labels_with_other_flights():
     """Edgar, 2026-11-01: the cheapest and the best were the same hotel with other flights. The cheaper flight has a stop (penalised), the other is direct."""
     one_stop = {**reference_leg(), "stops": "1 Escala"}
-    cheap_flight = [one_stop, reference_leg("CUN", "NLU", "07:56", "09:30")]
+    cheap_flight = [one_stop, reference_leg("CUN", "NLU", "08:30", "10:04")]
     direct_flight = [reference_leg(airline="Viva"), reference_leg("CUN", "NLU", "10:34", "11:56", "Viva")]
     hotels = [{**card("H1", stars=4, price=5000.0, basis="per_person"), "commission_amount": 100.0}, {**card("H2", stars=4, price=5100.0, basis="per_person"), "commission_amount": 200.0},
               {**card("H3", stars=4, price=5200.0, basis="per_person"), "commission_amount": 300.0}]
