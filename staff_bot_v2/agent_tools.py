@@ -319,11 +319,15 @@ class AgentTools:
 
     def request_portal_quote(self, mode: str, destination: str, check_in: str, check_out: str, adults: int, child_ages: list | None = None, origin: str | None = None, filters: dict | None = None) -> dict:
         """A search at the portal, run by the person's own browser (document 55). The agent only reads the request; the link, the token and the later message are the code's."""
-        from staff_bot_v2 import portal_quotes
+        from staff_bot_v2 import portal_format, portal_quotes
         filters = dict(filters or {})
         installments_in_package = mode == "packages" and filters.pop("pay_in_installments", None) is True   # only tried on the hotel-only route: said, not applied
         foreign = [k for k, v in filters.items() if v and k in portal_quotes.FILTER_KEYS and ((mode == "hotels" and k in portal_quotes.FLIGHT_FILTER_KEYS) or (mode == "flights" and k not in portal_quotes.FLIGHT_FILTER_KEYS))]   # the filters of the other kind of search: said, not applied
         filter_note = (portal_quotes.FILTERS_NOT_FOR_FLIGHTS if mode == "flights" else portal_quotes.FLIGHT_FILTERS_NOT_HERE) if foreign else ""
+        choices = portal_format.airport_choices(origin) if mode in ("packages", "flights") and not filters.get("airports") else []
+        if choices:   # Edgar, 2026-11-02: the airports they leave from and come back to are asked BEFORE searching, and only those are brought (the city's other airport only if they say it is the same to them)
+            return {"error": f"before searching, ask the person in ONE short question which airport they leave from and which one they come back to: {' or '.join(choices)}. If they say both are fine, call again with both codes in filters.airports; "
+                             "if they name one, with only that one (a flight leaves from AND comes back to the airports you pass). Do not search until they answer."}
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another. If they asked for a second, different search, tell them in one short line to ask for it once the first options arrive."}
         try:
@@ -488,7 +492,8 @@ class AgentTools:
             # The portal was asked more narrowly for that search than these filters allow (it never sent the wider options): the SAME trip is searched again with the new filters, by a new link.
             self._say_as_is("Esos filtros necesitan una búsqueda nueva en el portal.")
             return self.request_portal_quote(mode=previous["mode"], destination=previous["destination"], check_in=previous["checkIn"], check_out=previous["checkOut"], adults=previous["adults"],
-                                             child_ages=previous.get("childAges") or [], origin=previous.get("origin") or None, filters=clean)
+                                             child_ages=previous.get("childAges") or [], origin=previous.get("origin") or None,
+                                             filters={**({"airports": airports} if (airports := (previous.get("filters") or {}).get("airports")) and "airports" not in clean else {}), **clean})   # the airports they chose stay
         if text is None:
             return {"error": "there is no search of this person with results from the last 6 hours: they have to ask for a new search (request_portal_quote)"}
         parts = text.split(portal_quotes.MESSAGE_BREAK)   # the person's own message and the copy for the client travel as separate messages

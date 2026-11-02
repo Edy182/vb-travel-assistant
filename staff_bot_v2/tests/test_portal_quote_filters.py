@@ -622,10 +622,46 @@ def test_the_link_message_also_says_the_flight_filters_it_will_apply(conn, who, 
     tenant, _, _ = who
     set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
     tools = tools_for(conn, who)
-    out = tools.request_portal_quote("packages", "Cancún", "2026-11-12", "2026-11-17", 2, origin="Ciudad de México", filters={"min_stars": 4, "max_stops": 0, "airlines": ["Aeroméxico"]})
+    out = tools.request_portal_quote("packages", "Cancún", "2026-11-12", "2026-11-17", 2, origin="Ciudad de México", filters={"min_stars": 4, "max_stops": 0, "airlines": ["Aeroméxico"], "airports": ["MEX"]})
     assert out["sent_to_the_person"]
     said = " ".join(m["body"] for m in tools.verbatim)
-    assert "Filtros que aplicaré: 4 estrellas o más, vuelo: directo, aerolínea: Aeroméxico." in said
+    assert "Filtros que aplicaré: 4 estrellas o más, vuelo: directo, aerolínea: Aeroméxico, saliendo de MEX." in said
+
+
+def test_the_airports_are_asked_before_a_flight_search_from_a_city_with_two_and_only_the_named_ones_are_searched(conn, who, monkeypatch):
+    monkeypatch.setenv("STEEL_API_KEY", "x")
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    tools = tools_for(conn, who)
+    asked = tools.request_portal_quote("packages", "Cancún", "2026-11-12", "2026-11-17", 2, origin="Ciudad de México")
+    assert "error" in asked and "AICM (MEX)" in asked["error"] and "AIFA (NLU)" in asked["error"] and "ONE short question" in asked["error"]
+    assert tools.verbatim == []                                                                                   # nothing was sent and nothing was written
+    with conn.cursor() as cur:
+        cur.execute("SELECT count(*) FROM portal_quote_jobs WHERE tenant_id = %s", (tenant,))
+        assert cur.fetchone()[0] == 0
+    flights = tools_for(conn, who).request_portal_quote("flights", "Cancún", "2026-11-12", "2026-11-17", 2, origin="CDMX")
+    assert "error" in flights and "AICM (MEX)" in flights["error"]                                                # a flight-only search too, and the city's aliases
+    named = tools_for(conn, who).request_portal_quote("packages", "Cancún", "2026-11-12", "2026-11-17", 2, origin="Ciudad de México", filters={"airports": ["NLU"]})
+    assert named["sent_to_the_person"]                                                                            # they said AIFA: it searches
+    one_airport = tools_for(conn, who).request_portal_quote("packages", "Cancún", "2026-11-12", "2026-11-17", 2, origin="Guadalajara")
+    assert one_airport.get("sent_to_the_person")                                                                  # a city with one airport: nothing to ask
+    hotels = tools_for(conn, who).request_portal_quote("hotels", "Cancún", "2026-11-12", "2026-11-17", 2)
+    assert hotels.get("sent_to_the_person")                                                                       # no flight, no airports
+
+
+def test_a_refinement_that_searches_again_keeps_the_airports_the_person_chose(conn, who, monkeypatch):
+    monkeypatch.setenv("STEEL_API_KEY", "x")
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request(filters={"min_stars": 5, "airports": ["MEX"]}))
+    portal_quotes.receive_result(conn, job_id, token, package_payload())
+    tools = tools_for(conn, who)
+    out = tools.refine_portal_quote({"min_stars": 4})                                                            # 4 stars were never asked of the portal: the same trip is searched again
+    assert out.get("sent_to_the_person") and "error" not in out
+    with conn.cursor() as cur:
+        cur.execute("SELECT request FROM portal_quote_jobs WHERE tenant_id = %s AND request->>'mode' = 'session' ORDER BY id DESC LIMIT 1", (tenant,))
+        waiting = cur.fetchone()[0]["pending"]
+    assert waiting["filters"]["airports"] == ["MEX"] and waiting["filters"]["min_stars"] == 4                    # without the carry-over the bot would have asked for the airport again
 
 
 # --- the combination of a hotel and a flight of a package ---

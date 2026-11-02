@@ -749,6 +749,18 @@ Not done in this step (named, so it is not forgotten): (1) the one-tap QUOTATION
 `request_portal_quote` still says the person receives a link to tap in their own browser (changing it means re-recording the conversation evals, `--grabar`, about $0.38: needs Edgar's approval); (3) the extension's
 background tone (`Awake`) and its search code are still in the extension, now unused by the search; (4) the old test of the extension-update note along with the search link was removed with that link.
 
+## The airports are asked before searching (Edgar, 2026-11-02)
+
+«El bot se debería de asegurar del aeropuerto de salida y de regreso antes de buscar y traer exclusivamente eso, solo que el usuario dijera que AIFA y CDMX son intercambiables.» The rule is in CODE, not in the
+agent's instructions (the tool already had `filters.airports`, so the model's tool description and the prompt did not change and no conversation eval needs re-recording for it): `request_portal_quote`, for a package
+or flight-only search whose departure city has more than one airport (`portal_format.airport_choices`: Ciudad de México = «AICM (MEX)» and «AIFA (NLU)») and no `airports` filter, answers the model with an instruction
+to ask ONE short question and to call again with the airports the person named (both if they said both are fine). Nothing is written or sent until then. A city with one airport, and hotel-only searches, are not asked.
+`refine_portal_quote` keeps the airports of the search it repeats.
+
+Limit (named): `airports` is ONE set for both ends (the flight leaves from and comes back to one of them). «Salgo de AIFA y regreso a AICM» is passed as both airports, so MEX-MEX and NLU-NLU flights are also
+accepted; separate sets for going and coming back would touch the filter, the portal query, the acceptance rule and the messages. Not run: `evals/staff_v2/agent_portal_quote.py` with the real model (its CDMX
+scenarios now get the question first).
+
 ## Humane flight hours (Edgar, 2026-11-02)
 
 Evaluation of four real package searches (Edgar's session, Steel): the ten flights the picker lists are the cheapest, and the cheapest return at night (CDMX - Cancún: 8 of 10 came back at 01:25, and all three packages carried that
