@@ -823,3 +823,13 @@ it. Their legacy scrapers (`providers/xiinbal_scraper.search_xiinbal`, `browser_
 turns each answer into the bot's shape; the first message names the platforms («Voy a buscar en HotelDO, Travel Inn y Xiinbal...»). NOT verified live: written against the scrapers' code and tested with fake scrapers
 that return the real answers of 2026-10-30. Travel Inn's login has a reCAPTCHA: its scraper uses saved cookies (`TRAVELINN_COOKIES_B64`) or its credentials, and one of the two may fail from Steel; the first live search
 will say. Picking which platforms to search (only one) is not built: all that are set up are searched.
+
+## Travel Inn's e-mailed code, asked on WhatsApp (Edgar, 2026-11-03)
+
+Travel Inn asks a verification code, e-mailed to the owner, when it sees a login from a new place (seen live from the worker). Edgar: Voyage collects it from the person on WhatsApp. Built: (1) `portal_verification`
+(table `portal_verifications`): the scraper's thread asks the person ONE message («Travel Inn te mandó un código por correo. Escríbelo aquí para seguir con tu búsqueda.») and polls up to `WAIT_SECONDS = 150`;
+(2) `understand.shortcuts_node` runs `portal_verification.receive` BEFORE any model: a message that is only 4 to 8 digits, from a person with a code waiting, is the code (answer «Gracias, ya lo tengo. Sigo con tu
+búsqueda.»); the code is never read by a model and is erased from the row after use; (3) hooks in `browser_agent.py` (`COOKIES_LOADER`, `COOKIES_SAVER`, `VERIFICATION_CODE_PROVIDER`, all None = as before): the signed-in
+session of Travel Inn is kept ENCRYPTED in `portal_sessions` (host `res.priceagencies.com.mx`, per person), so the code is asked only when that session no longer works; the scraper types the code in the page's own field.
+Travel Inn's time limit is 420 s (it may wait for the person). NOT verified live: the field/submit selectors of the code page were guessed from the scraper's own checks; the first live code will say. The e-mail goes to
+the account's owner: the person who asked the search must be able to read it (a franchise with a different owner needs the code relayed).

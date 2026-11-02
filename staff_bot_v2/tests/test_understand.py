@@ -238,3 +238,23 @@ def test_another_franchises_pending_question_is_never_seen(conn, who):
     model = FakeModel(out([4]))
     result = _run(conn, model, _state(who, "rivas"))
     assert result["pending_question"] is None and "Pending question: (none)" in model.received[0]
+
+
+def test_a_code_a_portal_waits_for_is_taken_without_the_model_and_the_same_digits_are_an_ordinary_message_otherwise(conn, who):
+    from staff_bot_v2 import portal_verification
+    tenant, person = who
+    model = FakeModel()
+    # nobody is waiting for a code: the digits go the ordinary way (to the model here, which has no answer scripted: the point is that the shortcut did not take them)
+    with pytest.raises(Exception):
+        _run(conn, model, _state(who, "482913"))
+    assert model.received != []
+    with conn.cursor() as cur:
+        cur.execute("INSERT INTO portal_verifications (tenant_id, vendedor_id, portal, expires_at) VALUES (%s, %s, 'Travel Inn', now() + interval '2 minutes') RETURNING id", (tenant, person))
+        row = cur.fetchone()[0]
+    conn.commit()
+    model = FakeModel()
+    result = _run(conn, model, _state(who, "482913"))
+    assert (result["route"], result["result"]["type"]) == ("respond", "general_answer") and "ya lo tengo" in result["result"]["data"]["text"] and model.received == []
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, code FROM portal_verifications WHERE id = %s", (row,))
+        assert cur.fetchone() == ("received", "482913")                                          # kept for the waiting scraper, and nothing else read it

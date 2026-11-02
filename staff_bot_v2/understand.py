@@ -121,6 +121,9 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
     def shortcuts_node(state: State) -> dict:
         inp, ctx = state["input"], state["context"]
         queue = list(state.get("request_queue") or [])
+        from staff_bot_v2 import portal_verification   # a message that is only digits, from a person a portal is waiting a code from, is that code: no model
+        if portal_verification.receive(get_conn(), state["user"]["tenant_id"], state["user"]["salesperson_id"], inp.get("text", "")):
+            return {"route": "respond", "classification": {"shortcut": "portal_code"}, "result": _result(ResultType.GENERAL_ANSWER, text="Gracias, ya lo tengo. Sigo con tu búsqueda.")}
         shortcut = resolve_shortcut(
             text=inp.get("text", ""), button_id=(inp.get("button") or {}).get("id"),
             pending=_pending_from_dict(ctx["pending"]), queue=queue, has_files=bool(inp.get("files")),
