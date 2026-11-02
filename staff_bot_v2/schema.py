@@ -148,6 +148,21 @@ def _create_directory(cur) -> None:
             UNIQUE (tenant_id, vendedor_id, portal_host)
         )
     """)
+    # A code a portal e-mails to the owner when it sees a login from a new place (Travel Inn), asked from the person on WhatsApp and typed by the server's browser (portal_verification.py). Short-lived; the code is
+    # deleted from the row by the same module once it has been used or has expired.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS portal_verifications (
+            id           SERIAL PRIMARY KEY,
+            tenant_id    INTEGER NOT NULL REFERENCES tenants(id),
+            vendedor_id  INTEGER NOT NULL REFERENCES vendedores(id),
+            portal       TEXT NOT NULL,
+            code         TEXT,
+            status       TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'received', 'expired')),
+            created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            expires_at   TIMESTAMPTZ NOT NULL
+        )
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_portal_verifications_person ON portal_verifications (tenant_id, vendedor_id, status)")
 
 
 def _create_core(cur) -> None:

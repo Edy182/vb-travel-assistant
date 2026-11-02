@@ -177,7 +177,7 @@ def test_the_server_run_adds_the_other_platforms_to_a_hotel_search_and_goes_on_w
     monkeypatch.setenv("TRAVELINN_PASS", "p")
     asked = []
 
-    def fake(name, request, *, scraper=None, seconds=None):
+    def fake(name, request, *, scraper=None, seconds=None, context=None):
         asked.append(name)
         if name == "Travel Inn":
             return None                                                                          # this one failed or was late

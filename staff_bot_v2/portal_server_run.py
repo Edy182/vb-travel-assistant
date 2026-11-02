@@ -82,7 +82,7 @@ def _number_of(conn, tenant_id: int, person_id: int):
 def _give_up(conn, tenant_id: int, person_id: int, job_id: int, request: dict, host: str, base_url: str, why: Fallback) -> None:
     """The search could not be made: the job is closed (it must not stay open), and the person gets the link that saves the session again (their session is the cause) or is told to try later. Never a search link."""
     with conn.cursor() as cur:
-        cur.execute("UPDATE portal_quote_jobs SET status = 'failed' WHERE id = %s AND status = 'link_sent'", (job_id,))
+        cur.execute("UPDATE portal_quote_jobs SET status = 'failed' WHERE id = %s AND tenant_id = %s AND status = 'link_sent'", (job_id, tenant_id))
     conn.commit()
     number = _number_of(conn, tenant_id, person_id)
     if not number:
@@ -104,8 +104,8 @@ def launch_pending(conn, base_url: str, *, starter=None) -> int:
                        WHERE request->>'mode' = 'session' AND status = 'received' AND request ? 'pending' AND NOT (request ? 'launched') AND received_at > now() - interval '30 minutes'
                        ORDER BY id FOR UPDATE SKIP LOCKED""")
         rows = cur.fetchall()
-        for job_id, _tenant, _person, _request in rows:
-            cur.execute("UPDATE portal_quote_jobs SET request = request || %s WHERE id = %s", (Jsonb({"launched": True}), job_id))
+        for job_id, tenant_of_job, _person, _request in rows:
+            cur.execute("UPDATE portal_quote_jobs SET request = request || %s WHERE id = %s AND tenant_id = %s", (Jsonb({"launched": True}), job_id, tenant_of_job))
     conn.commit()
     started = 0
     for _job, tenant_id, person_id, request in rows:
@@ -153,7 +153,7 @@ def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, 
                     conn.commit()
                     raise Fallback("session refused", session=True)
                 if payload.get("ok") and request.get("mode") in ("hotels", "packages"):
-                    others = portal_platforms.search_others(request)   # Travel Inn and Xiinbal, when they are set up: their answers travel inside the result
+                    others = portal_platforms.search_others(request, context={"tenant_id": tenant_id, "person_id": person_id, "number": _number_of(conn, tenant_id, person_id)})   # Travel Inn and Xiinbal, when they are set up: their answers travel inside the result
                     if others:
                         payload = {**payload, "others": others}
                 reply = portal_quotes.receive_result(conn, job_id, token, payload, base_url=base_url, extension_version="server")

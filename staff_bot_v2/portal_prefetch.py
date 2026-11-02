@@ -256,7 +256,7 @@ def enqueue_late_buttons(conn, tenant_id: int, person_id: int, number: str, mode
     queued = outbound.enqueue_message(conn, tenant_id, person_id, number, "buttons", body, sort_order=50, idempotency_key=_late_key(search_job), commit=False)
     if queued.get("id"):
         with conn.cursor() as cur:
-            cur.execute("UPDATE outbox SET available_at = now() + %s WHERE id = %s", (LATE_BUTTONS_AFTER, queued["id"]))
+            cur.execute("UPDATE outbox SET available_at = now() + %s WHERE id = %s AND tenant_id = %s", (LATE_BUTTONS_AFTER, queued["id"], tenant_id))
     conn.commit()
 
 

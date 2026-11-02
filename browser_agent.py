@@ -15,6 +15,11 @@ from datetime import datetime
 from playwright.sync_api import sync_playwright
 
 
+# Hooks for a caller that cannot type in the browser (the staff bot's worker, `staff_bot_v2/portal_platforms.py`). All None = the scraper behaves exactly as before.
+COOKIES_LOADER = None              # () -> a list of cookies (a saved signed-in session) or None; read before the env var and the file
+COOKIES_SAVER = None               # (cookies) -> None; called after a login, with the cookies of the signed-in browser
+VERIFICATION_CODE_PROVIDER = None  # () -> the code the portal e-mailed (asked from the person), or None; used instead of waiting for someone to type it in the browser
+
 TRAVELINN_URL = "https://res.priceagencies.com.mx/inicio"
 TRAVELINN_USER = os.getenv("TRAVELINN_USER", "")
 TRAVELINN_PASS = os.getenv("TRAVELINN_PASS", "")
@@ -261,7 +266,15 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
             import json
             cookies_loaded = False
             cookies = None
-            b64 = os.getenv("TRAVELINN_COOKIES_B64", "").strip()
+            if COOKIES_LOADER is not None:
+                try:
+                    cookies = COOKIES_LOADER()
+                    if cookies:
+                        print(f"[TravelInn] Loaded {len(cookies)} cookies from the saved session")
+                except Exception as e:
+                    print(f"[TravelInn] Saved session could not be loaded: {e}")
+                    cookies = None
+            b64 = os.getenv("TRAVELINN_COOKIES_B64", "").strip() if not cookies else ""
             if b64:
                 try:
                     import base64
@@ -342,6 +355,21 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
                 verify_input = page.query_selector('input[name*="code"], input[name*="verif"], input[name*="otp"], input[placeholder*="código"], input[placeholder*="code"]')
                 if verify_input or "verif" in page.content().lower() or "código" in page.content().lower():
                     print("[TravelInn] Verification code required. Check your email and type it in the browser.")
+                    if VERIFICATION_CODE_PROVIDER is not None:   # asked from the person on WhatsApp: typed here, in the page's own field
+                        try:
+                            code = VERIFICATION_CODE_PROVIDER()
+                            field = page.query_selector('input[name*="code"], input[name*="verif"], input[name*="otp"], input[placeholder*="código"], input[placeholder*="code"], input[type="text"], input[type="tel"], input[type="number"]')
+                            if code and field:
+                                field.fill(code)
+                                time.sleep(0.5)
+                                button = page.query_selector('button[type="submit"], input[type="submit"]')
+                                button.click() if button else page.keyboard.press("Enter")
+                                time.sleep(3)
+                                print("[TravelInn] Verification code sent")
+                            else:
+                                print("[TravelInn] No code was given")
+                        except Exception as e:
+                            print(f"[TravelInn] Verification step failed: {str(e)[:80]}")
                     print("[TravelInn] Waiting up to 2 minutes...")
                     # Wait until we're past the verification (URL changes or form disappears)
                     try:
@@ -359,6 +387,11 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
                 import json
                 with open("travelinn_cookies.json", "w") as f:
                     json.dump(cookies, f)
+                if COOKIES_SAVER is not None:
+                    try:
+                        COOKIES_SAVER(cookies)
+                    except Exception as e:
+                        print(f"[TravelInn] Session could not be kept: {str(e)[:80]}")
                 print("[TravelInn] Session cookies saved")
 
             # Step 2: Fill search form

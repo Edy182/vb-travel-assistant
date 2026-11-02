@@ -15,6 +15,8 @@ from staff_bot_v2 import provider_results
 log = logging.getLogger(__name__)
 PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
 PLATFORM_SECONDS = 240   # per platform: past this it is left out of the answer
+SECONDS_OF = {"Travel Inn": 420}   # Travel Inn may wait for a code from the person (portal_verification.WAIT_SECONDS) before it searches
+TRAVELINN_HOST = "res.priceagencies.com.mx"
 
 
 def available() -> list[str]:
@@ -34,16 +36,40 @@ def legacy_request(request: dict) -> dict:
     return legacy
 
 
-def _real_scraper(name: str):
+def _connect():
+    import psycopg
+    return psycopg.connect(os.environ.get("DATABASE_URL") or os.environ["DATABASE_PUBLIC_URL"])
+
+
+def _real_scraper(name: str, context: dict | None = None):
     os.environ.setdefault("SCRAPER_BROWSER", "steel")   # the worker has no Chromium: the scrapers open a Steel session
     if name == "Xiinbal":
         from providers.xiinbal_scraper import search_xiinbal
         return lambda legacy: search_xiinbal(legacy, max_results=15)
-    from browser_agent import search_travelinn
-    return lambda legacy: search_travelinn(legacy, max_results=15)
+    import browser_agent
+    from staff_bot_v2 import portal_session, portal_verification
+    ctx = context or {}
+
+    def run(legacy):
+        if ctx.get("tenant_id") and ctx.get("person_id"):   # Travel Inn's login asks a code e-mailed to the owner: it is asked from the person on WhatsApp, and the signed-in session is kept (encrypted) for the next search
+            def load():
+                with _connect() as conn, conn.cursor() as cur:
+                    return portal_session.load(cur, ctx["tenant_id"], ctx["person_id"], TRAVELINN_HOST)
+
+            def save(cookies):
+                with _connect() as conn, conn.cursor() as cur:
+                    portal_session.store(cur, ctx["tenant_id"], ctx["person_id"], TRAVELINN_HOST, cookies)
+                    conn.commit()
+            browser_agent.COOKIES_LOADER, browser_agent.COOKIES_SAVER = load, save
+            browser_agent.VERIFICATION_CODE_PROVIDER = lambda: portal_verification.ask(_connect, ctx["tenant_id"], ctx["person_id"], "Travel Inn", number=ctx.get("number"))
+        try:
+            return browser_agent.search_travelinn(legacy, max_results=15)
+        finally:
+            browser_agent.COOKIES_LOADER = browser_agent.COOKIES_SAVER = browser_agent.VERIFICATION_CODE_PROVIDER = None
+    return run
 
 
-def search(name: str, request: dict, *, scraper=None, seconds: float | None = None) -> dict | None:
+def search(name: str, request: dict, *, scraper=None, seconds: float | None = None, context: dict | None = None) -> dict | None:
     """One platform's answer in the bot's shape, or None when it cannot be had (not set up, failed, late, nothing found). Never raises. `scraper` is injected by the tests."""
     if request.get("mode") not in ("hotels", "packages") or name not in PLATFORMS:
         return None
@@ -51,18 +77,19 @@ def search(name: str, request: dict, *, scraper=None, seconds: float | None = No
 
     def work():
         try:
-            run = scraper or _real_scraper(name)
+            run = scraper or _real_scraper(name, context)
             box["raw"] = run(legacy_request(request))
         except Exception:   # noqa: BLE001  a legacy scraper can fail in many ways: the answer goes out without it
             log.exception("platform %s failed", name)
 
     thread = threading.Thread(target=work, daemon=True, name=f"platform-{name}")
     thread.start()
-    thread.join(seconds if seconds is not None else PLATFORM_SECONDS)
+    limit = seconds if seconds is not None else SECONDS_OF.get(name, PLATFORM_SECONDS)
+    thread.join(limit)
     raw = box.get("raw")
     if not raw or not raw.get("results"):
         if thread.is_alive():
-            log.warning("platform %s took more than %s seconds: left out", name, seconds if seconds is not None else PLATFORM_SECONDS)
+            log.warning("platform %s took more than %s seconds: left out", name, limit)
         return None
     try:
         result = provider_results.hotels_result(raw, request)
@@ -72,11 +99,11 @@ def search(name: str, request: dict, *, scraper=None, seconds: float | None = No
     return result if result.get("ok") else None
 
 
-def search_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None) -> dict:
+def search_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None, context: dict | None = None) -> dict:
     """`{name: answer}` for every platform that is set up (or in `names`) and gave something: what goes in `payload["others"]`."""
     out = {}
     for name in (names if names is not None else available()):
-        answer = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds)
+        answer = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds, context=context)
         if answer:
             out[name] = answer
     return out

@@ -44,6 +44,7 @@ EXCEPTIONS = {
     ("nodes/query_tools.py", "SELECT {}, count(*) OVER () FROM operations"): "the WHERE is built in the function and always starts with `o.tenant_id` (also inside the reader role's row security)",
     ("nodes/query_tools.py", "EXISTS (SELECT 1 FROM supplier_contacts k"): "a fragment of the suppliers query, whose WHERE has `s.tenant_id`",
     ("nodes/query_tools.py", "SELECT s.id, s.name, count(*) OVER () FROM suppliers"): "the WHERE is built in the function and always starts with `s.tenant_id`",
+    ("portal_quotes.py", "SELECT request, token_hash, status, expires_at, created_at FROM portal_quote_jobs WHERE id"): "a short link (`/q/<job>.<token>`) is opened by whoever holds the single-use token, whose hash is checked next to the job: no franchise is known yet",
     ("outbound.py", "UPDATE outbox SET status = 'sent'"): "by the id of a message this process claimed to send",
     ("outbound.py", "UPDATE outbox SET attempts"): "by the id of a message this process claimed to send",
     ("outbound.py", "UPDATE outbox SET status = 'pending' WHERE id = ANY"): "gives back the messages this process claimed",
