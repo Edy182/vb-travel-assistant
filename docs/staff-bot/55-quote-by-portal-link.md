@@ -798,3 +798,9 @@ whether the portal still accepted the login (the check happens in the server's b
 agent turn with no message of its own is answered by the fixed steps), so the first message only PROMISES («Voy a buscar en HotelDO y te mando las opciones en cuanto las tenga»), the link says «Para buscar abre este
 enlace, con HotelDO iniciado:», and once it is opened the person reads «Listo, ya estoy buscando.». The page that the extension shows after the hand-over still says «tu sesión quedó guardada» (changing it means a new
 signed extension).
+
+## Texts of the session link (Edgar, 2026-11-02)
+
+The link message is «Para buscar abre este enlace:» (no «con HotelDO iniciado»). When the link is opened the page says «Listo, buscando las mejores opciones...» if a search is waiting for that session (the link's payload
+carries `search: true`, set by `portal_session.fragment` when the session job has a `pending` search; extension 0.9.39) and just «Listo.» for a plain hand-over; the WhatsApp message after it says the same. Nothing
+says «sesión» to the person.
