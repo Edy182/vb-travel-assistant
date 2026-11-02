@@ -296,6 +296,9 @@ def run_worker(stop: threading.Event | None = None) -> None:
 
     with PostgresSaver.from_conn_string(dsn) as checkpointer:
         checkpointer.setup()
+        if os.environ.get("STEEL_API_KEY"):   # the searches that were waiting for a person's session start by themselves when it arrives (portal_server_run)
+            from staff_bot_v2 import portal_server_run
+            threading.Thread(target=portal_server_run.launch_forever, args=(lambda: psycopg.connect(dsn), env["PUBLIC_BASE_URL"], stop), name="waiting-searches", daemon=True).start()
         graph = make_graph(get_conn, adapter, router_adapter, store, checkpointer, env["PUBLIC_BASE_URL"], register_adapter, documents_agent_adapter, change_agent_adapter, query_adapter, agent_adapter, message_adapter=agent_adapter)   # the message for a client (client_message) is written by the front-door agent's model: Haiku 5.5, small and cheap, and the person edits it before sending
         threading.Thread(target=send_forever, name="sender", daemon=True).start()
         if "recordatorio_v1" in approved:   # the clock runs only when its template is approved and configured: until then the reminders wait, pending, and go (marked late) when it is

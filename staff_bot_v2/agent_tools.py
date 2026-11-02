@@ -335,26 +335,34 @@ class AgentTools:
         if host is None:
             return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address). Tell the person to set it there; without it there is no link to send."}
         request["portal_host"] = host   # the short link builds the long one from the job: it needs the address the job belongs to (the page never puts it in the payload)
-        try:
-            job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
-        except portal_quotes.PortalQuoteError as error:
-            return {"error": str(error)}
+        import os
         from staff_bot_v2 import portal_server_run
-        by_server = portal_server_run.can_run(self.conn, self.tenant, self.person, host)   # a saved session and the browser's key: the server searches by itself (the extension's link only if it cannot)
-        link = portal_quotes.build_open_link(host, job_id, token, request, self.base_url)
-        self._say_as_is(("Estoy buscando en HotelDO; te mando las opciones en un minuto." if by_server else "Sigue el enlace para buscar en HotelDO:\n" + link) + (f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
-                      + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
-                      + (f"\n\n{filter_note}" if filter_note else "")
-                      + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))
-        self.changed = True   # a job was written: the message must not be processed twice by a hand-off
-        self.portal_link_sent = True
+        by_server = portal_server_run.can_run(self.conn, self.tenant, self.person, host)   # a saved session and the browser's key: the server searches by itself
+        if not by_server and not os.environ.get("STEEL_API_KEY"):
+            return {"error": "searching HotelDO is not available right now (the server's browser is not set up). Tell the person in one short line to try again later."}
+        extras = ((f"\n\nFiltros que aplicaré: {applied}." if (applied := portal_quotes.describe_all_filters(request.get("filters") or {})) else "")
+                  + (f"\n\n{cannot_filter_by(not_filterable)}" if (not_filterable := unfilterable(filters)) else "")
+                  + (f"\n\n{filter_note}" if filter_note else "")
+                  + (f"\n\n{portal_quotes.NO_INSTALLMENTS_IN_PACKAGES}" if installments_in_package else ""))
         if by_server:
+            try:
+                job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
+            except portal_quotes.PortalQuoteError as error:
+                return {"error": str(error)}
+            self._say_as_is("Estoy buscando en HotelDO; te mando las opciones en un minuto." + extras)
+            self.changed = True   # a job was written: the message must not be processed twice by a hand-off
+            self.portal_link_sent = True
             self.conn.commit()   # the job and its token are visible to the background run before it starts
             portal_server_run.start(job_id, token, request, self.tenant, self.person, host, self.base_url)
             return {"sent_to_the_person": True, "note": "the person is told the server is searching and receives the options on WhatsApp by themselves, built by code: write NOTHING more"}
-        from staff_bot_v2 import portal_prefetch
-        portal_prefetch.warn_if_behind(self.conn, self.tenant, self.person, self.base_url)   # an old extension is told so along with the link, not only after the result
-        return {"sent_to_the_person": True, "note": "the person receives the link by themselves, built by code (it also says what could not be filtered), and the options arrive on WhatsApp after they tap it: write NOTHING more"}
+        try:   # no usable session: the ONE link there is saves it, and the search waits inside it (document 55: Edgar, 2026-11-01, «no quiero respaldo»)
+            link = portal_server_run.ask_for_session(self.conn, self.tenant, self.person, host, self.base_url, request)
+        except portal_quotes.PortalQuoteError as error:
+            return {"error": str(error)}
+        self._say_as_is(portal_server_run.ASK_FOR_SESSION + "\n" + link + extras)
+        self.changed = True
+        self.portal_link_sent = True
+        return {"sent_to_the_person": True, "note": "the person receives the link that saves their HotelDO session by themselves, built by code, and the search starts when it is saved: write NOTHING more"}
 
     def package_text_for_client(self, package: int) -> dict:
         """The text for the client of one of the three packages the person received (document 55). The model only names the number."""
