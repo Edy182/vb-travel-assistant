@@ -190,7 +190,8 @@ def _sources(result: dict) -> list[tuple[str, dict]]:
 
 
 def is_multi(result: dict) -> bool:
-    return bool(result.get("others"))
+    """The search was made in more than one platform (even if only HotelDO's answer came back)."""
+    return bool(result.get("others") or result.get("multi"))
 
 
 def _flight_key(legs: list[dict]) -> tuple:

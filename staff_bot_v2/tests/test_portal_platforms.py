@@ -57,3 +57,44 @@ def test_the_answers_of_the_platforms_travel_inside_the_result_and_are_ranked_wi
     assert set(hoteldo["others"]) == {"Travel Inn", "Xiinbal"}
     picks = portal_packages.curate(request, hoteldo)
     assert picks and {p["source"] for p in picks} <= {"HotelDO", "Travel Inn", "Xiinbal"} and len(picks) >= 3 and all(p["multi"] for p in picks)
+
+
+def test_the_platforms_search_at_the_same_time_and_the_run_waits_for_all_of_them():
+    request = request_for("packages")
+
+    def slow(name):
+        def scrape(legacy):
+            time.sleep(0.7)
+            return raw_of("provider_travelinn_paquete.json" if name == "Travel Inn" else "provider_xiinbal_paquete.json")
+        return scrape
+    started = time.time()
+    run = portal_platforms.start_others(request, names=["Travel Inn", "Xiinbal"], scraper_for=slow)
+    got = run.result()
+    took = time.time() - started
+    assert list(got) == ["Travel Inn", "Xiinbal"] and took < 1.3                                  # two scrapers of 0.7 s each, together: not one after the other (1.4 s)
+    assert portal_platforms.start_others(request_for("flights"), names=["Xiinbal"]) is None       # only hotel and package searches
+    assert portal_platforms.start_others(request, names=[]) is None
+
+
+def test_xiinbal_gets_a_second_try_when_its_page_reloads_in_the_middle_of_the_search():
+    calls = []
+
+    def flaky(legacy):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("Execution context was destroyed, most likely because of a navigation")
+        return raw_of("provider_xiinbal_paquete.json")
+    assert portal_platforms.search("Xiinbal", request_for("packages"), scraper=flaky, seconds=60)["ok"] and len(calls) == 2
+    calls.clear()
+    assert portal_platforms.search("Travel Inn", request_for("packages"), scraper=flaky, seconds=60) is None and len(calls) == 1      # no second try for the others
+
+
+def test_a_search_made_in_several_platforms_has_no_pictures_and_no_hoteldo_links_even_when_only_hoteldos_answer_came_back():
+    request = request_for("packages")
+    payload = {"ok": True, "hotels": [{"hotel_name": "Solo HotelDO", "stars": 4, "rating": "8.5", "board": "Todo Incluido", "price_client": 9000.0, "price_base": 7500.0, "commission_amount": 1500.0, "price_currency": "MXN",
+                                       "price_basis": "per_person", "taxes_included": True, "free_cancellation": True, "sponsored": False, "photos": ["e81ca247-946d-48da-aa49-7f2973ddbf35"]}], "flight": []}
+    alone = portal_quotes.clean_result(payload, "packages")
+    assert portal_quotes.answer_with_photos(request, alone) is not None or portal_packages.curate(request, alone) is None      # (a single platform keeps its pictures when there is a flight to price)
+    multi = portal_quotes.clean_result({**payload, "multi": True}, "packages")
+    assert multi["multi"] is True and portal_packages.is_multi(multi) and "others" not in multi
+    assert portal_quotes.answer_with_photos(request, multi) is None

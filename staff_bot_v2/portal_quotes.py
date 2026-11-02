@@ -510,7 +510,7 @@ def answer_with_photos(request: dict, result: dict) -> list[tuple[str, dict]] | 
     from staff_bot_v2 import portal_packages
     packages = request["mode"] == "packages"
     picks = portal_packages.curate(request, result) if packages else portal_packages.curate_hotels(request, result)
-    if result.get("others") or not picks or not any(p["hotel"].get("photos") for p in picks):   # a multi-platform answer has no photos
+    if portal_packages.is_multi(result) or not picks or not any(p["hotel"].get("photos") for p in picks):   # a multi-platform answer has no pictures (temporarily: Edgar, 2026-11-03)
         return None
     head, blocks, foot = (portal_packages.curated_parts if packages else portal_packages.curated_hotels_parts)(request, result, picks)
     out = [("text", {"body": "\n".join(head)})]
@@ -642,6 +642,8 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if options:   # the picker's clusters: each one the TOTAL price of the package with that flight and the hotel the portal had selected
         result["flight_options"] = [_flight_option(o) for o in options]
         result["base_hotel"] = _text(raw.get("base_hotel"), 0, 120)
+    if raw.get("multi") is True and mode in ("hotels", "packages"):   # the search was made in more than HotelDO (even if only HotelDO's came back): no pictures and no HotelDO links
+        result["multi"] = True
     others = raw.get("others")
     if isinstance(others, dict) and others and mode in ("hotels", "packages"):   # the same search made in other platforms (Travel Inn, Xiinbal), each in this same shape: a platform that cannot be read is left out, not the answer
         kept = {}

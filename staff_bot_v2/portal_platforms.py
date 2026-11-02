@@ -9,13 +9,15 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import time
 
 from staff_bot_v2 import provider_results
 
 log = logging.getLogger(__name__)
 PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
 PLATFORM_SECONDS = 240   # per platform: past this it is left out of the answer
-SECONDS_OF = {"Travel Inn": 420}   # Travel Inn may wait for a code from the person (portal_verification.WAIT_SECONDS) before it searches
+SECONDS_OF = {"Travel Inn": 900}   # Travel Inn waits for the code from the person (portal_verification.WAIT_SECONDS, 10 minutes: Edgar, 2026-11-03, «que sí se espere al código») and then searches
+TRIES = {"Xiinbal": 2}             # its page sometimes reloads in the middle of the search («Execution context was destroyed», seen live): one more try
 TRAVELINN_HOST = "res.priceagencies.com.mx"
 
 
@@ -75,16 +77,21 @@ def search(name: str, request: dict, *, scraper=None, seconds: float | None = No
         return None
     box: dict = {}
 
+    limit = seconds if seconds is not None else SECONDS_OF.get(name, PLATFORM_SECONDS)
+
     def work():
-        try:
-            run = scraper or _real_scraper(name, context)
-            box["raw"] = run(legacy_request(request))
-        except Exception:   # noqa: BLE001  a legacy scraper can fail in many ways: the answer goes out without it
-            log.exception("platform %s failed", name)
+        started = time.time()
+        for attempt in range(TRIES.get(name, 1)):
+            try:
+                run = scraper or _real_scraper(name, context)
+                box["raw"] = run(legacy_request(request))
+            except Exception:   # noqa: BLE001  a legacy scraper can fail in many ways: the answer goes out without it
+                log.exception("platform %s failed (try %s)", name, attempt + 1)
+            if (box.get("raw") or {}).get("results") or time.time() - started > limit / 2:
+                return
 
     thread = threading.Thread(target=work, daemon=True, name=f"platform-{name}")
     thread.start()
-    limit = seconds if seconds is not None else SECONDS_OF.get(name, PLATFORM_SECONDS)
     thread.join(limit)
     raw = box.get("raw")
     if not raw or not raw.get("results"):
@@ -99,11 +106,38 @@ def search(name: str, request: dict, *, scraper=None, seconds: float | None = No
     return result if result.get("ok") else None
 
 
+class OthersRun:
+    """The platforms searching AT THE SAME TIME as HotelDO's own search (Edgar, 2026-11-03: 13 minutes one after the other were too many): each in its own thread and Steel session. `result()` waits for all of them
+    (each has its own time limit) and gives `{name: answer}` for the ones that answered, in the platforms' order."""
+
+    def __init__(self, request: dict, names: list[str], scraper_for, seconds, context):
+        self._names, self._answers, self._threads = names, {}, []
+        for name in names:
+            thread = threading.Thread(target=self._work, args=(name, request, scraper_for, seconds, context), daemon=True, name=f"others-{name}")
+            thread.start()
+            self._threads.append(thread)
+
+    def _work(self, name, request, scraper_for, seconds, context):
+        try:
+            self._answers[name] = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds, context=context)
+        except Exception:   # noqa: BLE001
+            log.exception("platform %s: the run failed", name)
+
+    def result(self) -> dict:
+        for thread in self._threads:
+            thread.join()
+        return {name: self._answers[name] for name in self._names if self._answers.get(name)}
+
+
+def start_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None, context: dict | None = None) -> OthersRun | None:
+    """Starts the platforms that are set up (or in `names`) for a hotel or package search and returns the run, or None when there is none to start."""
+    chosen = names if names is not None else available()
+    if request.get("mode") not in ("hotels", "packages") or not chosen:
+        return None
+    return OthersRun(request, list(chosen), scraper_for, seconds, context)
+
+
 def search_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None, context: dict | None = None) -> dict:
     """`{name: answer}` for every platform that is set up (or in `names`) and gave something: what goes in `payload["others"]`."""
-    out = {}
-    for name in (names if names is not None else available()):
-        answer = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds, context=context)
-        if answer:
-            out[name] = answer
-    return out
+    run = start_others(request, names=names, scraper_for=scraper_for, seconds=seconds, context=context)
+    return run.result() if run else {}

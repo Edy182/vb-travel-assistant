@@ -144,6 +144,8 @@ def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, 
                 cookies = portal_session.load(cur, tenant_id, person_id, host)
             if not cookies:
                 raise Fallback("no session", session=True)
+            others_run = portal_platforms.start_others(request, context={"tenant_id": tenant_id, "person_id": person_id, "number": _number_of(conn, tenant_id, person_id)})   # Travel Inn and Xiinbal, when set up, search AT THE SAME TIME
+            conn.commit()   # no transaction stays open while the browsers work (it was open for 12 minutes on 2026-11-02)
             with pages(cookies) as page:
                 runner = runner_factory(page, f"https://{host}")
                 payload = runner.search(request)
@@ -152,10 +154,9 @@ def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, 
                         cur.execute("DELETE FROM portal_sessions WHERE tenant_id = %s AND vendedor_id = %s AND portal_host = %s", (tenant_id, person_id, host))
                     conn.commit()
                     raise Fallback("session refused", session=True)
-                if payload.get("ok") and request.get("mode") in ("hotels", "packages"):
-                    others = portal_platforms.search_others(request, context={"tenant_id": tenant_id, "person_id": person_id, "number": _number_of(conn, tenant_id, person_id)})   # Travel Inn and Xiinbal, when they are set up: their answers travel inside the result
-                    if others:
-                        payload = {**payload, "others": others}
+                if payload.get("ok") and others_run is not None:
+                    others = others_run.result()   # waits for the others (each has its own limit; Travel Inn waits for the person's code)
+                    payload = {**payload, "multi": True, **({"others": others} if others else {})}   # a search made in several platforms is a multi-platform answer even if only HotelDO's came back: no pictures, no HotelDO links
                 reply = portal_quotes.receive_result(conn, job_id, token, payload, base_url=base_url, extension_version="server")
                 received = True
                 queue = list(reply.get("followups") or [])

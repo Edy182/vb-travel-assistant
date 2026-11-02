@@ -186,7 +186,7 @@ def test_the_server_run_adds_the_other_platforms_to_a_hotel_search_and_goes_on_w
 
     monkeypatch.setattr(portal_platforms, "search", fake)
     tenant, person, job_id = _run(conn, who, FakeRunner(None, None, search=_hotels("Barato", "Medio", "Caro")))
-    assert asked == ["Travel Inn", "Xiinbal"]
+    assert sorted(asked) == ["Travel Inn", "Xiinbal"]
     with conn.cursor() as cur:
         cur.execute("SELECT result FROM portal_quote_jobs WHERE id = %s", (job_id,))
         result = cur.fetchone()[0]
