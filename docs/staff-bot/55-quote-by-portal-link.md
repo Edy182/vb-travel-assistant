@@ -845,3 +845,9 @@ answer came back: no pictures (temporarily) and no HotelDO links/buttons. Not me
 **All three, not HotelDO as a fallback (Edgar, 2026-11-03).** A multi-platform search is made in all the platforms: one that fails FAST is searched again (up to `ROUNDS = 3`, within 900 s; one that used up its time, like Travel Inn
 waiting for a code that never came, is not asked twice; Xiinbal also has its own second try inside a round). If a platform still gives nothing, the answer does not go out as if nothing was missing: its first lines say
 «⚠️ No pude leer X después de intentarlo varias veces: estas opciones no la incluyen. Pídeme la búsqueda otra vez para volver a intentarlo.» (`result["missing"]`).
+
+**Exact commission and the saved session (Edgar, 2026-11-03).** Xiinbal's package commission came out as 0 in the first multi-platform answer: the scrapers already have the `read_exact` hook (they hand their list and a function that reads one
+hotel's exact commission in the portal, `provider_results.with_exact_commission`), but `portal_platforms` did not use it. It does now (`exact_commission_reader`): only the hotels that make the answer are read, which adds
+time (Xiinbal's limit is 420 s). And Travel Inn's session is kept only when the browser is really signed in (no password field left on the page): on 2026-11-02 a login that never got its code was kept as a session.
+NOT verified live. Also seen in job 119: of the 10 flights the picker listed, only ONE met airport MEX + carry-on + the hours, so the five packages shared one flight, and several of the 10 still had returns before 08:00:
+the narrowing of the return-hour slider did not always take effect (to look at).

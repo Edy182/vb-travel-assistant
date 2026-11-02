@@ -387,7 +387,7 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
                 import json
                 with open("travelinn_cookies.json", "w") as f:
                     json.dump(cookies, f)
-                if COOKIES_SAVER is not None:
+                if COOKIES_SAVER is not None and page.query_selector('input[type="password"]') is None:   # only a signed-in browser is kept (on 2026-11-02 a login that never got its code was kept as if it were a session)
                     try:
                         COOKIES_SAVER(cookies)
                     except Exception as e:
