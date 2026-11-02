@@ -947,8 +947,8 @@ def test_the_hotel_text_tool_sends_one_message_by_code(conn, who):
 
 def test_a_flight_search_is_answered_with_the_cheapest_the_most_comfortable_and_the_best_and_the_fares_follow_its_numbers(conn, who):
     tenant, person, _ = who
-    one_stop = option_of(4000.0, {**reference_leg("MEX", "CUN", "20:05", "23:38"), "stops": "1 Escala"}, reference_leg("CUN", "MEX", "10:34", "11:56"))
-    late_direct = option_of(5000.0, reference_leg("MEX", "CUN", "20:05", "23:38"), reference_leg("CUN", "MEX", "10:34", "11:56"))
+    one_stop = option_of(4000.0, {**reference_leg("MEX", "CUN", "19:50", "23:23"), "stops": "1 Escala"}, reference_leg("CUN", "MEX", "10:34", "11:56"))
+    late_direct = option_of(5000.0, reference_leg("MEX", "CUN", "19:50", "23:23"), reference_leg("CUN", "MEX", "10:34", "11:56"))
     good_hours = option_of(9000.0, reference_leg("MEX", "CUN", "08:00", "10:30", "Viva"), reference_leg("CUN", "MEX", "14:00", "15:20", "Viva"))
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for(mode="flights", origin="Ciudad de Mexico"))
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [good_hours, one_stop, late_direct]})
@@ -1072,16 +1072,16 @@ def test_the_text_for_the_client_follows_the_numbers_of_the_message_the_person_g
               {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0}, {**card("Otro", stars=4, price=12000.0), "commission_amount": 1000.0}]
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
     picks = portal_packages.curate_hotels(request_for(), result_of(*hotels))
-    assert [(p["hotel"]["hotel_name"], p["labels"]) for p in picks] == [("Barato", ["cheapest"]), ("Medio", ["best"]), ("Caro", ["commission"])]
-    assert "🏨 Medio" in portal_packages.hotel_for_client(conn, tenant, person, 2)[0]                                   # the three: 2 is the best
-    assert portal_packages.hotel_for_client(conn, tenant, person, 4) == (None, "bad_hotel")                          # there are only three in that message
+    assert [(p["hotel"]["hotel_name"], p["labels"]) for p in picks] == [("Barato", ["cheapest"]), ("Medio", ["best"]), ("Caro", ["commission"]), ("Otro", ["also"])]
+    assert "🏨 Medio" in portal_packages.hotel_for_client(conn, tenant, person, 2)[0]                                   # in the message: 2 is the best
+    assert "🏨 Otro" in portal_packages.hotel_for_client(conn, tenant, person, 4)[0] and portal_packages.hotel_for_client(conn, tenant, person, 5) == (None, "bad_hotel")   # there are only four in that message
     assert "🏨 Medio" in portal_packages.hotel_for_client(conn, tenant, person, 2, from_full_list=True)[0]            # the full list is cheapest first: 1 Barato, 2 Medio, 3 Otro, 4 Caro
     assert "🏨 Caro" in portal_packages.hotel_for_client(conn, tenant, person, 4, from_full_list=True)[0] and "🏨 Otro" in portal_packages.hotel_for_client(conn, tenant, person, 3, from_full_list=True)[0]
     full = portal_packages.full_results(conn, tenant, person)[0]
     assert full.startswith("*Opciones de hotel en Cancún*") and "Dime el número del hotel de esta lista y te mando el texto para tu cliente." in full       # the full list says that its numbers are its own
     tools = tools_for(conn, who)
     assert tools.hotel_text_for_client(4, from_full_list=True)["sent_to_the_person"] and "🏨 Caro" in tools.verbatim[0]["body"]
-    assert "error" in tools_for(conn, who).hotel_text_for_client(4)
+    assert "error" in tools_for(conn, who).hotel_text_for_client(5)
 
 
 def test_a_hotel_search_with_no_hotel_that_meets_the_filters_is_not_curated():
@@ -1808,3 +1808,18 @@ def test_what_a_bad_schedule_is_worth_grows_with_the_price_of_the_trip(conn, who
     best = next(p for p in picks if "best" in p["labels"])
     assert best["legs"][1]["depart"] == "14:00" and best["legs"][0]["depart"] == "07:00"                                  # the comfortable flight, although it costs 1,700 more
     assert next(p for p in picks if "cheapest" in p["labels"])["legs"][1]["depart"] == "08:30"                            # the cheapest one is still the cheapest
+
+
+def test_a_hotel_only_answer_and_a_flight_only_answer_also_have_up_to_five_options():
+    hotels = [{**card(f"H{i}", stars=4, price=8000.0 + 100 * i), "commission_amount": 900.0 - 50 * i} for i in range(7)]
+    picks = portal_packages.curate_hotels(request_for(), result_of(*hotels))
+    assert len(picks) == 5 and picks[0]["labels"] == ["cheapest", "best", "commission"] and [p["labels"] for p in picks[1:]] == [["also"]] * 4          # the first wins everything; four more fill in
+    assert len(portal_packages.curate_hotels(request_for(), result_of(*hotels[:2]))) == 2                                                          # only two exist: two
+    from staff_bot_v2 import portal_flights
+    flights = [option_of(4000.0 + 300 * i, reference_leg("MEX", "CUN", f"{8 + i:02d}:00", "12:30"), reference_leg("CUN", "MEX", f"{14 + (i % 4):02d}:00", "17:30")) for i in range(8)]
+    request = request_for(mode="flights", origin="Ciudad de Mexico")
+    shown = portal_flights.curate(request, portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": flights}, "flights"))
+    assert len(shown) == portal_flights.FLIGHTS_SHOWN == 5 and len({p["key"] for p in shown}) == 5
+    night = [option_of(3000.0, reference_leg("MEX", "CUN", "19:55", "23:07"), reference_leg("CUN", "MEX", "01:25", "02:50")), flights[0]]
+    only_day = portal_flights.curate(request, portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": night}, "flights"))
+    assert [p["total"] for p in only_day] == [4000.0]                                                                                               # the flight that returns at 01:25 is not offered while another exists

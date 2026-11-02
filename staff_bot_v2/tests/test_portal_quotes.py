@@ -157,7 +157,7 @@ def test_a_result_is_stored_once_and_written_to_the_persons_whatsapp(conn, who):
     assert len(rows) == 1 and rows[0][0] == number and rows[0][1] == "text" and [r[3] for r in rows] == [f"portal_quote:{job_id}:0"]       # ONE message: the text for the client comes when they pick a hotel
     text = rows[0][2]["body"]
     assert "*1. La más barata y la mejor opción y la que más te deja*" in text and "💰 $5,000 MXN en total (impuestos incluidos)" in text and "12 al 17 de noviembre de 2026" in text
-    assert "Caro" not in text                                                                        # one hotel wins all three labels (same commission): it is shown once
+    assert "*2. Otra buena opción*" in text and "Caro" in text                                        # one hotel wins all three labels (same commission): it is shown once, and the other hotel fills in the second place
     assert "🧾 Tu comisión $1,905 MXN (38 %)" in text and "Dime cuál hotel y te mando el texto para tu cliente." in text and "Abajo va la copia" not in text
     assert job_status(conn, job_id) == ("received", True)
     with pytest.raises(PortalQuoteError) as again:                    # the same token cannot post twice

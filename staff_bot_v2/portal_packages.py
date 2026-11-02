@@ -266,6 +266,11 @@ def curate_hotels(request: dict, result: dict) -> list[dict] | None:
             same["labels"].append(label)
         else:
             picks.append({**candidate, "labels": [label]})
+    for candidate in sorted(candidates, key=lambda c: rank(c, "adjusted", "total")):   # never just one or two (Edgar, 2026-11-02): the next best hotels fill the answer up to PACKAGES_SHOWN
+        if len(picks) >= PACKAGES_SHOWN:
+            break
+        if all(p["hotel"]["hotel_name"] != candidate["hotel"]["hotel_name"] for p in picks):
+            picks.append({**candidate, "labels": ["also"]})
     for pick in picks:
         pick["reasons"] = [_hotel_reason(label, pick) for label in pick["labels"]]
     return picks
@@ -278,7 +283,8 @@ def _hotel_reason(label: str, pick: dict) -> str:
         return "Es la que deja más comisión."
     hotel = pick["hotel"]
     facts = (["cancelación gratis"] if hotel["free_cancellation"] else []) + ([f"calificación {hotel['rating']:.1f}"] if hotel.get("rating") is not None and hotel["rating"] > RATING_FLOOR else [])
-    return "El mejor equilibrio entre precio y calidad" + (f": {_list_words(facts)}." if facts else ".")
+    lead = "Buen equilibrio entre precio y calidad" if "also" in pick["labels"] else "El mejor equilibrio entre precio y calidad"
+    return lead + (f": {_list_words(facts)}." if facts else ".")
 
 
 def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[str], list[list[str]], list[str]]:

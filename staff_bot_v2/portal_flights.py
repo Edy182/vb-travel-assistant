@@ -11,11 +11,13 @@ The numbers of the message are the numbers the person uses for `request_flight_f
 """
 from __future__ import annotations
 
+from staff_bot_v2 import flight_hours
 from staff_bot_v2 import portal_format as fmt
 from staff_bot_v2 import portal_packages as pk
 from staff_bot_v2 import portal_quotes as pq
 
 LABELS = {"cheapest": "La más barata", "comfortable": "La más cómoda", "best": "La mejor opción", "other": "Otra opción"}
+FLIGHTS_SHOWN = 5   # up to this many flights (Edgar, 2026-11-02; the search engines show 5 to 10)
 
 
 def eligible(request: dict, result: dict) -> tuple[list[dict], str]:
@@ -28,11 +30,12 @@ def eligible(request: dict, result: dict) -> tuple[list[dict], str]:
         if options and not in_city:
             return [], "airports"
         options = in_city
-    return options, ("filters" if filters and not options else "")
+    humane = [o for o in options if flight_hours.humane(o["legs"])]   # the hours of `flight_hours`; when the portal has nothing inside them, what exists is offered
+    return (humane or options), ("filters" if filters and not options else "")
 
 
 def curate(request: dict, result: dict) -> list[dict] | None:
-    """Up to three flights (the cheapest, the most comfortable, the best), each with every label it wins. None when there is none to choose from."""
+    """Up to `FLIGHTS_SHOWN` flights (the cheapest, the most comfortable, the best, then the next cheapest), each with every label it wins. None when there is none to choose from."""
     if request.get("mode") != "flights" or request.get("faresFor") or not result.get("ok") or not result.get("flights"):
         return None
     options, _ = eligible(request, result)
@@ -52,8 +55,8 @@ def curate(request: dict, result: dict) -> list[dict] | None:
             same["labels"].append(label)
         else:
             picks.append({**candidate, "labels": [label]})
-    for candidate in sorted(candidates, key=lambda c: (c["total"], c["penalty"], c["key"])):   # one flight that wins everything would leave the person with nothing to compare: complete to three with the next cheapest
-        if len(picks) >= 3:
+    for candidate in sorted(candidates, key=lambda c: (c["total"], c["penalty"], c["key"])):   # one flight that wins everything would leave the person with nothing to compare: complete to FLIGHTS_SHOWN with the next cheapest
+        if len(picks) >= FLIGHTS_SHOWN:
             break
         if not any(p["key"] == candidate["key"] and p["total"] == candidate["total"] for p in picks):
             picks.append({**candidate, "labels": ["other"]})
