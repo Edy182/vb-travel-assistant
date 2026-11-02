@@ -813,3 +813,13 @@ punctuation (`hid`), shows once (the better one) and says «También en X por $Y
 left out of the ranking, not the answer. Edgar asked that with more than one platform the pictures and the HotelDO links are off: `answer_with_photos` sends no pictures, `quote_request` and `hotel_quote_request` answer
 `multi` (so nothing is quoted ahead and there are no buttons), `hoteldo_quote_link` tells the model so, and picking an option gives the text for the client. Step 2 (not here): running Travel Inn's and Xiinbal's
 scrapers from the worker and filling `others`.
+
+## Travel Inn and Xiinbal from the worker (Edgar, 2026-11-02, step 2)
+
+`staff_bot_v2/portal_platforms.py`: after HotelDO's search, the server run also asks the platforms whose login is in the worker's environment (`TRAVELINN_USER`/`TRAVELINN_PASS`, `XIINBAL_USER`/`XIINBAL_PASS`, copied by
+Edgar from the project's `.env` with a script that never prints them), one at a time, each with `PLATFORM_SECONDS = 240` (not measured); a platform that fails or is late is left out and the answer goes out without
+it. Their legacy scrapers (`providers/xiinbal_scraper.search_xiinbal`, `browser_agent.search_travelinn`) are used as they are; the ONLY change to `providers/` is where they open their browser:
+`providers.steel_browser.launch_browser(p)` (Chromium as before; with `SCRAPER_BROWSER=steel`, which `portal_platforms` sets, a Steel session, because the worker has no Chromium). `provider_results.hotels_result`
+turns each answer into the bot's shape; the first message names the platforms («Voy a buscar en HotelDO, Travel Inn y Xiinbal...»). NOT verified live: written against the scrapers' code and tested with fake scrapers
+that return the real answers of 2026-10-30. Travel Inn's login has a reCAPTCHA: its scraper uses saved cookies (`TRAVELINN_COOKIES_B64`) or its credentials, and one of the two may fail from Steel; the first live search
+will say. Picking which platforms to search (only one) is not built: all that are set up are searched.

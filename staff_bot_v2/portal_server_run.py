@@ -17,7 +17,7 @@ import threading
 import psycopg
 from psycopg.types.json import Jsonb
 
-from staff_bot_v2 import outbound, person_numbers, portal_quotes, portal_runner, portal_session
+from staff_bot_v2 import outbound, person_numbers, portal_platforms, portal_quotes, portal_runner, portal_session
 
 log = logging.getLogger(__name__)
 _SLOTS = threading.Semaphore(1)   # HEURISTIC: one server run at a time (Steel's Hobby plan; the worker answers the other people meanwhile); what would replace it: the plan's measured concurrency
@@ -152,6 +152,10 @@ def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, 
                         cur.execute("DELETE FROM portal_sessions WHERE tenant_id = %s AND vendedor_id = %s AND portal_host = %s", (tenant_id, person_id, host))
                     conn.commit()
                     raise Fallback("session refused", session=True)
+                if payload.get("ok") and request.get("mode") in ("hotels", "packages"):
+                    others = portal_platforms.search_others(request)   # Travel Inn and Xiinbal, when they are set up: their answers travel inside the result
+                    if others:
+                        payload = {**payload, "others": others}
                 reply = portal_quotes.receive_result(conn, job_id, token, payload, base_url=base_url, extension_version="server")
                 received = True
                 queue = list(reply.get("followups") or [])
