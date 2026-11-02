@@ -85,8 +85,10 @@ def load(cur, tenant_id: int, person_id: int, host: str, *, now: datetime | None
     return json.loads(_fernet().decrypt(row[0].encode()).decode())
 
 
-def fragment(job_id: int, token: str, base_url: str, *, now: datetime | None = None, ttl: timedelta = timedelta(hours=6)) -> str:
-    """The payload the link carries (after `#v=`): who may post it, where, and until when. The extension recognises it by `mode: session`."""
+def fragment(job_id: int, token: str, base_url: str, *, now: datetime | None = None, ttl: timedelta = timedelta(hours=6), searching: bool = False) -> str:
+    """The payload the link carries (after `#v=`): who may post it, where, and until when. The extension recognises it by `mode: session`. `search`: a search is waiting for this session, so the page says it is searching."""
     import base64
     payload = {"mode": "session", "job": job_id, "token": token, "exp": int(((now or datetime.now(timezone.utc)) + ttl).timestamp()), "callback": f"{base_url.rstrip('/')}/api/portal-quotes/{job_id}/results"}
+    if searching:
+        payload["search"] = True
     return base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")

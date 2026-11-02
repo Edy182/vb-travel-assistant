@@ -483,7 +483,7 @@ def open_payload(conn, code: str, base_url: str, *, now: datetime | None = None)
         return None, "gone"
     if request.get("mode") == "session":   # a link that hands the signed-in session over (portal_session.py), not a search
         from staff_bot_v2 import portal_session
-        return (host, portal_session.fragment(job_id, token, base_url, now=row[4])), None
+        return (host, portal_session.fragment(job_id, token, base_url, now=row[4], searching=bool(request.get("pending")))), None
     plain = build_link(host, job_id, token, request, base_url, now=row[4])   # `exp` counted from the moment the job was made, as the long link always did
     return (host, plain.split("#v=", 1)[1]), None
 
@@ -735,7 +735,7 @@ def render_messages(request: dict, result: dict) -> list[str]:
     """The answer as the messages the person gets: ONE, always (Edgar, 2026-10-29: two at once was too much to read). A package search: the three finished packages (`portal_packages`), or the full list when they cannot
     be made. A hotel-only search: the list with the commission of each option. The text for the client (without the commission) comes when they pick one: `portal_packages.package_for_client` and `hotel_for_client`."""
     if request.get("mode") == "session":
-        return [("Listo, ya estoy buscando." if request.get("pending") else "Listo.") if result["ok"] else "No pude guardar tu sesión de HotelDO. Vuelve a tocar el enlace."]
+        return [("Listo, buscando las mejores opciones..." if request.get("pending") else "Listo.") if result["ok"] else "No pude guardar tu sesión de HotelDO. Vuelve a tocar el enlace."]
     if result["ok"] and request["mode"] == "packages":
         from staff_bot_v2 import portal_packages
         picks = portal_packages.curate(request, result)

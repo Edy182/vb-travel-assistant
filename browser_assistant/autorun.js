@@ -50,7 +50,7 @@
       try {
         answer = await ext.runtime.sendMessage({ type: "export-session", url: handOver.callback, token: handOver.token, job: handOver.job, page: document.cookie.split(";").map((c) => c.split("=")[0].trim()).filter(Boolean).slice(0, 80) });   // `page`: the names the page itself can read, for the probe
       } catch (e) { /* said below */ }
-      O.status(answer && answer.ok ? "Listo: tu sesión quedó guardada en Voyage, cifrada." : "No pude mandar tu sesión a Voyage" + (answer && answer.status ? ` (${answer.status})` : "") + ". Vuelve a tocar el enlace.", !(answer && answer.ok));
+      O.status(answer && answer.ok ? (handOver.searching ? "Listo, buscando las mejores opciones..." : "Listo.") : "No pude mandar tu sesión a Voyage" + (answer && answer.status ? ` (${answer.status})` : "") + ". Vuelve a tocar el enlace.", !(answer && answer.ok));
       return;
     }
   }

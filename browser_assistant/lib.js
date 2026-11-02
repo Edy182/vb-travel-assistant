@@ -382,7 +382,7 @@
       const raw = JSON.parse(b64urlDecode(token));
       if (!raw || raw.mode !== "session" || !Number.isInteger(raw.job) || typeof raw.token !== "string" || raw.token.length < 20 || raw.token.length > 100) return null;
       if (!allowedCallback(raw.callback, raw.job) || (raw.exp && Date.now() / 1000 > raw.exp)) return null;
-      return { job: raw.job, token: raw.token, callback: raw.callback };
+      return { job: raw.job, token: raw.token, callback: raw.callback, searching: raw.search === true };
     } catch (e) {
       return null;
     }

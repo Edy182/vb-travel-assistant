@@ -146,7 +146,7 @@ def test_a_search_that_waited_for_the_session_starts_by_itself_once_when_it_arri
     starter = lambda *a: started.append(a)   # noqa: E731
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # the session job has not been answered yet: nothing starts
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "cookies": [{"name": "sid", "value": "v", "domain": HOST, "path": "/", "secure": True, "httpOnly": True}]})
-    assert "Listo, ya estoy buscando." in _said(conn, who) and "sesión" not in _said(conn, who)
+    assert "Listo, buscando las mejores opciones..." in _said(conn, who) and "sesión" not in _said(conn, who)
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 1 and len(started) == 1
     assert started[0][2]["destination"] == pending["destination"] and started[0][2]["portal_host"] == HOST and started[0][3:5] == (tenant, person)
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # a second tick never runs it twice
@@ -154,3 +154,15 @@ def test_a_search_that_waited_for_the_session_starts_by_itself_once_when_it_arri
         cur.execute("UPDATE portal_quote_jobs SET request = request - 'launched', received_at = now() - interval '2 hours' WHERE id = %s", (job_id,))
     conn.commit()
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # asked too long ago: the person asks again
+
+
+def test_the_session_link_tells_the_page_when_a_search_is_waiting_for_it(conn, who):
+    import base64, json
+    tenant, person, _ = who
+    link = portal_server_run.ask_for_session(conn, tenant, person, HOST, ORIGIN, {**request_for()})
+    code = link.rsplit("/q/", 1)[1]
+    (host, fragment), why = portal_quotes.open_payload(conn, code, ORIGIN)
+    assert why is None and json.loads(base64.urlsafe_b64decode(fragment + "=" * (-len(fragment) % 4)))["search"] is True       # the page says «Listo, buscando las mejores opciones...»
+    plain, token = portal_quotes.create_job(conn, tenant, person, {"mode": "session", "portal_host": HOST})
+    (host, fragment), why = portal_quotes.open_payload(conn, f"{plain}.{token}", ORIGIN)
+    assert "search" not in json.loads(base64.urlsafe_b64decode(fragment + "=" * (-len(fragment) % 4)))                        # a plain hand-over just says «Listo.»
