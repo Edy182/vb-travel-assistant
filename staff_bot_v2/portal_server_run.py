@@ -63,7 +63,7 @@ def _fallback(conn, tenant_id: int, person_id: int, job_id: int, token: str, req
     if not number:
         return
     link = portal_quotes.build_open_link(host, job_id, token, request, base_url)
-    outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": f"No pude hacer la búsqueda desde el servidor ({why}). Sigue el enlace para buscar en HotelDO:\n{link}"}, sort_order=0, idempotency_key=f"portal_server_fallback:{job_id}")
+    outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": f"Abre este enlace para buscar en HotelDO:\n{link}"}, sort_order=0, idempotency_key=f"portal_server_fallback:{job_id}")
 
 
 def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, host: str, base_url: str, *, connect=None, pages=None, runner_factory=None) -> None:

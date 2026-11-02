@@ -90,7 +90,7 @@ def test_a_failed_server_run_gives_the_person_the_extensions_link_for_the_same_j
 
     tenant, person, job_id = _run(conn, who, Broken(None, None))
     said = " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
-    assert "No pude hacer la búsqueda desde el servidor" in said and "/q/" in said and f"{job_id}." in said
+    assert "Abre este enlace para buscar en HotelDO" in said and "/q/" in said and f"{job_id}." in said and "servidor" not in said
     with conn.cursor() as cur:
         cur.execute("SELECT status FROM portal_quote_jobs WHERE id = %s", (job_id,))
         assert cur.fetchone()[0] == "link_sent"                                                  # the job is still open for the extension
@@ -103,7 +103,7 @@ def test_a_session_the_portal_no_longer_accepts_is_forgotten_and_the_person_gets
     with conn.cursor() as cur:
         cur.execute("SELECT count(*) FROM portal_sessions WHERE tenant_id = %s AND vendedor_id = %s", (tenant, person))
         assert cur.fetchone()[0] == 0
-    assert "venció" in " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
+    assert "Abre este enlace para buscar en HotelDO" in " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))   # the link, with no explanation of why
 
 
 def test_the_tool_has_the_server_search_only_with_a_saved_session_and_the_browsers_key_and_otherwise_sends_the_link(conn, who, monkeypatch):
