@@ -644,6 +644,8 @@ def clean_result(raw, mode: str = "hotels") -> dict:
         result["base_hotel"] = _text(raw.get("base_hotel"), 0, 120)
     if raw.get("multi") is True and mode in ("hotels", "packages"):   # the search was made in more than HotelDO (even if only HotelDO's came back): no pictures and no HotelDO links
         result["multi"] = True
+        if isinstance(raw.get("missing"), list):   # the platforms that gave nothing after the retries: the answer says so
+            result["missing"] = [name for name in raw["missing"] if name in OTHER_PLATFORMS]
     others = raw.get("others")
     if isinstance(others, dict) and others and mode in ("hotels", "packages"):   # the same search made in other platforms (Travel Inn, Xiinbal), each in this same shape: a platform that cannot be read is left out, not the answer
         kept = {}

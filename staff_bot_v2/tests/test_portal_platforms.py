@@ -98,3 +98,35 @@ def test_a_search_made_in_several_platforms_has_no_pictures_and_no_hoteldo_links
     multi = portal_quotes.clean_result({**payload, "multi": True}, "packages")
     assert multi["multi"] is True and portal_packages.is_multi(multi) and "others" not in multi
     assert portal_quotes.answer_with_photos(request, multi) is None
+
+
+def test_a_platform_that_fails_fast_is_searched_again_and_one_that_never_answers_is_named_as_missing():
+    request = request_for("packages")
+    calls = {"Travel Inn": 0, "Xiinbal": 0}
+
+    def scraper_for(name):
+        def scrape(legacy):
+            calls[name] += 1
+            if name == "Travel Inn" and calls[name] < 3:
+                raise RuntimeError("the login hiccuped")                                          # fails fast twice, answers the third time
+            if name == "Xiinbal":
+                raise RuntimeError("down")                                                        # never answers
+            return raw_of("provider_travelinn_paquete.json")
+        return scrape
+    run = portal_platforms.start_others(request, names=["Travel Inn", "Xiinbal"], scraper_for=scraper_for, seconds=30)
+    got = run.result()
+    assert list(got) == ["Travel Inn"] and calls["Travel Inn"] == 3                                # tried again until it answered
+    assert run.missing() == ["Xiinbal"] and calls["Xiinbal"] == portal_platforms.ROUNDS * portal_platforms.TRIES["Xiinbal"]   # never answered: tried every round, then named
+
+
+def test_an_answer_without_one_of_the_platforms_says_so_in_its_first_lines():
+    request = request_for("packages")
+    payload = {"ok": True, "hotels": [{"hotel_name": "Solo HotelDO", "stars": 4, "rating": "8.5", "board": "Todo Incluido", "price_client": 9000.0, "price_base": 7500.0, "commission_amount": 1500.0, "price_currency": "MXN",
+                                       "price_basis": "per_person", "taxes_included": True, "free_cancellation": True, "sponsored": False}], "flight": [{"airline": "Viva", "from": "MEX", "to": "CUN", "depart": "09:05", "arrive": "12:10", "stops": "Directo", "days_later": 0, "baggage": []},
+                                                                                                                                                         {"airline": "Viva", "from": "CUN", "to": "MEX", "depart": "15:10", "arrive": "16:40", "stops": "Directo", "days_later": 0, "baggage": []}],
+               "multi": True, "missing": ["Xiinbal", "Otro Portal"]}
+    result = portal_quotes.clean_result(payload, "packages")
+    assert result["missing"] == ["Xiinbal"]                                                        # only the platforms it knows
+    picks = portal_packages.curate(request, result)
+    text = portal_packages.render_curated(request, result, picks)
+    assert "⚠️ No pude leer Xiinbal después de intentarlo varias veces" in text and "no la incluyen" in text

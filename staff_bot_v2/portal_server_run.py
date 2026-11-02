@@ -156,7 +156,7 @@ def run(job_id: int, token: str, request: dict, tenant_id: int, person_id: int, 
                     raise Fallback("session refused", session=True)
                 if payload.get("ok") and others_run is not None:
                     others = others_run.result()   # waits for the others (each has its own limit; Travel Inn waits for the person's code)
-                    payload = {**payload, "multi": True, **({"others": others} if others else {})}   # a search made in several platforms is a multi-platform answer even if only HotelDO's came back: no pictures, no HotelDO links
+                    payload = {**payload, "multi": True, **({"others": others} if others else {}), **({"missing": others_run.missing()} if others_run.missing() else {})}   # a search made in several platforms is a multi-platform answer even if only HotelDO's came back: no pictures, no HotelDO links
                 reply = portal_quotes.receive_result(conn, job_id, token, payload, base_url=base_url, extension_version="server")
                 received = True
                 queue = list(reply.get("followups") or [])

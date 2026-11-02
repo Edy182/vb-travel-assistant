@@ -186,10 +186,11 @@ def test_the_server_run_adds_the_other_platforms_to_a_hotel_search_and_goes_on_w
 
     monkeypatch.setattr(portal_platforms, "search", fake)
     tenant, person, job_id = _run(conn, who, FakeRunner(None, None, search=_hotels("Barato", "Medio", "Caro")))
-    assert sorted(asked) == ["Travel Inn", "Xiinbal"]
+    assert sorted(asked) == ["Travel Inn"] * portal_platforms.ROUNDS + ["Xiinbal"]                  # the one that failed was tried again, the one that answered once
     with conn.cursor() as cur:
         cur.execute("SELECT result FROM portal_quote_jobs WHERE id = %s", (job_id,))
         result = cur.fetchone()[0]
     assert list(result["others"]) == ["Xiinbal"]                                                  # the answer went out with the platform that answered
     text = " ".join(m for m in outbox(conn, tenant, person) if isinstance(m, str))
     assert "📍 Xiinbal" in text and "📍 HotelDO" in text and "Solo Xiinbal" in text
+    assert result["missing"] == ["Travel Inn"] and "⚠️ No pude leer Travel Inn" in text                      # the answer says which platform it does not include

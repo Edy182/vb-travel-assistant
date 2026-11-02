@@ -17,6 +17,9 @@ log = logging.getLogger(__name__)
 PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
 PLATFORM_SECONDS = 240   # per platform: past this it is left out of the answer
 SECONDS_OF = {"Travel Inn": 900}   # Travel Inn waits for the code from the person (portal_verification.WAIT_SECONDS, 10 minutes: Edgar, 2026-11-03, «que sí se espere al código») and then searches
+ROUNDS = 3                          # a platform that answered nothing is searched up to this many times...
+RETRY_ONLY_IF_FASTER_THAN = 300     # ...when each failed attempt was quick (seconds): one that used up its time (Travel Inn waiting for a code that never came) is not asked again
+ROUNDS_BUDGET = 900                 # and never past this long since it started
 TRIES = {"Xiinbal": 2}             # its page sometimes reloads in the middle of the search («Execution context was destroyed», seen live): one more try
 TRAVELINN_HOST = "res.priceagencies.com.mx"
 
@@ -118,15 +121,25 @@ class OthersRun:
             self._threads.append(thread)
 
     def _work(self, name, request, scraper_for, seconds, context):
-        try:
-            self._answers[name] = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds, context=context)
-        except Exception:   # noqa: BLE001
-            log.exception("platform %s: the run failed", name)
+        started = time.time()
+        for round_ in range(ROUNDS):   # Edgar, 2026-11-03: a multi-platform search is made in ALL the platforms, HotelDO alone is not the fallback: a platform that failed fast is tried again
+            began = time.time()
+            try:
+                self._answers[name] = search(name, request, scraper=scraper_for(name) if scraper_for else None, seconds=seconds, context=context)
+            except Exception:   # noqa: BLE001
+                log.exception("platform %s: the run failed", name)
+            took = time.time() - began
+            if self._answers.get(name) or took > RETRY_ONLY_IF_FASTER_THAN or time.time() - started > ROUNDS_BUDGET:
+                return
 
     def result(self) -> dict:
         for thread in self._threads:
             thread.join()
         return {name: self._answers[name] for name in self._names if self._answers.get(name)}
+
+    def missing(self) -> list[str]:
+        """The platforms that were searched and gave nothing even after the retries: the answer says so."""
+        return [name for name in self._names if not self._answers.get(name)]
 
 
 def start_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None, context: dict | None = None) -> OthersRun | None:
