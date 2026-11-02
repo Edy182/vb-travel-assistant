@@ -13,7 +13,7 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
 
 def test_a_platform_takes_part_only_when_its_login_is_in_the_environment(monkeypatch):
-    for key in ("TRAVELINN_USER", "TRAVELINN_PASS", "XIINBAL_USER", "XIINBAL_PASS"):
+    for key in ("TRAVELINN_USER", "TRAVELINN_PASS", "TRAVELINN_COOKIES_B64", "XIINBAL_USER", "XIINBAL_PASS"):
         monkeypatch.delenv(key, raising=False)
     assert portal_platforms.available() == []
     monkeypatch.setenv("XIINBAL_USER", "u")
@@ -22,6 +22,8 @@ def test_a_platform_takes_part_only_when_its_login_is_in_the_environment(monkeyp
     assert portal_platforms.available() == ["Xiinbal"]
     monkeypatch.setenv("TRAVELINN_USER", "u")
     monkeypatch.setenv("TRAVELINN_PASS", "p")
+    assert portal_platforms.available() == ["Xiinbal"]                                         # Travel Inn needs a signed-in session too: its login asks a code from the owner's e-mail
+    monkeypatch.setenv("TRAVELINN_COOKIES_B64", "c")
     assert portal_platforms.available() == ["Travel Inn", "Xiinbal"]
 
 

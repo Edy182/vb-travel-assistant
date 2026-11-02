@@ -13,7 +13,9 @@ import threading
 from staff_bot_v2 import provider_results
 
 log = logging.getLogger(__name__)
-PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
+# Travel Inn asks a verification code (sent to the owner's e-mail) when it sees a login from a new place, which a server cannot answer (seen live from the worker on 2026-11-03: 4 minutes lost and an e-mail with a code
+# each time). So it takes part only when a signed-in session is in the environment (`TRAVELINN_COOKIES_B64`, which its scraper reads); the credentials alone are not enough.
+PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS", "TRAVELINN_COOKIES_B64"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
 PLATFORM_SECONDS = 240   # per platform: past this it is left out of the answer
 
 

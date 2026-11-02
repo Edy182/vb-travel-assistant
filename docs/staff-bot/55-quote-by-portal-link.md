@@ -823,3 +823,8 @@ it. Their legacy scrapers (`providers/xiinbal_scraper.search_xiinbal`, `browser_
 turns each answer into the bot's shape; the first message names the platforms («Voy a buscar en HotelDO, Travel Inn y Xiinbal...»). NOT verified live: written against the scrapers' code and tested with fake scrapers
 that return the real answers of 2026-10-30. Travel Inn's login has a reCAPTCHA: its scraper uses saved cookies (`TRAVELINN_COOKIES_B64`) or its credentials, and one of the two may fail from Steel; the first live search
 will say. Picking which platforms to search (only one) is not built: all that are set up are searched.
+
+**Live result, 2026-11-03 (worker, Steel).** Xiinbal ran: 15 hotels in 159 s (its package flight came with ONE leg, the return; to look at). Travel Inn did NOT: from a new place its login asks a verification code sent to the
+owner's e-mail and gave up after 2 minutes (4 minutes and an e-mail with a code per search), so it now takes part only when `TRAVELINN_COOKIES_B64` (a signed-in session) is in the environment. To make it
+work like HotelDO: the owner signs in once in their browser (with the code) and the extension hands the session over (the extension and `portal_session` only accept `*.e-agencias.com` today: a new host, a new
+store and the scraper reading it from there). Not built.
