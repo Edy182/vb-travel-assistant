@@ -748,3 +748,16 @@ The earlier theory in this document, «the flight difference read at search time
 Not done in this step (named, so it is not forgotten): (1) the one-tap QUOTATION links that `portal_prefetch.quote_message` still sends when a quotation was not made ahead are also an extension backup; (2) the model's description of
 `request_portal_quote` still says the person receives a link to tap in their own browser (changing it means re-recording the conversation evals, `--grabar`, about $0.38: needs Edgar's approval); (3) the extension's
 background tone (`Awake`) and its search code are still in the extension, now unused by the search; (4) the old test of the extension-update note along with the search link was removed with that link.
+
+## Humane flight hours (Edgar, 2026-11-02)
+
+Evaluation of four real package searches (Edgar's session, Steel): the ten flights the picker lists are the cheapest, and the cheapest return at night (CDMX - Cancún: 8 of 10 came back at 01:25, and all three packages carried that
+flight). The hotels are the first ~20 cards of a price-sorted list and the flights the first 10 of the picker: nothing more is read (measured: the picker has no paging or «ver más»; changing the sort did not change the list).
+
+- **A rule, not a penalty** (`flight_hours.py`): a package is not offered with a flight that leaves outside 06:00-20:00 going or 08:00-21:00 coming back, unless the portal has nothing else (then the message says no
+  flight met what they asked, as with the airports rule). Accepted by Edgar in chat. Gisela's own rule (arrive by 14:00, leave 13:00-16:00) stays a preference inside «la mejor».
+- **Ask the portal for it** (`Runner.set_time_windows`): the picker has «Horarios» sliders for the flight going and the one coming back. The server drags their handles (a real mouse; the handle must be in the middle of
+  the screen, the sticky header covers it near the edges) so the ten the portal lists are inside the windows. The reference flight (the one every hotel's price includes) is read BEFORE and kept among the options only to
+  measure the others against it. A page without the sliders is left as it is. In the quotation walk the sliders are used only when the package's flight is not found in the hotel's own picker.
+- Not done yet (named): the airports question before searching (a change to the agent's instructions: needs the conversation evals re-recorded, about $0.38, which Edgar approved), hotels that are not the cheapest 20, the
+  «commission» label choosing the most expensive resort, reading 20 flights (two slices of hours), Los Cabos failing with `wrong_page`.
