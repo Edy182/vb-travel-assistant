@@ -30,3 +30,5 @@ pypdf>=6.9.1
 cryptography>=43
 # portal_runner.py: the Python package only; the browser is Steel's, driven over CDP (no Chromium is installed in the image)
 playwright>=1.45
+# browser_agent.py (the Travel Inn scraper, run from the worker by portal_platforms) calls load_dotenv() at import
+python-dotenv

@@ -15,6 +15,10 @@ PIP_NAME = {"psycopg": "psycopg", "psycopg2": "psycopg2-binary", "google": "goog
 LAZY_AND_UNUSED_IN_PRODUCTION = {"openai", "google"}
 # development or evaluation only: never imported by the service
 NOT_RUNTIME = {"dotenv", "pytest", "moto", "twilio_test"}
+# modules of this repository that the image carries beside `staff_bot_v2` (the legacy scrapers `portal_platforms` runs: `providers/`, `browser_agent.py`); their own third-party imports are listed below by hand
+REPO_MODULES = {"providers", "browser_agent"}
+# pins that differ ON PURPOSE: the old bot's requirements.txt pins playwright 1.47.0 for its scrapers; the staff-bot worker runs 1.64 (measured 2026-11-03), on which the Steel runner was built and tested
+DIFFERENT_ON_PURPOSE = {"playwright"}
 
 
 def _requirements() -> set[str]:
@@ -40,7 +44,7 @@ def _third_party_imports() -> dict[str, str]:
                           [node.module] if isinstance(node, ast.ImportFrom) and node.module and node.level == 0 else []
                 for module in modules:
                     top = module.split(".")[0]
-                    if top in sys.stdlib_module_names or top in ("staff_bot_v2", "db", "__future__"):
+                    if top in sys.stdlib_module_names or top in ("staff_bot_v2", "db", "__future__") or top in REPO_MODULES:
                         continue
                     found.setdefault(top, os.path.relpath(path, ROOT))
     return found
@@ -73,4 +77,4 @@ def test_what_production_installs_is_a_subset_of_the_repos_requirements_pins():
                 out[re.split(r"[\[<>=~!;\s]", line)[0].lower()] = line.replace(" ", "")
         return out
     root_pins, slim_pins = pins("requirements.txt"), pins("requirements.staff_bot_v2.txt")
-    assert {k: v for k, v in slim_pins.items() if k in root_pins and root_pins[k] != v} == {}
+    assert {k: v for k, v in slim_pins.items() if k in root_pins and root_pins[k] != v and k not in DIFFERENT_ON_PURPOSE} == {}
