@@ -804,3 +804,12 @@ signed extension).
 The link message is «Para buscar abre este enlace:» (no «con HotelDO iniciado»). When the link is opened the page says «Listo, buscando las mejores opciones...» if a search is waiting for that session (the link's payload
 carries `search: true`, set by `portal_session.fragment` when the session job has a `pending` search; extension 0.9.39) and just «Listo.» for a plain hand-over; the WhatsApp message after it says the same. Nothing
 says «sesión» to the person.
+
+## Answers of several platforms (Edgar, 2026-11-02, step 1)
+
+A result can carry the same search made in other platforms (`result["others"]`, keys `Travel Inn` and `Xiinbal`, each in the shape `clean_result` gives; `provider_results` already converts the legacy scrapers' answers).
+`curate` and `curate_hotels` rank the candidates of every platform TOGETHER, so «la más barata» and «la que más te deja» are the best of all; a hotel is the same across platforms by its name without accents, case or
+punctuation (`hid`), shows once (the better one) and says «También en X por $Y»; every option says its platform («📍 Xiinbal») only when there is more than one. A platform whose hotels cannot be priced like a package is
+left out of the ranking, not the answer. Edgar asked that with more than one platform the pictures and the HotelDO links are off: `answer_with_photos` sends no pictures, `quote_request` and `hotel_quote_request` answer
+`multi` (so nothing is quoted ahead and there are no buttons), `hoteldo_quote_link` tells the model so, and picking an option gives the text for the client. Step 2 (not here): running Travel Inn's and Xiinbal's
+scrapers from the worker and filling `others`.

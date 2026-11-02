@@ -1823,3 +1823,58 @@ def test_a_hotel_only_answer_and_a_flight_only_answer_also_have_up_to_five_optio
     night = [option_of(3000.0, reference_leg("MEX", "CUN", "19:55", "23:07"), reference_leg("CUN", "MEX", "01:25", "02:50")), flights[0]]
     only_day = portal_flights.curate(request, portal_quotes.clean_result({"ok": True, "hotels": [], "flight": [], "flights": night}, "flights"))
     assert [p["total"] for p in only_day] == [4000.0]                                                                                               # the flight that returns at 01:25 is not offered while another exists
+
+
+# --- a search made in more than one platform (Edgar, 2026-11-02): one ranking, the platform on each option, no photos and no HotelDO link ---
+
+def _xiinbal_payload():
+    """Xiinbal's answer in the shape of a package search: the cheapest hotel of all (Barato, also in HotelDO) and one only it has."""
+    ref = [reference_leg("MEX", "CUN", "09:05", "12:10", "Viva"), reference_leg("CUN", "MEX", "15:10", "16:40", "Viva")]
+    hotels = [{**card("Barato", stars=2, price=4500.0, basis="per_person", cancel=False, board=""), "commission_amount": 300.0}, {**card("Solo Xiinbal", stars=4, price=5300.0, basis="per_person"), "commission_amount": 650.0}]
+    return {"ok": True, "hotels": hotels, "flight": ref}
+
+
+def test_a_result_keeps_the_other_platforms_that_can_be_read_and_drops_the_ones_that_cannot():
+    raw = {**package_payload(), "others": {"Xiinbal": _xiinbal_payload(), "Travel Inn": {"ok": False, "reason": "error"}, "Otro Portal": _xiinbal_payload(), "Xiinbal2": "junk"}}
+    clean = portal_quotes.clean_result(raw, "packages")
+    assert list(clean["others"]) == ["Xiinbal"] and clean["others"]["Xiinbal"]["hotels"]                          # only known platforms, and only the ones that gave hotels
+    assert "others" not in portal_quotes.clean_result(package_payload(), "packages")
+
+
+def test_the_packages_of_several_platforms_are_ranked_together_with_the_platform_on_each(conn, who):
+    result = portal_quotes.clean_result({**package_payload(), "others": {"Xiinbal": _xiinbal_payload()}}, "packages")
+    picks = portal_packages.curate(package_request(), result)
+    cheapest = next(p for p in picks if "cheapest" in p["labels"])
+    assert cheapest["hotel"]["hotel_name"] == "Barato" and cheapest["source"] == "Xiinbal" and cheapest["total"] < 9918             # the same hotel is cheaper in Xiinbal: that one is offered
+    assert cheapest["also_in"] and cheapest["also_in"][0][0] == "HotelDO"                                                      # and it says it is also in HotelDO
+    assert len({portal_packages.hid(p) for p in picks}) == len(picks)                                                          # a hotel never appears twice
+    text = portal_packages.render_curated(package_request(), result, picks)
+    assert "📍 Xiinbal" in text and "También en HotelDO por $9,918" in text and "📍 HotelDO" in text
+    single = portal_packages.render_curated(package_request(), portal_quotes.clean_result(package_payload(), "packages"), portal_packages.curate(package_request(), portal_quotes.clean_result(package_payload(), "packages")))
+    assert "📍" not in single                                                                                                   # one platform: no platform line
+
+
+def test_a_multi_platform_answer_has_no_photos_and_no_hoteldo_quotation_but_still_gives_the_text_for_the_client(conn, who):
+    tenant, person, _ = who
+    set_link(conn, tenant, "HOTEL DO", f"https://{HOST}/")
+    payload = {**package_payload(), "others": {"Xiinbal": _xiinbal_payload()}}
+    for hotel in payload["hotels"]:
+        hotel["photos"] = ["e81ca247-946d-48da-aa49-7f2973ddbf35"]
+    job_id, token = portal_quotes.create_job(conn, tenant, person, package_request())
+    portal_quotes.receive_result(conn, job_id, token, payload)
+    assert [m for m in outbox(conn, tenant, person) if not isinstance(m, str)] == []                                         # no attachments: the answer is text only
+    assert portal_packages.quote_request(conn, tenant, person, 1) == (None, "multi")                                         # nothing to quote ahead and no buttons
+    tools = tools_for(conn, who)
+    assert "error" in tools.hoteldo_quote_link(1) and tools.verbatim == []                                                  # the model is told there is no HotelDO link
+    out = tools.package_text_for_client(1)
+    assert out["sent_to_the_person"] and "/q/" not in tools.verbatim[0]["body"] and "Hola, esta es la opción de paquete" in tools.verbatim[0]["body"]
+
+
+def test_hotel_only_answers_of_several_platforms_are_ranked_together_too():
+    hotels = [{**card("Uno", stars=4, price=9000.0), "commission_amount": 900.0}, {**card("Dos", stars=4, price=9500.0), "commission_amount": 800.0}]
+    other = {"ok": True, "hotels": [{**card("UNO", stars=4, price=8200.0), "commission_amount": 700.0}, {**card("Tres", stars=4, price=8800.0), "commission_amount": 600.0}], "flight": []}
+    result = portal_quotes.clean_result({"ok": True, "hotels": hotels, "flight": [], "others": {"Travel Inn": other}}, "hotels")
+    picks = portal_packages.curate_hotels(request_for(), result)
+    assert [p["hotel"]["hotel_name"] for p in picks][:1] == ["UNO"] and picks[0]["source"] == "Travel Inn" and picks[0]["also_in"][0][0] == "HotelDO"   # «Uno» and «UNO» are the same hotel
+    assert len({portal_packages.hid(p) for p in picks}) == len(picks) == 3
+    assert "📍 Travel Inn" in portal_packages.render_curated_hotels(request_for(), result, picks)
