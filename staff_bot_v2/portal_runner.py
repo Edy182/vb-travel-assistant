@@ -234,9 +234,16 @@ class Runner:
         if mode == "flights":
             self.wait_path("/shop/flights/results/")
             self.inject()
-            out = self.call("(f) => VoyagePage.waitAndExtractFlights(40000, { expect: '^/shop/flights/results/', filters: f })", request.get("portal_query") or {})
+            read = "(f) => VoyagePage.waitAndExtractFlights(40000, { expect: '^/shop/flights/results/', filters: f })"
+            out = self.call(read, request.get("portal_query") or {})
             if not out.get("ok"):
                 return {"ok": False, "reason": out.get("reason") if out.get("reason") in ("challenge", "wrong_page", "no_results") else "error"}
+            # The first ten are the cheapest, and the cheapest leave and return at night: the page's «Horarios» sliders are narrowed to the hours of `flight_hours` and the list is read again (as in the package
+            # picker). If the narrowed list is empty or cannot be read, the first one stays: `portal_flights` offers what exists. NOT verified on the live flight-only page (the markup is assumed to be the picker's).
+            if any(self.set_time_windows().values()):
+                again = self.call(read, request.get("portal_query") or {})
+                if again.get("ok") and again.get("flights"):
+                    out = again
             self._fares(out["flights"], request)
             return {"ok": True, "hotels": [], "flight": [], "flights": out["flights"]}
         self.wait_path("/accommodations/results/")

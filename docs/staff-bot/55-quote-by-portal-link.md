@@ -774,6 +774,23 @@ flight). The hotels are the first ~20 cards of a price-sorted list and the fligh
 - Not done yet (named): the airports question before searching (a change to the agent's instructions: needs the conversation evals re-recorded, about $0.38, which Edgar approved), hotels that are not the cheapest 20, the
   «commission» label choosing the most expensive resort, reading 20 flights (two slices of hours), Los Cabos failing with `wrong_page`.
 
+## Five packages, never fewer than three, and discomfort that scales with the price (Edgar, 2026-11-02)
+
+Edgar: 3 packages seemed too few, and sometimes there were 2. Why 2: a package that wins several labels (the cheapest is also the best) is shown ONCE with every label, so the answer shrank. Now `curate` fills the
+answer with the next best hotels, each different, up to `PACKAGES_SHOWN = 5`, labelled «Otra buena opción»; with fewer hotels than that it shows what exists. What the search engines do (read 2026-11-02: Google Flights,
+Skyscanner and Kayak blend price with duration, stops and airport changes, and Kayak's weights depend on each search; the agents' systems show 5 to 10 options and the lowest fare as a baseline): none publishes numbers.
+
+The fixed pesos of «la mejor opción» (200 for a schedule) weighed nothing next to the price gap between two flights, so they became SHARES of the package's total (`STOP_SHARE` 12 % per stop, `AIRPORT_SHARE` 8 %,
+`SCHEDULE_SHARE` 5 % per leg outside Gisela's rule, `NO_FREE_CANCELLATION_SHARE` 5 %, `RATING_BONUS_SHARE` 3 % per point above 8.0): at about $5,000 per person they equal the old pesos, and they grow with the price.
+HEURISTICS, set by the author, to adjust with the franchises' feedback. The hotel-only answer keeps its three hotels and its pesos.
+
+Not done (named): the quotations made ahead and the buttons stay at the first THREE packages (WhatsApp's limit of three buttons; `portal_prefetch.TOP`): packages 4 and 5 are quoted when asked, and that path still uses the
+extension's one-tap link. Five packages with up to five photos each is up to 25 pictures: the photos still need a decision (a collage per hotel was proposed).
+
+**Same five for hotel-only and flight-only (Edgar, 2026-11-02, «¿por default?»: yes, by default and for the three kinds of search).** `curate_hotels` fills up to `PACKAGES_SHOWN` hotels (label «Otra buena opción»,
+next best by the same adjusted price); `portal_flights.curate` completes to `FLIGHTS_SHOWN = 5` with the next cheapest. The flight-only answer now also drops the flights outside `flight_hours` when others exist (it
+used to show the 10 cheapest, red-eyes included). The flight-only search also drives the hour sliders now (`Runner.search`, mode flights: read, narrow, read again; if the narrowed list is empty the first one stays). NOT verified on the live flight-only page: the markup of its sliders is assumed to be the picker's, and the test uses a fake page; the first live flight-only search will say.
+
 ## What the person is told (Edgar, 2026-11-02)
 
 Seen in Edgar's chat: «Estoy buscando en HotelDO…» and, a minute later, «necesito tu sesión… abre este enlace», then «Guardé tu sesión… ya estoy buscando». Two faults: it said it was searching before anyone knew
