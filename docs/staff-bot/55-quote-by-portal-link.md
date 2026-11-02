@@ -773,3 +773,11 @@ flight). The hotels are the first ~20 cards of a price-sorted list and the fligh
   measure the others against it. A page without the sliders is left as it is. In the quotation walk the sliders are used only when the package's flight is not found in the hotel's own picker.
 - Not done yet (named): the airports question before searching (a change to the agent's instructions: needs the conversation evals re-recorded, about $0.38, which Edgar approved), hotels that are not the cheapest 20, the
   «commission» label choosing the most expensive resort, reading 20 flights (two slices of hours), Los Cabos failing with `wrong_page`.
+
+## What the person is told (Edgar, 2026-11-02)
+
+Seen in Edgar's chat: «Estoy buscando en HotelDO…» and, a minute later, «necesito tu sesión… abre este enlace», then «Guardé tu sesión… ya estoy buscando». Two faults: it said it was searching before anyone knew
+whether the portal still accepted the login (the check happens in the server's browser, after the tool has answered), and it talked about «sesión», which the person does not care about. The turn cannot be silent (an
+agent turn with no message of its own is answered by the fixed steps), so the first message only PROMISES («Voy a buscar en HotelDO y te mando las opciones en cuanto las tenga»), the link says «Para buscar abre este
+enlace, con HotelDO iniciado:», and once it is opened the person reads «Listo, ya estoy buscando.». The page that the extension shows after the hand-over still says «tu sesión quedó guardada» (changing it means a new
+signed extension).
