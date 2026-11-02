@@ -131,7 +131,7 @@ def test_the_tool_searches_by_itself_with_a_saved_session_and_otherwise_sends_th
     _save_session(conn, who, monkeypatch)
     tools = tools_for(conn, who)
     out = tools.request_portal_quote("hotels", "Cancún", "2026-12-12", "2026-12-18", 2)
-    assert out["sent_to_the_person"] and "/q/" not in tools.verbatim[0]["body"] and "Estoy buscando" in tools.verbatim[0]["body"] and len(started) == 1
+    assert out["sent_to_the_person"] and "/q/" not in tools.verbatim[0]["body"] and "Voy a buscar" in tools.verbatim[0]["body"] and "sesión" not in tools.verbatim[0]["body"] and len(started) == 1
     assert started[0][3:5] == (tenant, person)                                                    # the background run gets the person's own ids
 
 
@@ -146,7 +146,7 @@ def test_a_search_that_waited_for_the_session_starts_by_itself_once_when_it_arri
     starter = lambda *a: started.append(a)   # noqa: E731
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # the session job has not been answered yet: nothing starts
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "cookies": [{"name": "sid", "value": "v", "domain": HOST, "path": "/", "secure": True, "httpOnly": True}]})
-    assert "Ya estoy buscando lo que pediste" in _said(conn, who)
+    assert "Listo, ya estoy buscando." in _said(conn, who) and "sesión" not in _said(conn, who)
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 1 and len(started) == 1
     assert started[0][2]["destination"] == pending["destination"] and started[0][2]["portal_host"] == HOST and started[0][3:5] == (tenant, person)
     assert portal_server_run.launch_pending(conn, ORIGIN, starter=starter) == 0                  # a second tick never runs it twice

@@ -790,3 +790,11 @@ extension's one-tap link. Five packages with up to five photos each is up to 25 
 **Same five for hotel-only and flight-only (Edgar, 2026-11-02, «¿por default?»: yes, by default and for the three kinds of search).** `curate_hotels` fills up to `PACKAGES_SHOWN` hotels (label «Otra buena opción»,
 next best by the same adjusted price); `portal_flights.curate` completes to `FLIGHTS_SHOWN = 5` with the next cheapest. The flight-only answer now also drops the flights outside `flight_hours` when others exist (it
 used to show the 10 cheapest, red-eyes included). The flight-only search also drives the hour sliders now (`Runner.search`, mode flights: read, narrow, read again; if the narrowed list is empty the first one stays). NOT verified on the live flight-only page: the markup of its sliders is assumed to be the picker's, and the test uses a fake page; the first live flight-only search will say.
+
+## What the person is told (Edgar, 2026-11-02)
+
+Seen in Edgar's chat: «Estoy buscando en HotelDO…» and, a minute later, «necesito tu sesión… abre este enlace», then «Guardé tu sesión… ya estoy buscando». Two faults: it said it was searching before anyone knew
+whether the portal still accepted the login (the check happens in the server's browser, after the tool has answered), and it talked about «sesión», which the person does not care about. The turn cannot be silent (an
+agent turn with no message of its own is answered by the fixed steps), so the first message only PROMISES («Voy a buscar en HotelDO y te mando las opciones en cuanto las tenga»), the link says «Para buscar abre este
+enlace, con HotelDO iniciado:», and once it is opened the person reads «Listo, ya estoy buscando.». The page that the extension shows after the hand-over still says «tu sesión quedó guardada» (changing it means a new
+signed extension).

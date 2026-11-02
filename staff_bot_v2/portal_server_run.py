@@ -57,7 +57,7 @@ def _decode(fragment: str) -> dict | None:
         return None
 
 
-ASK_FOR_SESSION = "Para buscar en HotelDO necesito tu sesión. Con HotelDO iniciado, abre este enlace y yo busco al terminar:"
+ASK_FOR_SESSION = "Para buscar abre este enlace, con HotelDO iniciado:"
 NOT_NOW = "No pude buscar en HotelDO ahora. Pídemelo otra vez en unos minutos."
 PENDING_KEYS_OUT = ("portal_host",)   # the host travels beside the pending search, not inside it
 
