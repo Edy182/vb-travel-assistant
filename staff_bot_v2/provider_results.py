@@ -101,6 +101,11 @@ def hotels_result(raw: dict, request: dict) -> dict:
     if package:
         first = next((r for r in raw["results"] if _legs(r.get("flight_details") or [])), None)
         payload["flight"] = _legs(first["flight_details"], choice[1] if choice else None) if first else []
+        same = lambda legs: [(l["from"], l["depart"], l["arrive"]) for l in legs]   # noqa: E731
+        known = next((r["flight_baggage"] for r in raw["results"] if r.get("flight_baggage") and first and same(_legs(r.get("flight_details") or [])) == same(payload["flight"])), None)
+        if known and len(known) == len(payload["flight"]):   # Travel Inn names the fare of each leg on its reservation review: the luggage is that fare's (the flight is the same for every hotel of the list; only read from a hotel that has THIS flight)
+            for leg, baggage in zip(payload["flight"], known):
+                leg["baggage"] = list(baggage)
     return pq.clean_result(payload, request["mode"])
 
 
@@ -162,7 +167,7 @@ def with_exact_commission(raw: dict, request: dict, read, *, rounds: int = 2) ->
         rows = []
         for r in raw.get("results") or []:
             got = exact.get(r.get("hotel_name")) or {}
-            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount", "photos")}})
+            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount", "photos", "flight_baggage")}})
         return {**raw, "results": rows}
 
     for _ in range(rounds):

@@ -2517,22 +2517,32 @@ def _tinn_read_package_commission(page, href, hotel_name, main_photo=None):
     from urllib.parse import urljoin
     detail = page.context.new_page()
     photos = []
+    flight_baggage = []
     try:
         detail.goto(urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
         photos = _tinn_photos(detail, main_photo)
         detail.get_by_text("Reservar", exact=True).first.click(timeout=30000)
         detail.wait_for_url("**/reservar/paquete/review**", timeout=40000)
+        try:   # the fare of each leg of the package's flight, named on this page: its luggage (`staff_bot_v2.travelinn_fares`)
+            from staff_bot_v2 import travelinn_fares
+            for _ in range(5):
+                flight_baggage = travelinn_fares.parse_review(detail.evaluate("document.body.innerText"))
+                if flight_baggage:
+                    break
+                time.sleep(1.5)
+        except Exception:
+            flight_baggage = []
         for _ in range(10):
             # The block is rendered by a custom element, <wc-commission>, INSIDE its shadow root: the page's text content does not have it (found on 2026-10-30, after the readers that looked at the text found nothing).
             text = detail.evaluate(r"() => { const h = document.querySelector('wc-commission'); return h && h.shadowRoot ? h.shadowRoot.textContent.replace(/\s+/g, ' ') : ''; }")
             pct = _tinn_commission_pct(text)
             if pct is not None:
-                return {"commission_pct": pct, "photos": photos}
+                return {"commission_pct": pct, "photos": photos, "flight_baggage": flight_baggage}
             time.sleep(2)
-        return {"photos": photos} if photos else None
+        return {"photos": photos, "flight_baggage": flight_baggage} if photos or flight_baggage else None
     except Exception as e:
         print(f"[TravelInn]   package commission of {hotel_name[:30]} not read: {e}")
-        return {"photos": photos} if photos else None
+        return {"photos": photos, "flight_baggage": flight_baggage} if photos or flight_baggage else None
     finally:
         try:
             detail.close()

@@ -54,7 +54,7 @@ def exact_commission_reader(request: dict):
     packages (or hotels) and puts what it read in their rows (`provider_results.with_exact_commission`). Xiinbal's package commission is not known until the summary is opened: without this it is 0."""
     def read_exact(results, read_one):
         _, exact = provider_results.with_exact_commission({"results": results}, request, read_one)
-        return [{**row, **{k: v for k, v in (exact.get(row.get("hotel_name")) or {}).items() if k in ("commission_pct", "commission_amount", "photos")}} for row in results]
+        return [{**row, **{k: v for k, v in (exact.get(row.get("hotel_name")) or {}).items() if k in ("commission_pct", "commission_amount", "photos", "flight_baggage")}} for row in results]
     return read_exact
 
 

@@ -227,3 +227,32 @@ def portal_platforms_filter_keeps_photos():
     raw = raw_of("provider_travelinn_paquete.json")
     rows = portal_platforms.exact_commission_reader(request)(raw["results"], lambda name: {"commission_pct": 12.0, "photos": ["https://img.cdnpth.com/media/x/1.jpg"]})
     return any(row.get("photos") == ["https://img.cdnpth.com/media/x/1.jpg"] for row in rows)
+
+
+# --- the luggage of a Travel Inn package's flight, from the fare named on its reservation review (2026-11-03)
+
+REVIEW_TEXT = ("Resumen de tu reservación\n¡Aprovecha esta oportunidad y congela esta tarifa!\nIda\nAeromexico - Light\n¿Qué incluye mi tarifa?\nMEX 06:01 CUN 09:43\n"
+               "Vuelta\nAeromexico - Light\n¿Qué incluye mi tarifa?\nCUN 12:22 MEX 14:05\nLos cambios en los boletos pueden ocasionar cargos extra.")
+
+
+def test_the_fare_named_on_the_review_is_the_luggage_and_a_fare_that_was_not_seen_claims_nothing():
+    from staff_bot_v2 import travelinn_fares
+    assert travelinn_fares.parse_review(REVIEW_TEXT) == [["Mochila"], ["Mochila"]]
+    assert travelinn_fares.parse_review(REVIEW_TEXT.replace("Light", "Basica")) == [["Mochila", "Equipaje de mano"]] * 2
+    assert travelinn_fares.parse_review("Volaris - Plus\n¿Qué incluye mi tarifa?\nVolaris - Zero\n¿Qué incluye mi tarifa?") == [["Mochila", "Equipaje de mano", "Equipaje documentado"], ["Mochila"]]
+    assert travelinn_fares.parse_review(REVIEW_TEXT.replace("Light", "Clasica")) == [[], []]            # not in the table: nothing is claimed
+    assert travelinn_fares.parse_review("") == [] and travelinn_fares.parse_review("Aeromexico - Light\n¿Qué incluye mi tarifa?") == []   # two fares or none
+
+
+def test_a_travel_inn_package_flight_has_the_luggage_of_its_fare_only_when_the_read_hotel_has_that_same_flight():
+    raw = raw_of("provider_travelinn_paquete.json")
+    request = request_for("packages")
+    plain = provider_results.hotels_result(raw, request)
+    assert plain["flight"] and plain["flight"][0]["baggage"] == []                                         # before: nothing was known
+    rows = [dict(r) for r in raw["results"]]
+    rows[1]["flight_baggage"] = [["Mochila", "Equipaje de mano"], ["Mochila"]]
+    known = provider_results.hotels_result({**raw, "results": rows}, request)
+    assert [leg["baggage"] for leg in known["flight"]] == [["Mochila", "Equipaje de mano"], ["Mochila"]]
+    rows[1]["flight_details"] = [{**d, "departure_time": "05:00"} for d in rows[1]["flight_details"]]       # a hotel with ANOTHER flight does not speak for this one
+    other = provider_results.hotels_result({**raw, "results": rows}, request)
+    assert other["flight"][0]["baggage"] == []
