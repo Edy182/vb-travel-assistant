@@ -133,13 +133,11 @@ def test_the_whole_pipeline_from_the_bots_tool_to_what_the_phone_receives(conn, 
     outbound.process_outbound_batch(tenant, person, batch, provider, conn)
     kinds = [kind for kind, _ in provider.sent]
     first_text = next(body["body"] for kind, body in provider.sent if kind == "text" and "Hoteles en" in body["body"])
-    assert kinds.index("text") < kinds.index("attachment") and kinds.count("attachment") == 5, kinds
+    assert kinds.index("text") < kinds.index("buttons") and kinds.count("attachment") == 0, kinds           # the pictures are not sent: the person asks for them with the button (2026-11-03)
     assert "Urban Hotel" in " ".join(b.get("body", "") for k, b in provider.sent if k == "text") and "Hoteles en Cancún" in first_text
     assert "extensión" not in " ".join(b.get("body", "") for k, b in provider.sent if k == "text").lower()      # no «actualiza tu extensión» for a current version
-    pictures = [body["url"] for kind, body in provider.sent if kind == "attachment"]
-    assert pictures == [f"https://media.staticontent.com/media/pictures/{i}/1200x800" for i in PHOTO_IDS[:5]]
-    last_texts = [i for i, (kind, _) in enumerate(provider.sent) if kind == "text"]
-    assert max(i for i, kind in enumerate(kinds) if kind == "attachment") < last_texts[-1]        # the closing line comes after the last picture
+    photo_buttons = [body["buttons"] for kind, body in provider.sent if kind == "buttons" and body["buttons"][0]["id"].startswith("ph:")]
+    assert len(photo_buttons) == 1 and photo_buttons[0][0]["label"] == "📷 Ver fotos"                  # «Ver fotos»: one collage per option when it is tapped
     assert kinds[-1] == "buttons" and [b["id"] for b in provider.sent[-1][1]["buttons"]] == ["hq:hotel:1"]   # the button of the quotation that was made, last
     # and the person taps it: the answer is the quotation, at once
     from staff_bot_v2 import portal_prefetch

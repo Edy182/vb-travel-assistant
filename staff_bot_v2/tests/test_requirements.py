@@ -10,7 +10,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 PACKAGE = os.path.join(ROOT, "staff_bot_v2")
 # import name -> the pip package that provides it
-PIP_NAME = {"psycopg": "psycopg", "psycopg2": "psycopg2-binary", "google": "google-genai", "yaml": "pyyaml"}
+PIP_NAME = {"PIL": "pillow", "psycopg": "psycopg", "psycopg2": "psycopg2-binary", "google": "google-genai", "yaml": "pyyaml"}
 # imported inside a function, for a provider production doesn't use (llm.py's OpenAI and Google adapters)
 LAZY_AND_UNUSED_IN_PRODUCTION = {"openai", "google"}
 # development or evaluation only: never imported by the service

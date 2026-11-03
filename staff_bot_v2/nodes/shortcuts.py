@@ -112,6 +112,10 @@ def _button(button_id: str, pending: PendingQuestionInfo | None, queue: list[dic
     if match:
         return Shortcut("quote_link", {"kind": match.group(1), "number": int(match.group(2))})
 
+    match = re.fullmatch(r"ph:(\d+)", button_id)   # «📷 Ver fotos» under the options of a search (document 55): the collages of its options, by code, no model
+    if match:
+        return Shortcut("photos", {"job": int(match.group(1))})
+
     match = re.fullmatch(r"upload:(\d+)", button_id)
     if match:
         return Shortcut("chat_uploaded", {"document_id": int(match.group(1))})

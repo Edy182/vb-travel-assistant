@@ -1601,23 +1601,61 @@ def test_only_the_ids_of_hoteldos_own_photos_are_kept_at_most_five_and_never_an_
     assert result_of(card("Dos", price=9000.0))["hotels"][0]["photos"] == []                  # a card without photos (an older extension)
 
 
-def test_each_option_is_its_own_text_followed_by_its_photos_in_order_between_a_heading_and_the_closing_line(conn, who):
-    """Edgar, 2026-10-31 (layout «A»): heading; option 1's text, its photos; option 2's text, its photos; option 3's; the closing line. Pictures have no caption (four in a row make an album on the phone)."""
+def _received_with_photos(conn, who):
     tenant, person, _ = who
     job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
     hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0, "photos": PHOTO_IDS[:2]}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0, "photos": PHOTO_IDS[:5]},
               {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0, "photos": PHOTO_IDS[1:4]}]
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    return job_id
+
+
+def test_the_answer_is_the_text_and_a_button_for_the_photos_and_no_picture_is_sent_until_it_is_tapped(conn, who):
+    """Edgar, 2026-11-03: «Ver fotos» and one collage per option instead of up to five loose photos each (they filled the phone's gallery)."""
+    tenant, person, _ = who
+    job_id = _received_with_photos(conn, who)
     with conn.cursor() as cur:
         cur.execute("SELECT type, body, sort_order FROM outbox WHERE tenant_id = %s AND vendedor_id = %s ORDER BY sort_order, id", (tenant, person))
         rows = cur.fetchall()
-    assert [r[0] for r in rows] == ["text", "text", "attachment", "attachment", "text", "attachment", "attachment", "attachment", "attachment", "attachment", "text", "attachment", "attachment", "attachment", "text"]
-    texts = [r[1]["body"] for r in rows if r[0] == "text"]
-    assert texts[0].startswith("*Hoteles en ") and texts[1].startswith("*1. ") and "Barato" in texts[1] and texts[2].startswith("*2. ") and "Medio" in texts[2] and texts[3].startswith("*3. ") and texts[4].startswith("Dime cuál hotel")
-    pictures = [r[1] for r in rows if r[0] == "attachment"]
-    assert [p["name"] for p in pictures] == ["1-1.jpg", "1-2.jpg", "2-1.jpg", "2-2.jpg", "2-3.jpg", "2-4.jpg", "2-5.jpg", "3-1.jpg", "3-2.jpg", "3-3.jpg"] and not any("caption" in p for p in pictures)
-    assert pictures[0]["url"] == f"https://media.staticontent.com/media/pictures/{PHOTO_IDS[0]}/1200x800"
-    assert [r[2] for r in rows] == sorted(r[2] for r in rows) and len({r[2] for r in rows}) == len(rows)    # one sort order each: the outbox sends them in this order
+    assert [r[0] for r in rows] == ["text", "buttons"]
+    assert rows[1][1]["buttons"] == [{"id": f"ph:{job_id}", "label": "📷 Ver fotos"}] and rows[0][1]["body"].startswith("*Hoteles en ")
+
+
+def test_a_tap_on_ver_fotos_sends_one_signed_collage_per_option_with_its_number_and_hotel_and_the_route_reads_the_photos_back_from_the_stored_result(conn, who, monkeypatch):
+    from staff_bot_v2 import photo_collage
+    monkeypatch.setenv("DOWNLOAD_LINK_SECRET", "a-long-enough-test-secret")
+    tenant, person, _ = who
+    job_id = _received_with_photos(conn, who)
+    sent = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)
+    assert [s["caption"] for s in sent] == ["1. Barato", "2. Medio", "3. Caro"] and all(s["url"].startswith(f"{BASE}/foto/") and s["url"].endswith(".jpg") for s in sent)
+    token = sent[1]["url"].rsplit("/", 1)[1][:-4]
+    assert photo_collage.read_photo_token(token) == (tenant, job_id, 2)
+    seen = {}
+    monkeypatch.setattr(photo_collage, "compose", lambda refs, **kw: seen.setdefault("refs", refs) and b"JPEG")
+    assert portal_quotes.collage_for(conn, tenant, job_id, 2) == b"JPEG" and seen["refs"] == PHOTO_IDS[:5]           # the second option's photos, from the stored result
+    assert portal_quotes.collage_for(conn, tenant + 1, job_id, 2) is None                                           # another franchise's token does not reach it
+    assert portal_quotes.collage_for(conn, tenant, job_id, 9) is None
+    assert portal_quotes.photos_reply(conn, tenant, person + 1000, job_id, BASE) is None                            # not that person's search
+    from datetime import datetime, timedelta, timezone
+    assert portal_quotes.photos_reply(conn, tenant, person, job_id, BASE, now=datetime.now(timezone.utc) + timedelta(hours=7)) is None   # older than six hours
+
+
+def test_the_collage_route_serves_the_picture_and_says_404_for_a_bad_token(conn, who, monkeypatch):
+    from staff_bot_v2 import photo_collage
+    from staff_bot_v2.storage import LocalDiskStorage
+    import tempfile
+    from staff_bot_v2.webhook import create_app
+    monkeypatch.setenv("DOWNLOAD_LINK_SECRET", "a-long-enough-test-secret")
+    monkeypatch.setattr(photo_collage, "compose", lambda refs, **kw: b"\xff\xd8JPEG")
+    tenant, person, _ = who
+    job_id = _received_with_photos(conn, who)
+    client = create_app(get_conn=lambda: conn, storage=LocalDiskStorage(tempfile.mkdtemp()), auth_token="twilio-test-auth-token", public_base_url=BASE).test_client()
+    path = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)[0]["url"].replace(BASE, "")
+    reply = client.get(path)
+    assert reply.status_code == 200 and reply.mimetype == "image/jpeg" and reply.get_data() == b"\xff\xd8JPEG" and "private" in reply.headers["Cache-Control"]
+    assert client.get("/foto/garbage.jpg").status_code == 404 and client.get(path.replace("/foto/", "/foto/x")).status_code == 404
+    monkeypatch.setattr(photo_collage, "compose", lambda refs, **kw: None)
+    assert client.get(path).status_code == 404                                                                       # no photo could be read
 
 
 def test_an_answer_whose_cards_carried_no_photos_is_the_one_text_as_before(conn, who):
@@ -1751,7 +1789,7 @@ def test_the_short_link_of_a_session_job_opens_the_session_payload_the_extension
     assert raw["mode"] == "session" and raw["job"] == job_id and raw["callback"] == f"{BASE}/api/portal-quotes/{job_id}/results"
 
 
-def test_two_options_that_are_the_same_hotel_send_its_photos_once(conn, who):
+def test_two_options_that_are_the_same_hotel_get_its_collage_once(conn, who):
     """Edgar's package of 2026-11-01: options 1 and 2 were The Grand Oasis with other flights and its photos came twice."""
     request = package_request()
     cards = [{**card("Uno", stars=5, price=5000.0, basis="per_person"), "commission_amount": 300.0, "photos": PHOTO_IDS[:3]}]
@@ -1760,9 +1798,18 @@ def test_two_options_that_are_the_same_hotel_send_its_photos_once(conn, who):
     doubled = [picks[0], {**picks[0]}]                                                           # the same hotel twice: another option with another flight
     from unittest import mock
     with mock.patch.object(portal_packages, "curate", return_value=doubled):
-        sequence = portal_quotes.answer_with_photos(request, result)
-    urls = [b["url"] for kind, b in sequence if kind == "attachment"]
-    assert len(urls) == 3 and len(set(urls)) == 3 and sum(kind == "text" for kind, _ in sequence) == 4      # heading, two options' texts, closing: the photos once
+        sets = portal_quotes.photo_sets(request, result)
+    assert [(s["number"], s["name"], len(s["refs"])) for s in sets] == [(1, "Uno", 3)]
+
+
+def test_the_photos_of_the_other_portals_are_kept_only_when_they_match_their_hosts_and_are_sized_for_the_collage():
+    xiinbal = "https://cdn.travelconline.com/images/fit-in/2000x0/filters:quality(75):strip_metadata():format(webp)/https%3A%2F%2Fstatic-images.webbeds.com%2F0%2Fimage%2F71880b0f-73c8-427f-9723-2d9ccc510d7e.jpg"
+    tinn_main = "https://img.cdnpth.com/media/319888/3a3d4529-d25b-45a1-bc1a-5557d55b7bdc_main.jpg?tx=g_auto,w_255,h_227,c_fill"
+    tinn_room = "https://img.cdnpth.com/media/6rIYUNK-7sXTQzGar5Knnfzni9o=/720x480/04/43/29/04432906.jpg"
+    dirty = [xiinbal, tinn_main, tinn_room, "https://evil.example/x.jpg", "http://img.cdnpth.com/media/x.jpg", "https://img.cdnpth.com.evil.example/media/x.jpg", PHOTO_IDS[0],
+             "https://cdn.travelconline.com/images/fit-in/2000x0/filters:quality(75):strip_metadata():format(webp)/https%3A%2F%2Fevil.example%2Fx.jpg"]
+    kept = result_of({**card("Uno", price=9000.0), "photos": dirty})["hotels"][0]["photos"]
+    assert kept == [xiinbal.replace("2000x0", "900x0"), tinn_main.split("?")[0] + "?tx=g_auto,w_900,h_600,c_fill", tinn_room, PHOTO_IDS[0]]
 
 
 def test_the_three_packages_are_three_different_hotels_even_when_one_hotel_wins_two_labels_with_other_flights():
@@ -1878,3 +1925,25 @@ def test_hotel_only_answers_of_several_platforms_are_ranked_together_too():
     assert [p["hotel"]["hotel_name"] for p in picks][:1] == ["UNO"] and picks[0]["source"] == "Travel Inn" and picks[0]["also_in"][0][0] == "HotelDO"   # «Uno» and «UNO» are the same hotel
     assert len({portal_packages.hid(p) for p in picks}) == len(picks) == 3
     assert "📍 Travel Inn" in portal_packages.render_curated_hotels(request_for(), result, picks)
+
+
+# --- «📷 Ver fotos» (Edgar, 2026-11-03)
+
+def test_the_photos_button_is_a_shortcut_with_the_search_it_belongs_to():
+    from staff_bot_v2.nodes.shortcuts import Shortcut, resolve_shortcut
+    tap = lambda button: resolve_shortcut(text="", button_id=button, pending=None, queue=[], has_files=False)   # noqa: E731
+    assert tap("ph:42") == Shortcut("photos", {"job": 42}) and tap("ph:x").route == "stale_button" and tap("ph:").route == "stale_button"
+
+
+def test_a_tap_on_ver_fotos_goes_through_the_whole_turn_with_no_model_and_sends_the_collages_then_a_line(scene, conn, monkeypatch):   # noqa: F811
+    from staff_bot_v2.tests.test_turn import bodies
+    monkeypatch.setenv("DOWNLOAD_LINK_SECRET", "a-long-enough-test-secret")
+    stale = bodies(scene.say(button="ph:999999"))
+    assert stale and portal_prefetch.STALE_BUTTON in stale[0] and scene.model.calls == 0                                   # no such search
+    job_id = _received_with_photos(conn, (scene.tenant, scene.person, None))
+    answer = bodies(scene.say(button=f"ph:{job_id}"))
+    assert answer[-1] == "Esas son las fotos de las opciones." and answer[:-1] == ["", "", ""] and scene.model.calls == 0   # three pictures (no text of their own), then the line
+    with conn.cursor() as cur:
+        cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'attachment' ORDER BY sort_order, id", (scene.tenant, scene.person))
+        pictures = [r[0] for r in cur.fetchall()]
+    assert [p["caption"] for p in pictures] == ["1. Barato", "2. Medio", "3. Caro"] and all("/foto/" in p["url"] for p in pictures)

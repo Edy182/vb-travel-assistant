@@ -2445,40 +2445,64 @@ def _tinn_commission_pct(text):
     return float(m.group(1).replace(",", ".")) if m else None
 
 
+TINN_PHOTOS_JS = r"""() => Array.from(document.images).filter((i) => i.naturalWidth >= 300 && /img\.cdnpth\.com\/media\//.test(i.currentSrc || i.src)).map((i) => i.currentSrc || i.src)"""
+
+
+def _tinn_photos(detail, main_photo):
+    """The photos of a hotel (or package) of Travel Inn: the card's own picture (the only one the list carries) and the pictures of the rooms on the hotel's page (read on 2026-11-03: there is no gallery in the page
+    before it is opened). Addresses only; `staff_bot_v2.photo_collage` checks and sizes them. Never raises."""
+    photos = [main_photo] if main_photo else []
+    try:
+        for _ in range(6):
+            found = [src for src in detail.evaluate(TINN_PHOTOS_JS) if src not in photos]
+            if found:
+                photos += found
+                break
+            time.sleep(1.5)
+    except Exception:
+        pass
+    return photos[:5]
+
+
 def _tinn_read_commission(page, hotel_name):
     """The exact commission of a hotel of the results list: its page opens in a new tab, «Reservar ahora» of its first rate leads to the reservation details (read on 2026-10-30; nothing is paid or confirmed there: the
     next step, «Continuar reservación», is never pressed), and the commission block, which is in the DOM but not visible, gives the percentage. The same for every rate of the hotel. `{"commission_pct": p}` or None."""
     link = None
     package_href = None
+    main_photo = None
     for card in page.query_selector_all("article.hotelCard, .hotel-item"):
         name = card.query_selector(".hotelCard__name-link .ds-link__content, .hotelCard__name-link, .hotNam a, .hotNam, h2 a")
         if name and name.inner_text().strip() == hotel_name:
+            picture = card.query_selector(".hotelCard__carousel--slide img")
+            main_photo = picture.get_attribute("src") if picture else None
             link = next((a for a in card.query_selector_all("a, button") if (a.inner_text() or "").strip().lower() == "ver hotel"), None)
             if link is None:   # a package's card: «Elegir» leads to the package's rooms (same address in the same tab: it is opened in a tab of its own)
                 anchor = card.query_selector("a[href^='/paquete/']")
                 package_href = anchor.get_attribute("href") if anchor else None
             break
     if package_href:
-        return _tinn_read_package_commission(page, package_href, hotel_name)
+        return _tinn_read_package_commission(page, package_href, hotel_name, main_photo)
     if link is None:
         return None
+    from urllib.parse import urljoin
     detail = None
+    photos = []
     try:
-        with page.context.expect_page(timeout=20000) as opened:
-            link.click()
-        detail = opened.value
-        detail.wait_for_load_state("domcontentloaded", timeout=30000)
+        # The hotel's page is opened by its address in a tab of our own, like the package's: the click on «Ver hotel» opened no tab in Steel (2026-11-03), so the commission was never read that way.
+        detail = page.context.new_page()
+        detail.goto(urljoin(page.url, link.get_attribute("href")), wait_until="domcontentloaded", timeout=60000)
+        photos = _tinn_photos(detail, main_photo)
         detail.get_by_role("button", name="Reservar ahora").first.click(timeout=30000)
         detail.wait_for_url("**/reservar/**", timeout=30000)
         for _ in range(10):
             pct = _tinn_commission_pct(detail.evaluate(r"() => document.body.textContent.replace(/\s+/g, ' ')"))
             if pct is not None:
-                return {"commission_pct": pct}
+                return {"commission_pct": pct, "photos": photos}
             time.sleep(1.5)
-        return None
+        return {"photos": photos} if photos else None
     except Exception as e:
         print(f"[TravelInn]   commission of {hotel_name[:30]} not read: {e}")
-        return None
+        return {"photos": photos} if photos else None
     finally:
         if detail is not None:
             try:
@@ -2487,13 +2511,15 @@ def _tinn_read_commission(page, hotel_name):
                 pass
 
 
-def _tinn_read_package_commission(page, href, hotel_name):
+def _tinn_read_package_commission(page, href, hotel_name, main_photo=None):
     """The commission of a PACKAGE's hotel: the package's rooms open in a tab of their own, «Reservar» of the first leads to `/reservar/paquete/review`, and its «Sección Agencia» (open by default; Edgar showed it on 2026-10-30)
     has the block «Revisa el pago de comisiones» with the hotel's row (the flight's is 0 %). «Continuar reservación», the next step, is never pressed. `{"commission_pct": p}` or None."""
     from urllib.parse import urljoin
     detail = page.context.new_page()
+    photos = []
     try:
         detail.goto(urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
+        photos = _tinn_photos(detail, main_photo)
         detail.get_by_text("Reservar", exact=True).first.click(timeout=30000)
         detail.wait_for_url("**/reservar/paquete/review**", timeout=40000)
         for _ in range(10):
@@ -2501,12 +2527,12 @@ def _tinn_read_package_commission(page, href, hotel_name):
             text = detail.evaluate(r"() => { const h = document.querySelector('wc-commission'); return h && h.shadowRoot ? h.shadowRoot.textContent.replace(/\s+/g, ' ') : ''; }")
             pct = _tinn_commission_pct(text)
             if pct is not None:
-                return {"commission_pct": pct}
+                return {"commission_pct": pct, "photos": photos}
             time.sleep(2)
-        return None
+        return {"photos": photos} if photos else None
     except Exception as e:
         print(f"[TravelInn]   package commission of {hotel_name[:30]} not read: {e}")
-        return None
+        return {"photos": photos} if photos else None
     finally:
         try:
             detail.close()

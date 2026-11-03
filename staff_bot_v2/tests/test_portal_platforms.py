@@ -89,15 +89,14 @@ def test_xiinbal_gets_a_second_try_when_its_page_reloads_in_the_middle_of_the_se
     assert portal_platforms.search("Travel Inn", request_for("packages"), scraper=flaky, seconds=60) is None and len(calls) == 1      # no second try for the others
 
 
-def test_a_search_made_in_several_platforms_has_no_pictures_and_no_hoteldo_links_even_when_only_hoteldos_answer_came_back():
+def test_a_search_made_in_several_platforms_keeps_the_photos_of_each_option_and_has_no_hoteldo_links_even_when_only_hoteldos_answer_came_back():
     request = request_for("packages")
     payload = {"ok": True, "hotels": [{"hotel_name": "Solo HotelDO", "stars": 4, "rating": "8.5", "board": "Todo Incluido", "price_client": 9000.0, "price_base": 7500.0, "commission_amount": 1500.0, "price_currency": "MXN",
                                        "price_basis": "per_person", "taxes_included": True, "free_cancellation": True, "sponsored": False, "photos": ["e81ca247-946d-48da-aa49-7f2973ddbf35"]}], "flight": []}
-    alone = portal_quotes.clean_result(payload, "packages")
-    assert portal_quotes.answer_with_photos(request, alone) is not None or portal_packages.curate(request, alone) is None      # (a single platform keeps its pictures when there is a flight to price)
     multi = portal_quotes.clean_result({**payload, "multi": True}, "packages")
     assert multi["multi"] is True and portal_packages.is_multi(multi) and "others" not in multi
-    assert portal_quotes.answer_with_photos(request, multi) is None
+    if portal_packages.curate(request, multi):   # (a package needs a flight to be priced; the photos follow the option wherever it came from)
+        assert [s["name"] for s in portal_quotes.photo_sets(request, multi)] == ["Solo HotelDO"]
 
 
 def test_a_platform_that_fails_fast_is_searched_again_and_one_that_never_answers_is_named_as_missing():

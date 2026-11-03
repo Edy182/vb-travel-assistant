@@ -32,3 +32,5 @@ cryptography>=43
 playwright>=1.45
 # browser_agent.py (the Travel Inn scraper, run from the worker by portal_platforms) calls load_dotenv() at import
 python-dotenv
+# photo_collage.py: the four photos of an option as one picture (the web service composes it when Twilio fetches it)
+pillow>=10.3
