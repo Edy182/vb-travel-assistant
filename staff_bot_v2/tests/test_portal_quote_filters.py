@@ -176,7 +176,7 @@ def test_the_latest_result_can_be_filtered_again_without_searching(conn, who):
     text, _ = portal_quotes.refine_latest(conn, tenant, person, {"min_stars": 5})
     assert "Cinco" in text and "Tres" not in text.replace("Tres estrellas", "") and "De 2 opciones, 1 cumplen" in text
     both, _ = portal_quotes.refine_latest(conn, tenant, person, {})                                             # the filters REPLACE the earlier ones: none shows everything
-    assert "🏨 Tres" in both and "Filtros" not in both                                                           # no commission anywhere and one hotel is both the cheapest and the best: only it is shown
+    assert "*1. Tres*" in both and "Filtros" not in both                                                           # no commission anywhere and one hotel is both the cheapest and the best: only it is shown
     assert portal_quotes.refine_latest(conn, tenant, person, {}, now=datetime.now(timezone.utc) + timedelta(hours=7)) == (None, None)   # too old: the prices have moved
 
 
@@ -383,8 +383,8 @@ def test_a_flight_result_is_rebuilt_and_written_cheapest_first_with_the_price_of
     portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": [], "flight": [], "flights": [flight_option(9000.0, "Viva"), flight_option()]})
     text = outbox(conn, tenant, person)[0]
     assert "opciones de vuelo de Ciudad de Mexico a Cancún" in text and text.index("Aeroméxico") < text.index("Viva")
-    assert "*1. La más barata y la más cómoda y la mejor opción*" in text and "*2. Otra opción*\n💰 $9,000 MXN en total\n✈️ Viva, vuelo directo" in text                 # one flight wins all three labels: the next cheapest completes the message
-    assert "💰 $6,687 MXN en total\n✈️ Aeroméxico, vuelo directo\nIda jue 12: de 8:05 pm a 11:38 pm\nVuelta mar 17:" in text and "🎒 Solo mochila" in text
+    assert "*1. La más barata y la más cómoda y la mejor opción*" in text and "*2. Otra opción*\n\n💰 *$9,000 MXN* en total\n\n✈️ *Viva*, vuelo directo" in text                 # one flight wins all three labels: the next cheapest completes the message
+    assert "💰 *$6,687 MXN* en total\n\n✈️ *Aeroméxico*, vuelo directo\n> Ida jue 12: de 8:05 pm a 11:38 pm\n> Vuelta mar 17:" in text and "🎒 Solo mochila" in text
     assert "→" not in text and "·" not in text and "Los boletos de avión no son reembolsables." in text                  # phrases, not arrows or dots
 
 
@@ -694,15 +694,15 @@ def test_a_package_search_is_answered_with_three_finished_packages_in_one_messag
     tenant, person, _ = who
     received_package(conn, who)
     messages = outbox(conn, tenant, person)
-    assert len(messages) == 1 and messages[0].startswith("*Paquetes para Cancún*\n12 al 17 de noviembre de 2026 (5 noches, 2 adultos)")
+    assert len(messages) == 1 and messages[0].startswith("*Paquetes para Cancún*\n12 al 17 de noviembre de 2026 · 5 noches · 2 adultos")
     text = messages[0]
     # Barato + the reference flight: 9,918. Medio + Viva: 5,112 x 2 + 638 = 10,862 and the lowest once the discomforts are priced (the reference flight comes back to another airport, arrives late and the cheapest hotel has no free
     # cancellation). Caro leaves the most commission (700 x 2) with the better of its two flights.
-    assert "*1. La más barata*\nEs la de menor precio.\n💰 $9,918 en total\n🏨 Barato, 2 estrellas\nCalificación 8.0\n✈️ Aeroméxico, vuelo directo\nIda jue 12: de 1:30 pm a 4:56 pm\nVuelta mar 17: de 8:30 am a 10:04 am" in text
+    assert "*1. Barato*\n_La más barata_\n\n💰 *$9,918* en total\n🏨 2★ · Calificación 8.0\n\n✈️ *Aeroméxico* · vuelo directo\n> Ida jue 12 · 1:30 pm → 4:56 pm\n> Vuelta mar 17 · 8:30 am → 10:04 am" in text
     assert "Ojo: sale de AIFA, Ciudad de México y regresa a Ciudad de México" in text
-    assert "*2. La mejor opción*\nEl mejor equilibrio entre precio y comodidad: vuelo directo y cancelación gratis.\n💰 $10,862 en total\n🏨 Medio, 3 estrellas, todo incluido\nCalificación 8.0 y cancelación gratis" in text and "✈️ Viva, vuelo directo" in text
-    assert "*3. La que más te deja*\nEs la que deja más comisión.\n💰 $12,638 en total" in text and "🧾 Comisión $1,400" in text and "🧾 Comisión $806" in text
-    assert "·" not in text and "→" not in text and text.rstrip().endswith("Precios vigentes hoy; se confirman al reservar.")
+    assert "*2. Medio*\n_La mejor opción_\n\n💰 *$10,862* en total\n🏨 3★ · todo incluido · Calificación 8.0 · Cancelación gratis" in text and "✈️ *Viva* · vuelo directo" in text
+    assert "_La que más te deja_\n\n💰 *$12,638* en total" in text and "🧾 Comisión *$1,400*" in text and "🧾 Comisión *$806*" in text
+    assert text.rstrip().endswith("Precios vigentes hoy; se confirman al reservar.")   # (the agent's message uses dots and arrows since 2026-11-03: Edgar asked for it to be read in seconds; the one forwarded to the client keeps phrases)
 
 
 def test_a_package_that_wins_several_labels_is_shown_once_and_filters_apply_to_both_hotels_and_flights():
@@ -710,13 +710,13 @@ def test_a_package_that_wins_several_labels_is_shown_once_and_filters_apply_to_b
     one = portal_quotes.clean_result({"ok": True, "hotels": [{**card("Unico", basis="per_person"), "commission_amount": 500.0}], "flight": [reference_leg(), reference_leg("CUN", "NLU", "14:00", "15:20")]})
     picks = portal_packages.curate(request, one)
     assert len(picks) == 1 and picks[0]["labels"] == ["cheapest", "best", "commission"]
-    assert "*1. La más barata y la mejor opción y la que más te deja*" in portal_quotes.render_messages(request, one)[0]
+    assert "*1. Unico*\n_La más barata · La mejor opción · La que más te deja_" in portal_quotes.render_messages(request, one)[0]
     narrowed = portal_packages.curate(package_request(filters={"min_stars": 3, "max_stops": 0}), portal_quotes.clean_result(package_payload()))
     assert {p["hotel"]["hotel_name"] for p in narrowed} == {"Medio", "Caro"}                          # Barato (2 stars) is out; both flights are direct
     relaxed = portal_packages.curate(package_request(filters={"airlines": ["Iberia"]}), portal_quotes.clean_result(package_payload()))
     assert relaxed and all(p["relaxed"] for p in relaxed)                                        # no flight meets it: the three packages anyway, with the flights that exist, and the message says so
     text = portal_quotes.render_messages(package_request(filters={"airlines": ["Iberia"]}), portal_quotes.clean_result(package_payload()))
-    assert len(text) == 1 and "⚠️ Ningún vuelo del portal cumple lo que pediste (aerolínea: Iberia): estos paquetes usan los vuelos que sí hay." in text[0] and "*1. La más barata*" in text[0]
+    assert len(text) == 1 and "⚠️ Ningún vuelo del portal cumple lo que pediste (aerolínea: Iberia): estos paquetes usan los vuelos que sí hay." in text[0] and "_La más barata" in text[0]
 
 
 def test_a_package_priced_in_dollars_or_not_per_person_is_not_curated():
@@ -956,9 +956,9 @@ def test_a_flight_search_is_answered_with_the_cheapest_the_most_comfortable_and_
     assert len(messages) == 1
     text = messages[0]
     # penalties per person: the stop 750 + 400 of schedule, the late direct 400, the one with good hours 0. Adjusted for 2 adults: 6,300 / 5,800 / 9,000: the best is the late direct one.
-    assert "*1. La más barata*\nEs el menor precio.\n💰 $4,000 MXN en total\n✈️ Aeroméxico, 1 escala" in text or "*1. La más barata*\nEs el menor precio.\n💰 $4,000 MXN en total\n✈️ Aeroméxico, ida con 1 escala, vuelta directa" in text
-    assert "*2. La más cómoda*\nLa de menos molestias: vuelo directo, llegas temprano, regresas a buena hora y sale y regresa al mismo aeropuerto.\n💰 $9,000 MXN en total\n✈️ Viva, vuelo directo" in text
-    assert "*3. La mejor opción*\nEl mejor equilibrio entre precio y comodidad: vuelo directo y sale y regresa al mismo aeropuerto.\n💰 $5,000 MXN en total" in text
+    assert "*1. La más barata*\n_Es el menor precio._\n\n💰 *$4,000 MXN* en total\n\n✈️ *Aeroméxico*, 1 escala" in text or "*1. La más barata*\n_Es el menor precio._\n\n💰 *$4,000 MXN* en total\n\n✈️ *Aeroméxico*, ida con 1 escala, vuelta directa" in text
+    assert "*2. La más cómoda*\n_La de menos molestias: vuelo directo, llegas temprano, regresas a buena hora y sale y regresa al mismo aeropuerto._\n\n💰 *$9,000 MXN* en total\n\n✈️ *Viva*, vuelo directo" in text
+    assert "*3. La mejor opción*\n_El mejor equilibrio entre precio y comodidad: vuelo directo y sale y regresa al mismo aeropuerto._\n\n💰 *$5,000 MXN* en total" in text
     assert "·" not in text and "→" not in text and text.rstrip().endswith("Los boletos de avión no son reembolsables.") and "Dime el número" not in text
     prices = [portal_quotes.fares_request(conn, tenant, person, n)[0]["faresFor"]["price_total"] for n in (1, 2, 3)]
     assert prices == [4000.0, 9000.0, 5000.0] and portal_quotes.fares_request(conn, tenant, person, 4) == (None, "bad_option")   # the numbers of THAT message
@@ -1839,7 +1839,7 @@ def test_an_answer_is_never_just_one_or_two_packages_when_there_are_more_hotels_
     assert len(picks) == portal_packages.PACKAGES_SHOWN == 5 and len({p["hotel"]["hotel_name"] for p in picks}) == 5        # five different hotels
     assert picks[0]["labels"] == ["cheapest", "best", "commission"] and all(p["labels"] == ["also"] for p in picks[1:])    # the first wins everything; the others fill in, best first
     assert [p["hotel"]["hotel_name"] for p in picks[1:]] == ["H1", "H2", "H3", "H4"]
-    assert "*2. Otra buena opción*" in portal_quotes.render_messages(package_request(), result)[0]
+    assert "*2. H1*" in portal_quotes.render_messages(package_request(), result)[0]
     two = portal_quotes.clean_result({"ok": True, "hotels": _six_hotels()[:2], "flight": ref, "flight_options": [option_of(38621.0, *ref)], "base_hotel": "H0"})
     assert len(portal_packages.curate(package_request(), two)) == 2                                                      # only two hotels exist: two packages, not invented ones
 
@@ -1979,3 +1979,26 @@ def test_a_search_in_several_platforms_says_where_it_looked():
     assert portal_packages.searched_line(result) is None                                                       # only HotelDO answered: nothing to list
     result["others"] = {"Xiinbal": {"hotels": [1] * 15}, "Travel Inn": {"hotels": [1] * 12}}
     assert portal_packages.searched_line(result) == "Busqué en HotelDO (1 hoteles), Xiinbal (15) y Travel Inn (12)."
+
+
+# --- the compact layout of the agent's message (Edgar, 2026-11-03)
+
+def test_a_hotels_title_is_its_name_without_the_chain_the_collection_or_the_plan_and_never_longer_than_forty_six_characters():
+    from staff_bot_v2 import portal_format as fmt
+    assert fmt.short_name("Planet Hollywood Cancun Adult Scene by Royalton, An Autograph Collection All-Inclusive Resort - Adults Only") == "Planet Hollywood Cancun Adult Scene"
+    assert fmt.short_name("Emporio Cancún - with Optional All Inclusive") == "Emporio Cancún"
+    assert fmt.short_name("InterContinental Presidente Cancun Resort by IHG") == "InterContinental Presidente Cancun Resort"
+    assert fmt.short_name("Catalonia Grand Costa Mujeres All Inclusive") == "Catalonia Grand Costa Mujeres"
+    assert fmt.short_name("Riu Palace Costa Mujeres") == "Riu Palace Costa Mujeres" and fmt.short_name("Hotel X, Cancún") == "Hotel X, Cancún"      # a cut that would leave less than a name stays whole
+    assert len(fmt.short_name("Gran Hotel Extraordinariamente Largo Y Descriptivo De Cancún Zona Hotelera")) <= 47 and fmt.short_name("") == ""
+
+
+def test_an_option_is_four_groups_with_a_blank_line_between_them_and_the_flight_is_quoted():
+    request = package_request()
+    result = portal_quotes.clean_result({"ok": True, "hotels": [{**card("Uno", stars=5, price=5000.0, basis="per_person"), "commission_amount": 300.0}], "flight": [], "flight_options": [], "base_hotel": "Uno"})
+    legs = [{"airline": "Volaris", "from": "MEX", "to": "CUN", "depart": "10:45", "arrive": "13:57", "stops": "Directo", "days_later": 0, "baggage": ["Mochila"]},
+            {"airline": "Volaris", "from": "CUN", "to": "MEX", "depart": "15:20", "arrive": "16:45", "stops": "Directo", "days_later": 0, "baggage": ["Mochila"]}]
+    pick = {"hotel": result["hotels"][0], "legs": legs, "total": 10600, "adjusted": 10600, "commission": 600, "source": "Xiinbal", "labels": ["cheapest", "best"], "reasons": ["x"], "relaxed": False, "multi": True, "also_in": [("Travel Inn", 11000)]}
+    head, blocks, foot = portal_packages.curated_parts(request, result, [pick])
+    assert "\n".join(blocks[0]) == ("*1. Uno*\n_La más barata · La mejor opción_\n\n💰 *$10,600* en total\n🏨 5★ · todo incluido · Calificación 8.0 · Cancelación gratis\n\n"
+                                    "✈️ *Volaris* · vuelo directo\n> Ida jue 12 · 10:45 am → 1:57 pm\n> Vuelta mar 17 · 3:20 pm → 4:45 pm\n🎒 Solo mochila\n\n📍 Xiinbal · 🧾 Comisión *$600*\nTambién en Travel Inn por $11,000")

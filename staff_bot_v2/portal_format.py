@@ -216,6 +216,54 @@ def flight_lines(legs: list[dict], check_in: str | None = None, check_out: str |
     return lines
 
 
+_NAME_CUTS = (" by ", " - ", ", ", " (", " All Inclusive", " All-Inclusive")
+
+
+def short_name(name: str, limit: int = 46) -> str:
+    """A hotel's name for the title of an option (Edgar, 2026-11-03: it has to be read in seconds): the portals append the chain, the collection or the plan («… by Royalton, An Autograph Collection All-Inclusive Resort - Adults Only»);
+    the title keeps what comes before the first of those, when that is a name by itself (8+ characters), and cuts at a word when it is still longer than `limit`. The text for the client keeps the full name.
+    HEURISTIC, named: the separators are the ones seen in HotelDO, Xiinbal and Travel Inn; what would replace it: the portals' own short name, if they gave one."""
+    name = " ".join((name or "").split())
+    cut = len(name)
+    for separator in _NAME_CUTS:
+        at = name.find(separator)
+        if at >= 8:
+            cut = min(cut, at)
+    short = name[:cut].strip()
+    if len(short) > limit:
+        short = short[:limit].rsplit(" ", 1)[0].rstrip(" ,-") + "…"
+    return short or name
+
+
+def leg_compact(leg: dict, label: str, day: str | None = None) -> str:
+    """«Ida sáb 16 · 10:45 am → 1:57 pm» (+1 día when it lands the next day)."""
+    later = f" (+{leg['days_later']} día{'' if leg['days_later'] == 1 else 's'})" if leg.get("days_later") else ""
+    return f"{label}{' ' + day if day else ''} · {clock(leg['depart'])} → {clock(leg['arrive'])}{later}"
+
+
+def flight_block(legs: list[dict], check_in: str | None = None, check_out: str | None = None, *, origin: str | None = None, compact: bool = True) -> list[str]:
+    """A flight as the compact block of an option: the airline in bold with its stops, the legs quoted (WhatsApp draws a bar at their left, which groups them), and the luggage line below them. Empty without legs."""
+    if not legs:
+        return []
+    stops = stops_summary(legs)
+    lines = [f"✈️ *{airlines_of(legs)}*" + ((" · " if compact else ", ") + stops if stops else "")]   # `compact=False`: the message that is forwarded to the client keeps phrases, no dots or arrows (an earlier decision, tested)
+    for i, leg in enumerate(legs):
+        if len(legs) == 1:
+            label, day = "Vuelo", check_in
+        elif i == 0:
+            label, day = "Ida", check_in
+        elif i == 1:
+            label, day = "Vuelta", check_out
+        else:
+            label, day = f"Tramo {i + 1}", None
+        lines.append("> " + (leg_compact if compact else leg_line)(leg, label, day_label(day) if day else None))
+    lines += ["> " + note for note in airport_notes(legs, origin)]
+    lines += baggage_lines(legs)
+    if legs[0].get("fare_extra"):   # the flight is priced with a better fare to have the luggage on the whole trip (its dialog on the portal)
+        lines.append(f"⬆️ Con cambio de tarifa para llevar ese equipaje: +${round(legs[0]['fare_extra']):,} en el total.")
+    return lines
+
+
 def same_flight(legs_a: list[dict], legs_b: list[dict]) -> bool:
     key = lambda legs: [(leg["from"], leg["depart"], leg["to"], leg["arrive"]) for leg in legs]   # noqa: E731
     return bool(legs_a) and key(legs_a) == key(legs_b)
