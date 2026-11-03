@@ -68,3 +68,14 @@ def parse_review(text: str) -> list[list[str]]:
     """`[luggage of the outbound, luggage of the return]` from the text of the reservation review; [] when it does not name two fares."""
     found = _REVIEW_FARE.findall(text or "")
     return [baggage_of(a, f) for a, f in found[:2]] if len(found) >= 2 else []
+
+
+def cheapest_with(fares: list[dict], want: str | None) -> dict | None:
+    """The cheapest fare of a flight that has the luggage asked for (`want`: «carry_on» or «checked»): `{fare, extra_pp, baggage}` with the extra per person for the round trip and the luggage it includes (the labels HotelDO's legs
+    use); None when none has it or `want` is something else. A fare whose extra was not read is not a candidate."""
+    key = {"carry_on": "carry_on", "checked": "checked"}.get(want or "")
+    having = [f for f in fares if key and f.get(key) and f.get("extra_pp") is not None]
+    if not having:
+        return None
+    best = min(having, key=lambda f: f["extra_pp"])
+    return {"fare": best["name"], "extra_pp": best["extra_pp"], "baggage": [label for k, label in (("personal", _PERSONAL), ("carry_on", _CARRY), ("checked", _CHECKED)) if best.get(k)]}

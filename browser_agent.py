@@ -212,11 +212,63 @@ def _parse_combo_leg_text(text, direction):
     }
 
 
+PACKAGE_FARE = {"want": None, "flight": None, "done": False, "value": None}   # the fare of a package's flight with the luggage that was asked for: read ONCE per search (`_tinn_package_fare`)
+
+TINN_FARE_PANEL_JS = r"""() => { let best = null; for (const e of document.querySelectorAll('div, section, aside, ul')) { const t = e.innerText || ''; if ((t.match(/Ida y regreso por persona/g) || []).length >= 2 && (!best || t.length < best.innerText.length)) best = e; } return best ? best.innerText : ''; }"""
+TINN_FIND_CARD_JS = r"""([dep, arr, airline]) => { const cards = Array.from(document.querySelectorAll('article.flightCard, .ffflightGroup')); return cards.findIndex((c) => { const t = (c.innerText || '').toLowerCase(); return t.includes(dep) && t.includes(arr) && t.includes(airline); }); }"""
+
+
+def _tinn_package_fare(page, href):
+    """When luggage was asked for: the cheapest fare of the package's flight that has it, read once per search from the fares panel that opens when the flight is chosen on «Cambiar vuelo» (explored live on 2026-11-03: the
+    same panel as a flight-only search, with «Ida y regreso por persona + $ N» per fare). `{fare, extra_pp, baggage}` or None. Opened in a tab of its own; nothing is confirmed (no «Continuar»). Never raises."""
+    state = PACKAGE_FARE
+    if state["done"] or not state["want"] or not state["flight"]:
+        return state["value"]
+    state["done"] = True
+    ida = next((f for f in state["flight"] if f.get("direction") == "ida"), None)
+    if not ida or not ida.get("departure_time") or not ida.get("arrival_time"):
+        return None
+    from urllib.parse import urljoin
+    from staff_bot_v2 import travelinn_fares
+    detail = page.context.new_page()
+    try:
+        detail.goto(urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
+        time.sleep(4)
+        detail.get_by_text("Cambiar vuelo", exact=False).first.click(timeout=20000)
+        detail.wait_for_url("**/paquetes/vuelos**", timeout=30000)
+        for _ in range(10):
+            if detail.evaluate("() => document.querySelectorAll('article.flightCard, .ffflightGroup').length"):
+                break
+            time.sleep(1.5)
+        time.sleep(2)
+        airline = (ida.get("airline") or "").split(" - ")[0].strip().lower()
+        index = detail.evaluate(TINN_FIND_CARD_JS, [ida["departure_time"], ida["arrival_time"], airline])
+        if index < 0:
+            print("[TravelInn]   package flight not found in the flight list: fares not read", flush=True)
+            return None
+        card = detail.locator("article.flightCard, .ffflightGroup").nth(index)
+        card.scroll_into_view_if_needed()
+        card.click(timeout=15000)
+        time.sleep(5)
+        fares = travelinn_fares.parse(detail.evaluate(TINN_FARE_PANEL_JS))
+        state["value"] = travelinn_fares.cheapest_with(fares, state["want"])
+        print(f"[TravelInn]   package fares: {[(f['name'], f['extra_pp']) for f in fares]} -> {state['value']}", flush=True)
+    except Exception as e:
+        print(f"[TravelInn]   package fares not read: {str(e)[:100]}", flush=True)
+    finally:
+        try:
+            detail.close()
+        except Exception:
+            pass
+    return state["value"]
+
+
 def search_travelinn(quote_request, max_results=10, read_exact=None):
     """
     Search Travel Inn portal for hotel availability.
     Returns list of hotel options with pricing.
     """
+    PACKAGE_FARE.update(want=quote_request.get("equipaje"), flight=None, done=False, value=None)
     if not TRAVELINN_USER or not TRAVELINN_PASS:
         return {"results": [], "errors": ["TRAVELINN_USER and TRAVELINN_PASS not set"], "source": "travelinn"}
 
@@ -2518,6 +2570,7 @@ def _tinn_read_package_commission(page, href, hotel_name, main_photo=None):
     detail = page.context.new_page()
     photos = []
     flight_baggage = []
+    fare = _tinn_package_fare(page, href)   # only when luggage was asked for, and once per search
     try:
         detail.goto(urljoin(page.url, href), wait_until="domcontentloaded", timeout=60000)
         photos = _tinn_photos(detail, main_photo)
@@ -2537,12 +2590,12 @@ def _tinn_read_package_commission(page, href, hotel_name, main_photo=None):
             text = detail.evaluate(r"() => { const h = document.querySelector('wc-commission'); return h && h.shadowRoot ? h.shadowRoot.textContent.replace(/\s+/g, ' ') : ''; }")
             pct = _tinn_commission_pct(text)
             if pct is not None:
-                return {"commission_pct": pct, "photos": photos, "flight_baggage": flight_baggage}
+                return {"commission_pct": pct, "photos": photos, "flight_baggage": flight_baggage, "flight_fare": fare}
             time.sleep(2)
-        return {"photos": photos, "flight_baggage": flight_baggage} if photos or flight_baggage else None
+        return {"photos": photos, "flight_baggage": flight_baggage, "flight_fare": fare} if photos or flight_baggage or fare else None
     except Exception as e:
         print(f"[TravelInn]   package commission of {hotel_name[:30]} not read: {e}")
-        return {"photos": photos, "flight_baggage": flight_baggage} if photos or flight_baggage else None
+        return {"photos": photos, "flight_baggage": flight_baggage, "flight_fare": fare} if photos or flight_baggage or fare else None
     finally:
         try:
             detail.close()

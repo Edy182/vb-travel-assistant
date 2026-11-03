@@ -94,6 +94,11 @@ def hotels_result(raw: dict, request: dict) -> dict:
     package = request["mode"] == "packages"
     choice = fare_choice(raw.get("fares"), request) if package else None   # the fare family of the package's flight (Xiinbal): every hotel of the list shares the same flight
     extra = choice[0] if choice else 0.0
+    paid = None
+    if package and not choice and (request.get("filters") or {}).get("baggage") in ("carry_on", "checked"):
+        # Travel Inn: the fare of the package's flight that has the luggage asked for, read once from the flight list (`flight_fare`): the same upgrade for every hotel, per person for the round trip
+        paid = next((r["flight_fare"] for r in raw.get("results") or [] if isinstance(r.get("flight_fare"), dict) and isinstance(r["flight_fare"].get("extra_pp"), (int, float))), None)
+        extra = float(paid["extra_pp"]) if paid else 0.0
     hotels = [h for h in (_hotel(r, request, package=package, extra_pp=extra) for r in raw.get("results") or []) if h]
     payload = {"ok": bool(hotels), "hotels": hotels[:pq.MAX_HOTELS], "flight": []}
     if not hotels:
@@ -103,7 +108,10 @@ def hotels_result(raw: dict, request: dict) -> dict:
         payload["flight"] = _legs(first["flight_details"], choice[1] if choice else None) if first else []
         same = lambda legs: [(l["from"], l["depart"], l["arrive"]) for l in legs]   # noqa: E731
         known = next((r["flight_baggage"] for r in raw["results"] if r.get("flight_baggage") and first and same(_legs(r.get("flight_details") or [])) == same(payload["flight"])), None)
-        if known and len(known) == len(payload["flight"]):   # Travel Inn names the fare of each leg on its reservation review: the luggage is that fare's (the flight is the same for every hotel of the list; only read from a hotel that has THIS flight)
+        if paid and paid.get("baggage"):
+            for leg in payload["flight"]:
+                leg["baggage"] = list(paid["baggage"])   # the upgraded fare covers the round trip (the panel prices it «ida y regreso»)
+        elif known and len(known) == len(payload["flight"]):   # Travel Inn names the fare of each leg on its reservation review: the luggage is that fare's (the flight is the same for every hotel of the list; only read from a hotel that has THIS flight)
             for leg, baggage in zip(payload["flight"], known):
                 leg["baggage"] = list(baggage)
     return pq.clean_result(payload, request["mode"])
@@ -167,7 +175,7 @@ def with_exact_commission(raw: dict, request: dict, read, *, rounds: int = 2) ->
         rows = []
         for r in raw.get("results") or []:
             got = exact.get(r.get("hotel_name")) or {}
-            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount", "photos", "flight_baggage")}})
+            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount", "photos", "flight_baggage", "flight_fare")}})
         return {**raw, "results": rows}
 
     for _ in range(rounds):
