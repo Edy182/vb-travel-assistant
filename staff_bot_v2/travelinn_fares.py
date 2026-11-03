@@ -36,3 +36,46 @@ def parse(body: str) -> list[dict]:
         fares.append({"name": segment[:first.start()].strip(), "extra_pp": float(price.group(1).replace(",", "")),
                       "personal": bool(personal and _included(personal.group(1))), "carry_on": bool(carry_on and _included(carry_on.group(1))), "checked": bool(checked and _included(checked.group(1)))})
     return fares
+
+
+# ----------------------------------------------------------------------------- the fare of a PACKAGE's flight (reservation review page)
+# A package's flight is not chosen in a dialog: its fare is named on the reservation review («Aeromexico - Light» above «¿Qué incluye mi tarifa?», once per leg; read live on 2026-11-03, `window.__params` is not
+# needed). The luggage each fare includes is what the fares dialog of a flight-only search showed for the same airline (the table below). A fare that is not in the table says NOTHING about luggage (the leg stays
+# «sin confirmar»), never a guess. HEURISTIC, named: the table has the fares seen (Aeroméxico Light / Basica / Am plus basica, Volaris Zero / Basica / Plus); what would replace it: reading «¿Qué incluye mi tarifa?».
+_PERSONAL, _CARRY, _CHECKED = "Mochila", "Equipaje de mano", "Equipaje documentado"
+FARE_BAGGAGE = {
+    ("aeromexico", "light"): [_PERSONAL],
+    ("aeromexico", "basica"): [_PERSONAL, _CARRY],
+    ("aeromexico", "am plus basica"): [_PERSONAL, _CARRY],
+    ("volaris", "zero"): [_PERSONAL],
+    ("volaris", "basica"): [_PERSONAL, _CHECKED],
+    ("volaris", "plus"): [_PERSONAL, _CARRY, _CHECKED],
+}
+_REVIEW_FARE = re.compile(r"([^\n]{2,40}?)\s+-\s+([^\n]{2,30})\n\s*¿Qué incluye mi tarifa\?")
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+    return " ".join("".join(c for c in unicodedata.normalize("NFD", text or "") if unicodedata.category(c) != "Mn").lower().split())
+
+
+def baggage_of(airline: str, fare: str) -> list[str]:
+    """The luggage a fare includes, or [] when the pair is not one that was seen (nothing is claimed)."""
+    return list(FARE_BAGGAGE.get((_plain(airline), _plain(fare)), []))
+
+
+def parse_review(text: str) -> list[list[str]]:
+    """`[luggage of the outbound, luggage of the return]` from the text of the reservation review; [] when it does not name two fares."""
+    found = _REVIEW_FARE.findall(text or "")
+    return [baggage_of(a, f) for a, f in found[:2]] if len(found) >= 2 else []
+
+
+def cheapest_with(fares: list[dict], want: str | None) -> dict | None:
+    """The cheapest fare of a flight that has the luggage asked for (`want`: «carry_on» or «checked»): `{fare, extra_pp, baggage}` with the extra per person for the round trip and the luggage it includes (the labels HotelDO's legs
+    use); None when none has it or `want` is something else. A fare whose extra was not read is not a candidate."""
+    key = {"carry_on": "carry_on", "checked": "checked"}.get(want or "")
+    having = [f for f in fares if key and f.get(key) and f.get("extra_pp") is not None]
+    if not having:
+        return None
+    best = min(having, key=lambda f: f["extra_pp"])
+    return {"fare": best["name"], "extra_pp": best["extra_pp"], "baggage": [label for k, label in (("personal", _PERSONAL), ("carry_on", _CARRY), ("checked", _CHECKED)) if best.get(k)]}

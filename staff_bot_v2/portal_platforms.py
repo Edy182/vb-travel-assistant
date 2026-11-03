@@ -41,6 +41,8 @@ def legacy_request(request: dict) -> dict:
               "tipo": kind, "ciudad_salida": request.get("origin") or "", "preferencias": "ninguna", "nombre_cliente": "Voyage"}
     if filters.get("min_stars"):
         legacy["categoria_hotel"] = f"{filters['min_stars']} estrellas"
+    if filters.get("baggage") in ("carry_on", "checked"):
+        legacy["equipaje"] = filters["baggage"]   # Travel Inn's package flight is then changed to the cheapest fare that has it (`browser_agent._tinn_package_fare`)
     return legacy
 
 
@@ -53,8 +55,12 @@ def exact_commission_reader(request: dict):
     """The `read_exact` hook of the legacy scrapers: once they have their list, they hand it here with a function that reads ONE hotel's exact commission in the portal; this asks it only for the hotels that make the
     packages (or hotels) and puts what it read in their rows (`provider_results.with_exact_commission`). Xiinbal's package commission is not known until the summary is opened: without this it is 0."""
     def read_exact(results, read_one):
+        import sys
+        agent = sys.modules.get("browser_agent")   # Travel Inn's scraper needs the package's flight to find it in the flight list
+        if agent is not None and results:
+            agent.PACKAGE_FARE["flight"] = results[0].get("flight_details")
         _, exact = provider_results.with_exact_commission({"results": results}, request, read_one)
-        return [{**row, **{k: v for k, v in (exact.get(row.get("hotel_name")) or {}).items() if k in ("commission_pct", "commission_amount", "photos")}} for row in results]
+        return [{**row, **{k: v for k, v in (exact.get(row.get("hotel_name")) or {}).items() if k in ("commission_pct", "commission_amount", "photos", "flight_baggage", "flight_fare")}} for row in results]
     return read_exact
 
 

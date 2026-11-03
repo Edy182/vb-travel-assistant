@@ -465,7 +465,8 @@ def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[
     for i, pick in enumerate(picks, start=1):
         flight = fmt.flight_block(pick["legs"], request["checkIn"], request["checkOut"], origin=fmt.main_origin(result)) + _luggage_note(request, pick["legs"])
         if pick.get("relaxed") and not everywhere:   # only THIS option's platform could not confirm a flight that meets it
-            flight.append(f"⚠️ No pude confirmar que este vuelo cumpla lo que pediste ({_asked_flight(request)}).")
+            known = any(leg.get("baggage") for leg in pick["legs"])   # the luggage of this flight is known: it is not that it could not be confirmed, it does not meet it
+            flight.append(f"⚠️ Este vuelo no cumple lo que pediste ({_asked_flight(request)})." if known else f"⚠️ No pude confirmar que este vuelo cumpla lo que pediste ({_asked_flight(request)}).")
         # Four groups with a blank line between them (Edgar, 2026-11-03: «saltos de línea de cada sección»): the title with its tags, the price and the room, the flight, and where it comes from with the commission.
         block = [f"*{i}. {fmt.short_name(pick['hotel']['hotel_name'])}*"] + ([f"_{_tags(pick)}_"] if _tags(pick) else []) + ["", f"💰 *{_peso(pick['total'])}* en total", _hotel_line(pick["hotel"])]
         if flight:
