@@ -857,3 +857,21 @@ connected. `portal_platforms.MODES` says what each platform can search (Xiinbal 
 flight-only result (`_platforms_of`) and `portal_flights.curate` ranks the eligible flights of every platform together (the same flight in two platforms shows once, where it is cheaper, and says where else it is; fare
 variants of a flight inside ONE platform all stay), each option saying its platform. With more than one platform there are no HotelDO fares or quotation to bring (`fares_request`, `flight_quote_request`: `multi`).
 NOT verified live: Travel Inn's flight-only scraper has not run from the worker.
+
+**Xiinbal's fare families (Edgar, 2026-11-03).** Explored live from the worker: on the flight page of a package, «Ver más tarifas» opens the families (`.c-transport-fare`): Zero (selected, the cheapest: personal item), Basic (+ checked 15 kg, no
+carry-on), Plus (+ cabin bag + 25 kg), each with a price per person for the round trip and rows ticked `fa-check` (included) or `fa-times`. `xiinbal_fares.read` reads them through the scraper's single new hook
+(`providers.xiinbal_scraper.FARES_HOOK`, called when the flight page is up; None = as before), `provider_results.fare_choice` picks the selected one or, when the person asked for carry-on or checked luggage, the cheapest
+that has it, adds the difference per person to every hotel of the package and puts the luggage in the legs, so the luggage filter works for Xiinbal. «Equipaje de mano» means Plus, which also carries the checked bag.
+NOT verified live end to end (the exploration was; the hook has not run in a real search yet) and ASSUMED: that the package total moves by the difference between fares (true on HotelDO). Travel Inn's fares: not explored
+(needs the owner's e-mail code at that moment).
+
+## Travel Inn's fares with luggage (2026-11-03)
+
+The fares reader that Travel Inn's flight-only search already had returned nothing: its dialog is `.modalUS__container` now (it was `modalGC__section--container`) and its wording changes with the airline. It was explored live from the worker (Edgar, with his saved Travel Inn session: it did NOT ask for the e-mailed code again, so the session lasts hours). What the dialog shows, per airline:
+
+- **Volaris:** Zero (personal item only) / Basica (+ 15 kg checked bag, +$1,252 pp round trip in the capture) / Plus (+ carry-on and 25 kg checked bag).
+- **Aeroméxico:** Light / Basica / Am plus basica / Clasica; the carry-on comes with Basica (+$754 pp), and the checked bag appears as «Desde $43 USD», which is a price to add it, NOT an inclusion.
+
+`staff_bot_v2/travelinn_fares.py` parses the dialog text (pure, tested with the captured text): a bag is included only when its text says «incluid…» without «no incluid…» or «Desde $». HEURISTIC, named: the wording of two airlines; a new one makes a bag read as not included (the safe side). `provider_results.flights_result` hands each round trip its dearer fares as `{extra (whole party), baggage}`, which is the shape `portal_quotes` already uses for HotelDO's: asking for carry-on or checked luggage prices the flight with the cheapest fare that has it. The fares are those of the OUTBOUND flight chosen (the dialog opens there) and are applied to its round trips; a return that changes the extra is not read.
+
+NOT verified live end to end: the parser is tested with real text, the search that feeds it runs after deploy. Travel Inn PACKAGES (hotel + flight) are not covered here: their flight is not chosen in a dialog.

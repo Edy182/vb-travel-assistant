@@ -61,8 +61,24 @@ def exact_commission_reader(request: dict):
 def _real_scraper(name: str, context: dict | None = None, request: dict | None = None):
     os.environ.setdefault("SCRAPER_BROWSER", "steel")   # the worker has no Chromium: the scrapers open a Steel session
     if name == "Xiinbal":
-        from providers.xiinbal_scraper import search_xiinbal
-        return lambda legacy: search_xiinbal(legacy, max_results=15, read_exact=exact_commission_reader(request) if request else None)
+        import providers.xiinbal_scraper as xiinbal
+        from staff_bot_v2 import xiinbal_fares
+
+        def run_xiinbal(legacy):
+            seen: dict = {}
+
+            def read_once(page):   # the first flight page: the fare families of the flight the portal has selected
+                if "fares" not in seen:
+                    seen["fares"] = xiinbal_fares.read(page)
+            xiinbal.FARES_HOOK = read_once
+            try:
+                raw = xiinbal.search_xiinbal(legacy, max_results=15, read_exact=exact_commission_reader(request) if request else None)
+            finally:
+                xiinbal.FARES_HOOK = None
+            if isinstance(raw, dict) and seen.get("fares"):
+                raw["fares"] = seen["fares"]   # `provider_results` chooses the fare that has the luggage that was asked for
+            return raw
+        return run_xiinbal
     import browser_agent
     from staff_bot_v2 import portal_session, portal_verification
     ctx = context or {}
