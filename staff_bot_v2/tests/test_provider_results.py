@@ -36,7 +36,7 @@ def test_a_xiinbal_package_goes_through_the_code_that_writes_the_three_packages(
     picks = portal_packages.curate(request, result)
     assert picks and picks[0]["labels"][0] == "cheapest" and picks[0]["total"] == 10149      # Hotel Santa Maria, the cheapest of the five
     text = portal_quotes.render_messages(request, result)[0]
-    assert text.startswith("*Paquetes para Cancún*") and "💰 $10,149 en total" in text and "✈️ Volaris, vuelo directo" in text and "Ida sáb 12: de 7:55 pm a 11:07 pm" in text
+    assert text.startswith("*Paquetes para Cancún*") and "💰 *$10,149* en total" in text and "✈️ *Volaris* · vuelo directo" in text and "> Ida sáb 12 · 7:55 pm → 11:07 pm" in text
     assert "🧾 Comisión" not in text                                                            # the commission of a Xiinbal package is not known until its summary is read
 
 
@@ -94,7 +94,7 @@ def test_the_round_trips_of_a_flight_search_keep_the_ones_that_can_win_and_go_th
     picks = portal_flights.curate(request, result)
     assert picks and picks[0]["total"] == 7426.0
     text = portal_quotes.render_messages(request, result)[0]
-    assert "💰 $7,426 MXN en total" in text and "La más barata" in text and "Los boletos de avión no son reembolsables." in text
+    assert "💰 *$7,426 MXN* en total" in text and "La más barata" in text and "Los boletos de avión no son reembolsables." in text
 
 
 # --- the exact commission of the hotels that came out ---

@@ -2684,13 +2684,14 @@ XIINBAL_COMMISSION_JS = r"""() => {
 }"""
 
 
-XIINBAL_PHOTOS_JS = """() => Array.from(document.querySelectorAll('.dev-gallery-hotel-image img')).map((i) => i.currentSrc || i.src || i.getAttribute('data-src') || '').filter((s) => s.indexOf('cdn.travelconline.com') >= 0)"""
+XIINBAL_PHOTOS_JS = """() => Array.from(document.querySelectorAll('.dev-gallery-hotel-image img, img[src*="static-images.webbeds.com"], img[data-src*="static-images.webbeds.com"]')).map((i) => i.currentSrc || i.src || i.getAttribute('data-src') || '').filter((s) => s.indexOf('cdn.travelconline.com') >= 0)"""   # the hotel's own pictures (static-images.webbeds.com); the rooms' are another host
 
 
 def _xiinbal_photos(detail):
     """The photos of the hotel's gallery on its page (read on 2026-11-03: `.dev-gallery-hotel-image`, the same carousel several times over, behind the image resizer `cdn.travelconline.com`), distinct and in order. Never raises."""
     try:
-        for _ in range(6):
+        detail.mouse.wheel(0, 700)   # the gallery loads its pictures as the page is scrolled (the 5th option of Edgar's search of 2026-11-03 came back with none)
+        for _ in range(10):
             found = list(dict.fromkeys(detail.evaluate(XIINBAL_PHOTOS_JS)))
             if found:
                 return found[:5]

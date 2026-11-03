@@ -205,12 +205,13 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     if request.get("mode") != "packages" or not result.get("ok") or not result.get("hotels"):
         return None
     party = request["adults"] + len(request["childAges"])
-    candidates, relaxed, sources = [], False, _sources(result)
+    candidates, relaxed_from, sources = [], set(), _sources(result)
     for name, source in sources:   # every platform gives its own candidates (its hotels, its flights): they are ranked together
         hotels, flights = _inputs(request, source)
         if hotels and not flights:   # no flight meets what they asked (or the airports rule): the packages are still the answer, with the flights that exist, and the message says it
             hotels, flights = _inputs(request, source, relax=True)
-            relaxed = relaxed or bool(flights)
+            if flights:
+                relaxed_from.add(name)   # this platform's options carry the flights that exist, not the ones that were asked for
         if not hotels or not flights or any(h["price_basis"] != "per_person" or h["price_currency"] != "MXN" for h in hotels):
             continue   # this platform's answer cannot be priced like a package: left out
         for hotel in hotels:
@@ -259,7 +260,7 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     multi = len({c["source"] for c in candidates}) > 1
     for pick in picks:
         pick["reasons"] = [_reason(label, pick) for label in pick["labels"]]
-        pick["relaxed"] = relaxed
+        pick["relaxed"] = pick["source"] in relaxed_from
         pick["multi"] = multi
         pick["also_in"] = sorted(((c["source"], c["total"]) for c in candidates if hid(c) == hid(pick) and c["source"] != pick["source"]), key=lambda pair: pair[1])[:2] if multi else []
     return picks
@@ -318,7 +319,7 @@ def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tupl
     """The hotel-only answer in its three parts: the heading lines, one block of lines per option and the closing lines (joined with a blank line before each block and the closing: `render_curated_hotels`).
     The parts exist so that, when the cards carried photos, each option can travel as its own message followed by its photos (Edgar, 2026-10-31)."""
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
-    head = [f"*Hoteles en {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
+    head = [f"*Hoteles en {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} · {nights} noches · {_who(request)}"]
     if result.get("missing"):
         head.append(_missing_note(result))
     filters = request.get("filters") or {}
@@ -329,13 +330,13 @@ def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tupl
     blocks = []
     for i, pick in enumerate(picks, start=1):
         hotel = pick["hotel"]
+        money = lambda amount: pq._money(amount, hotel["price_currency"])   # noqa: E731
         taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
-        block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {pq._money(pick['total'], hotel['price_currency'])} en total{taxes}"] + _hotel_lines(hotel)
-        if pick.get("multi"):
-            block.append(f"📍 {pick['source']}")
-            block += [f"También en {name} por {pq._money(total, hotel['price_currency'])}" for name, total in pick.get("also_in") or []]
-        if pick["commission"] > 0:
-            block.append(f"🧾 Tu comisión {pq._money(pick['commission'], hotel['price_currency'])} ({round(pick['commission'] / pick['total'] * 100)} %)")
+        block = [f"*{i}. {fmt.short_name(hotel['hotel_name'])}*"] + ([f"_{_tags(pick)}_"] if _tags(pick) else []) + ["", f"💰 *{money(pick['total'])}* en total{taxes}", _hotel_line(hotel)]
+        tail = _tail(pick, "Tu comisión", money)
+        if tail:
+            tail[0] += f" ({round(pick['commission'] / pick['total'] * 100)} %)" if pick["commission"] > 0 and "🧾" in tail[0] else ""
+            block += [""] + tail
         blocks.append(block)
     foot = ["Dime cuál hotel y te mando el texto para tu cliente. Si prefieres ver todos los hoteles, pídemelo.", "", "Precio vigente hoy; se confirma al reservar."]
     return head, blocks, foot
@@ -353,12 +354,15 @@ def render_curated_hotels(request: dict, result: dict, picks: list[dict]) -> str
     return _joined(*curated_hotels_parts(request, result, picks))
 
 
+def _asked_flight(request: dict) -> str:
+    flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
+    return pq.describe_flight_filters(flight_filters) if flight_filters else f"salir de {fmt.asked_airports(request)[1]} y regresar a esa ciudad"
+
+
 def _relaxed_note(request: dict, result: dict | None = None) -> str:
     if result is not None and not result.get("flight") and not result.get("flight_options"):   # the portal showed no flight at all (seen on 2026-10-31: the picker came up empty): that is not «no flight meets what you asked»
         return "⚠️ No pude leer los vuelos de HotelDO esta vez (el portal no los mostró): los precios incluyen vuelo, pero no sé cuál ni si lleva lo que pediste. Búscalo otra vez en unos minutos."
-    flight_filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
-    asked = pq.describe_flight_filters(flight_filters) if flight_filters else f"salir de {fmt.asked_airports(request)[1]} y regresar a esa ciudad"
-    return f"⚠️ Ningún vuelo del portal cumple lo que pediste ({asked}): estos paquetes usan los vuelos que sí hay."
+    return f"⚠️ Ningún vuelo del portal cumple lo que pediste ({_asked_flight(request)}): estos paquetes usan los vuelos que sí hay."
 
 
 def _list_words(items: list[str]) -> str:
@@ -389,6 +393,24 @@ def _title(pick: dict) -> str:
     return " y ".join([names[0]] + [name[0].lower() + name[1:] for name in names[1:]])
 
 
+def _tags(pick: dict) -> str:
+    """The short labels of an option under its title («La más barata · La mejor opción»); the filler «Otra buena opción» says nothing, so it has none."""
+    return " · ".join(LABELS[label] for label in pick["labels"] if label != "also")
+
+
+def _hotel_line(hotel: dict) -> str:
+    """«🏨 5★ · todo incluido · Calificación 8.4 · Cancelación gratis»: the facts of the room in one line (the name is the title of the option)."""
+    parts = [f"{hotel['stars']}★" if hotel["stars"] else "", (hotel["board"] or "").lower(), f"Calificación {hotel['rating']:.1f}" if hotel.get("rating") is not None else "", "Cancelación gratis" if hotel["free_cancellation"] else ""]
+    return "🏨 " + " · ".join(part for part in parts if part)
+
+
+def _tail(pick: dict, commission_word: str, money) -> list[str]:
+    """The last group of an option: where it comes from and what it leaves the agent, then where else it is."""
+    line = " · ".join(part for part in ((f"📍 {pick['source']}" if pick.get("multi") else ""), (f"🧾 {commission_word} *{money(pick['commission'])}*" if pick["commission"] > 0 else "")) if part)
+    also = [f"También en {name} por {money(total)}" for name, total in pick.get("also_in") or []] if pick.get("multi") else []
+    return [line] + also if line else also
+
+
 def _hotel_lines(hotel: dict) -> list[str]:
     stars = f"{hotel['stars']} estrella{'' if hotel['stars'] == 1 else 's'}" if hotel["stars"] else ""
     lines = ["🏨 " + ", ".join(part for part in (hotel["hotel_name"], stars, (hotel["board"] or "").lower()) if part)]
@@ -412,6 +434,17 @@ def _luggage_note(request: dict, legs: list[dict]) -> list[str]:
     return []
 
 
+def searched_line(result: dict) -> str | None:
+    """«Busqué en HotelDO (21 hoteles), Xiinbal (15) y Travel Inn (15).» for a search made in several platforms; None for one platform."""
+    if not is_multi(result):
+        return None
+    counts = [("HotelDO", len(result.get("hotels") or []))] + [(name, len(part.get("hotels") or [])) for name, part in (result.get("others") or {}).items()]
+    if len(counts) < 2:
+        return None
+    shown = [f"{name} ({n} hoteles)" if i == 0 else f"{name} ({n})" for i, (name, n) in enumerate(counts)]
+    return "Busqué en " + (", ".join(shown[:-1]) + " y " + shown[-1]) + "."
+
+
 def _missing_note(result: dict) -> str:
     names = result["missing"]
     return f"⚠️ No pude leer {' ni '.join(names)} después de intentarlo varias veces: estas opciones no la incluyen. Pídeme la búsqueda otra vez para volver a intentarlo."
@@ -420,23 +453,30 @@ def _missing_note(result: dict) -> str:
 def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[str], list[list[str]], list[str]]:
     """The package answer in its three parts (see `curated_hotels_parts`)."""
     nights = (date.fromisoformat(request["checkOut"]) - date.fromisoformat(request["checkIn"])).days
-    head = [f"*Paquetes para {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})"]
+    head = [f"*Paquetes para {request['destination']}*", f"{pq._date_range(request['checkIn'], request['checkOut'])} · {nights} noches · {_who(request)}"]
     if request.get("filters"):
         head.append(f"Filtros: {pq.describe_all_filters(request['filters'])}.")
     if result.get("missing"):
         head.append(_missing_note(result))
-    if picks and picks[0].get("relaxed"):
+    everywhere = bool(picks) and all(p.get("relaxed") for p in picks)
+    if everywhere:   # no option has a flight that meets what was asked: said once, at the top
         head.append(_relaxed_note(request, result))
     blocks = []
     for i, pick in enumerate(picks, start=1):
-        block = [f"*{i}. {_title(pick)}*", " ".join(pick["reasons"]), f"💰 {_peso(pick['total'])} en total"] + _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"]) + _luggage_note(request, pick["legs"])
-        if pick.get("multi"):
-            block.append(f"📍 {pick['source']}")
-            block += [f"También en {name} por {_peso(total)}" for name, total in pick.get("also_in") or []]
-        if pick["commission"] > 0:
-            block.append(f"🧾 Comisión {_peso(pick['commission'])}")
+        flight = fmt.flight_block(pick["legs"], request["checkIn"], request["checkOut"], origin=fmt.main_origin(result)) + _luggage_note(request, pick["legs"])
+        if pick.get("relaxed") and not everywhere:   # only THIS option's platform could not confirm a flight that meets it
+            flight.append(f"⚠️ No pude confirmar que este vuelo cumpla lo que pediste ({_asked_flight(request)}).")
+        # Four groups with a blank line between them (Edgar, 2026-11-03: «saltos de línea de cada sección»): the title with its tags, the price and the room, the flight, and where it comes from with the commission.
+        block = [f"*{i}. {fmt.short_name(pick['hotel']['hotel_name'])}*"] + ([f"_{_tags(pick)}_"] if _tags(pick) else []) + ["", f"💰 *{_peso(pick['total'])}* en total", _hotel_line(pick["hotel"])]
+        if flight:
+            block += [""] + flight
+        tail = _tail(pick, "Comisión", _peso)
+        if tail:
+            block += [""] + tail
         blocks.append(block)
     foot = ["Dime cuál paquete y te mando el texto para tu cliente. Si prefieres ver todos los hoteles y vuelos, pídemelo.", "", "Precios vigentes hoy; se confirman al reservar."]
+    if searched_line(result):
+        foot.insert(0, searched_line(result) + "\n")
     return head, blocks, foot
 
 

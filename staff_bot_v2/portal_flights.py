@@ -116,10 +116,10 @@ def render_curated(request: dict, result: dict, picks: list[dict]) -> str:
         lines.append(f"Filtros: {pq.describe_flight_filters(filters)}.{counted}")
     origin = fmt.main_origin(result)
     for i, pick in enumerate(picks, start=1):
-        lines += ["", f"*{i}. {_title(pick)}*"] + ([" ".join(pick["reasons"])] if " ".join(pick["reasons"]).strip() else []) + [f"💰 {pq._money(pick['total'], pick['option']['currency'])} en total", f"✈️ {fmt.header(pick['legs'])}"]
-        lines += fmt.flight_lines(pick["legs"], request["checkIn"], request["checkOut"], origin=origin)
+        money = lambda amount: pq._money(amount, pick["option"]["currency"])   # noqa: E731
+        reasons = " ".join(pick["reasons"]).strip()
+        lines += ["", f"*{i}. {_title(pick)}*"] + ([f"_{reasons}_"] if reasons else []) + ["", f"💰 *{money(pick['total'])}* en total", ""] + fmt.flight_block(pick["legs"], request["checkIn"], request["checkOut"], origin=origin, compact=False)
         if pick.get("multi"):
-            lines.append(f"📍 {pick['source']}")
-            lines += [f"También en {other} por {pq._money(total, pick['option']['currency'])}" for other, total in pick.get("also_in") or []]
+            lines += ["", f"📍 {pick['source']}"] + [f"También en {other} por {money(total)}" for other, total in pick.get("also_in") or []]
     lines += ["", "Precio vigente hoy; se confirma al reservar. Los boletos de avión no son reembolsables."]
     return "\n".join(lines)
