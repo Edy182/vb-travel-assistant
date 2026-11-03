@@ -236,16 +236,14 @@ def _tinn_package_fare(page, href):
         time.sleep(4)
         detail.get_by_text("Cambiar vuelo", exact=False).first.click(timeout=20000)
         detail.wait_for_url("**/paquetes/vuelos**", timeout=30000)
-        count, stable = 0, 0
-        for _ in range(20):   # the list fills in progressively (20 cards, then 42, seen on 2026-11-03): wait until the number stops growing
-            now_count = detail.evaluate("() => document.querySelectorAll('article.flightCard, .ffflightGroup').length")
-            stable = stable + 1 if now_count and now_count == count else 0
-            count = now_count
-            if stable >= 2:
-                break
-            time.sleep(1.5)
         airline = (ida.get("airline") or "").split(" - ")[0].strip().lower()
-        index = detail.evaluate(TINN_FIND_CARD_JS, [ida["departure_time"], ida["arrival_time"], airline])
+        index = -1
+        for _ in range(30):   # the list fills in progressively and slowly (20 cards, a pause, then 42; seen on 2026-11-03): look for the flight on every poll, up to ~45 s
+            index = detail.evaluate(TINN_FIND_CARD_JS, [ida["departure_time"], ida["arrival_time"], airline])
+            if index >= 0:
+                break
+            detail.mouse.wheel(0, 2500)
+            time.sleep(1.5)
         if index < 0:
             print("[TravelInn]   package flight not found in the flight list: fares not read", flush=True)
             return None
