@@ -130,3 +130,19 @@ def test_an_answer_without_one_of_the_platforms_says_so_in_its_first_lines():
     picks = portal_packages.curate(request, result)
     text = portal_packages.render_curated(request, result, picks)
     assert "⚠️ No pude leer Xiinbal después de intentarlo varias veces" in text and "no la incluyen" in text
+
+
+def test_the_exact_commission_is_read_only_for_the_hotels_that_make_the_answer_and_goes_into_their_rows():
+    request = request_for("packages")
+    raw = raw_of("provider_xiinbal_paquete.json")
+    asked = []
+
+    def read_one(name):
+        asked.append(name)
+        return {"commission_amount": 1100.0}                                                          # what Xiinbal's summary shows for the whole stay and party
+    rows = portal_platforms.exact_commission_reader(request)(raw["results"], read_one)
+    assert asked and len(asked) < len(raw["results"]) + 1 and len(set(asked)) == len(asked)         # each finalist once, not every hotel of the list
+    assert all(("commission_amount" in row) == (row["hotel_name"] in asked) for row in rows)           # what was read is in its row, the others keep their estimate
+    result = portal_platforms.provider_results.hotels_result({"results": rows}, request)
+    read = [h for h in result["hotels"] if h["hotel_name"] in asked]
+    assert read and all(abs(h["commission_amount"] * 2 - 1100.0) < 0.01 for h in read)                                   # Xiinbal's package commission is no longer 0 for them

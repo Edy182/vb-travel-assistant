@@ -16,7 +16,7 @@ from staff_bot_v2 import provider_results
 log = logging.getLogger(__name__)
 PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
 PLATFORM_SECONDS = 240   # per platform: past this it is left out of the answer
-SECONDS_OF = {"Travel Inn": 900}   # Travel Inn waits for the code from the person (portal_verification.WAIT_SECONDS, 10 minutes: Edgar, 2026-11-03, «que sí se espere al código») and then searches
+SECONDS_OF = {"Travel Inn": 900, "Xiinbal": 420}   # Travel Inn waits for the code from the person (portal_verification.WAIT_SECONDS, 10 minutes: Edgar, 2026-11-03, «que sí se espere al código») and then searches
 ROUNDS = 3                          # a platform that answered nothing is searched up to this many times...
 RETRY_ONLY_IF_FASTER_THAN = 300     # ...when each failed attempt was quick (seconds): one that used up its time (Travel Inn waiting for a code that never came) is not asked again
 ROUNDS_BUDGET = 900                 # and never past this long since it started
@@ -46,11 +46,20 @@ def _connect():
     return psycopg.connect(os.environ.get("DATABASE_URL") or os.environ["DATABASE_PUBLIC_URL"])
 
 
-def _real_scraper(name: str, context: dict | None = None):
+def exact_commission_reader(request: dict):
+    """The `read_exact` hook of the legacy scrapers: once they have their list, they hand it here with a function that reads ONE hotel's exact commission in the portal; this asks it only for the hotels that make the
+    packages (or hotels) and puts what it read in their rows (`provider_results.with_exact_commission`). Xiinbal's package commission is not known until the summary is opened: without this it is 0."""
+    def read_exact(results, read_one):
+        _, exact = provider_results.with_exact_commission({"results": results}, request, read_one)
+        return [{**row, **{k: v for k, v in (exact.get(row.get("hotel_name")) or {}).items() if k in ("commission_pct", "commission_amount")}} for row in results]
+    return read_exact
+
+
+def _real_scraper(name: str, context: dict | None = None, request: dict | None = None):
     os.environ.setdefault("SCRAPER_BROWSER", "steel")   # the worker has no Chromium: the scrapers open a Steel session
     if name == "Xiinbal":
         from providers.xiinbal_scraper import search_xiinbal
-        return lambda legacy: search_xiinbal(legacy, max_results=15)
+        return lambda legacy: search_xiinbal(legacy, max_results=15, read_exact=exact_commission_reader(request) if request else None)
     import browser_agent
     from staff_bot_v2 import portal_session, portal_verification
     ctx = context or {}
@@ -68,7 +77,7 @@ def _real_scraper(name: str, context: dict | None = None):
             browser_agent.COOKIES_LOADER, browser_agent.COOKIES_SAVER = load, save
             browser_agent.VERIFICATION_CODE_PROVIDER = lambda: portal_verification.ask(_connect, ctx["tenant_id"], ctx["person_id"], "Travel Inn", number=ctx.get("number"))
         try:
-            return browser_agent.search_travelinn(legacy, max_results=15)
+            return browser_agent.search_travelinn(legacy, max_results=15, read_exact=exact_commission_reader(request) if request else None)
         finally:
             browser_agent.COOKIES_LOADER = browser_agent.COOKIES_SAVER = browser_agent.VERIFICATION_CODE_PROVIDER = None
     return run
@@ -86,7 +95,7 @@ def search(name: str, request: dict, *, scraper=None, seconds: float | None = No
         started = time.time()
         for attempt in range(TRIES.get(name, 1)):
             try:
-                run = scraper or _real_scraper(name, context)
+                run = scraper or _real_scraper(name, context, request)
                 box["raw"] = run(legacy_request(request))
             except Exception:   # noqa: BLE001  a legacy scraper can fail in many ways: the answer goes out without it
                 log.exception("platform %s failed (try %s)", name, attempt + 1)
