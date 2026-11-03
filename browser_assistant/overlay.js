@@ -16,6 +16,10 @@
     .x { border: 0; background: transparent; color: inherit; font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; }
     .status { margin: 6px 0; }
     .status.error { color: #e11d48; }
+    /* The hand-over of the session (Edgar, 2026-11-03): a banner at the TOP, big, so it is seen at once: at the bottom it sat under the browser's toolbar until the person scrolled. */
+    .box.top { top: 0; bottom: auto; border-top: 0; border-bottom: 4px solid #e11d48; box-shadow: 0 6px 24px rgba(0,0,0,.25); padding-top: calc(12px + env(safe-area-inset-top, 0px)); }
+    .box.top .status { font-size: 18px; font-weight: 600; line-height: 1.35; }
+    .box.top.done { border-bottom-color: #0b6b57; }
     label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; opacity: .85; margin: 6px 0; }
     select, input[type=number] { font: inherit; padding: 8px; border: 1px solid #c9ccd6; border-radius: 6px; background: transparent; color: inherit; }
     .opts { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
@@ -40,8 +44,10 @@
     document.documentElement.appendChild(host);
   }
 
-  function status(text, isError) {
+  function status(text, isError, top) {
     ensure();
+    shadow.querySelector(".box").classList.toggle("top", !!top);
+    shadow.querySelector(".box").classList.toggle("done", top === "done");
     const el = shadow.querySelector(".status");
     el.textContent = text;
     el.className = "status" + (isError ? " error" : "");

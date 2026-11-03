@@ -42,15 +42,16 @@
       await ext.storage.local.remove("pendingLink");
       if (location.pathname.startsWith("/login")) {
         await ext.storage.local.set({ pendingLink: stored.pendingLink });   // continues after the person signs in
-        O.status("Inicia sesión en HotelDO. En cuanto entres, mando tu sesión a Voyage.");
+        O.status("Inicia sesión en HotelDO. En cuanto entres, mando tu sesión a Voyage.", false, true);
         return;
       }
-      O.status("Mandando tu sesión de HotelDO a Voyage…");
+      O.status("Mandando tu sesión de HotelDO a Voyage…", false, true);
       let answer = null;
       try {
         answer = await ext.runtime.sendMessage({ type: "export-session", url: handOver.callback, token: handOver.token, job: handOver.job, page: document.cookie.split(";").map((c) => c.split("=")[0].trim()).filter(Boolean).slice(0, 80) });   // `page`: the names the page itself can read, for the probe
       } catch (e) { /* said below */ }
-      O.status(answer && answer.ok ? (handOver.searching ? "Listo, buscando las mejores opciones..." : "Listo.") : "No pude mandar tu sesión a Voyage" + (answer && answer.status ? ` (${answer.status})` : "") + ". Vuelve a tocar el enlace.", !(answer && answer.ok));
+      // Said plainly and at the top (Edgar, 2026-11-03): the person has to know they can close the page, and see it without scrolling.
+      O.status(answer && answer.ok ? (handOver.searching ? "Listo. Ya puedes cerrar esta pantalla. Estoy buscando las mejores opciones y te las mando por WhatsApp." : "Listo. Ya puedes cerrar esta pantalla.") : "No pude mandar tu sesión a Voyage" + (answer && answer.status ? ` (${answer.status})` : "") + ". Vuelve a tocar el enlace.", !(answer && answer.ok), answer && answer.ok ? "done" : true);
       return;
     }
   }
