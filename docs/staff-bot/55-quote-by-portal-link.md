@@ -891,3 +891,11 @@ Edgar: the loose photos (up to five per option, so up to 25 per search with five
 **A multi-platform answer has photos again** (it had none, temporarily): each option brings those of the portal it came from. Fares of a multi search are still not brought.
 
 NOT verified live: the visits that read the photos (the explorations opened the pages and listed the images, but the scraper code that reads them runs after deploy) and the composed picture reaching a phone through Twilio. HEURISTICS (named): four photos per collage, the 1200×800 grid, the size asked of each portal's resizer (900 px), the 7 h life of the address.
+
+## Extension 0.9.40: no tone on the session hand-over, and a banner at the top that says the page can be closed (2026-11-03)
+
+Edgar signed in to HotelDO through the one-tap link and (1) heard the background tone, which he had asked to be gone, and (2) the page said «Listo, buscando las mejores opciones...» in the small panel at the BOTTOM, which only showed when he scrolled, and not that he could close the page.
+
+- The tone starts while `walkActive` (a job, a queue or a `pendingLink` in storage). The hand-over link stays in `pendingLink` while the person signs in, so the tone played from the tap until 90 s after the session was sent. A link that `parseSessionFragment` recognises is no longer a walk (`lib.js`): the search runs on the server and nothing on the phone has to be kept awake. A search link still is.
+- The hand-over statuses go to a banner at the TOP of the screen (`overlay.js`: `status(text, isError, top)`, 18 px, green when done), and the final text is «✅ Listo. Ya puedes cerrar esta pantalla. Estoy buscando las mejores opciones y te las mando por WhatsApp.» (without a pending search: «✅ Listo. Ya puedes cerrar esta pantalla.»). The WhatsApp line «Listo, buscando las mejores opciones...» is unchanged.
+NOT verified on a phone: the banner position under Firefox Android's toolbar (the cause of the scrolling was inferred: a fixed panel at `bottom: 0` sits behind the dynamic toolbar). The JS test covers `walkActive` only; the overlay has no test.

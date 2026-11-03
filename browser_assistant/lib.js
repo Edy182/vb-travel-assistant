@@ -458,7 +458,9 @@
 
   function walkActive(stored, now) {
     const job = stored && stored.job, queue = stored && stored.queue, link = stored && stored.pendingLink;
-    return !!(job && now - (job.at || 0) < WALK_TTL_MS) || !!(link && now - (link.at || 0) < WALK_TTL_MS) || !!(queue && Array.isArray(queue.items) && queue.items.length && now - (queue.at || 0) < WALK_TTL_MS);
+    // The link that hands the session over is NOT a walk (Edgar, 2026-11-03: «se supone que el tono ya no estaba»): the search runs on the server and the person stays on the page, signing in, until it says they can leave.
+    const handOver = !!(link && parseSessionFragment(link.token));
+    return !!(job && now - (job.at || 0) < WALK_TTL_MS) || (!handOver && !!(link && now - (link.at || 0) < WALK_TTL_MS)) || !!(queue && Array.isArray(queue.items) && queue.items.length && now - (queue.at || 0) < WALK_TTL_MS);
   }
 
   const api = { parseSessionFragment, stalledTab, sel, cleanConfig, applyConfig, loadConfig, SELECTOR_DEFAULTS, walkActive, CLICKS, clickAllowed, quotationUrl, sameHotel, legsMatch, pickFlight, chooseRate, totalsAgree, cleanQuote, CALLBACK_ORIGINS, allowedCallback, searchUrl, cleanFlightQuery, flightPickerUrl, resultsPathPattern, encodeJobFragment, parseJobFragment, DEFAULT_CHILD_AGE, isIsoDate, occupancy, hotelResultsUrl, packageResultsUrl, flightResultsUrl, parseMoney, flightLines, formatMoney, longDate, nightsBetween, quoteMessage };

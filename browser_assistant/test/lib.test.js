@@ -187,6 +187,15 @@ test("a walk is active while a job or a queue was touched in the last half hour"
   assert.strictEqual(L.walkActive({ queue: { items: [], at: now } }, now), false);
 });
 
+test("the link that hands the session over is not a walk, so the tone does not play for it (Edgar, 2026-11-03)", () => {
+  const now = 10_000_000_000;
+  const good = { mode: "session", job: 7, token: "t".repeat(30), callback: "https://staff-bot-web-production.up.railway.app/api/portal-quotes/7/results" };
+  const token = Buffer.from(JSON.stringify(good)).toString("base64url");
+  assert.ok(L.parseSessionFragment(token));
+  assert.strictEqual(L.walkActive({ pendingLink: { token, at: now - 1000 } }, now), false);                              // waiting for the person to sign in: no tone
+  assert.strictEqual(L.walkActive({ pendingLink: { token: "not-a-session-link-but-a-search-token", at: now } }, now), true);   // a search link still is a walk
+});
+
 test("the remote config can only replace a known selector with a well-formed one", () => {
   assert.strictEqual(L.sel("flightCard"), ".cluster-container");
   const cleaned = L.cleanConfig({ selectors: { flightCard: ".vuelo-card", nope: ".x", hotelCard: 5, loader: "a".repeat(201), dialogClose: "i.close <script>", fareNav: ".nav-new, .nav-old" }, actions: ["Comprar"], labels: { next: "Pagar" } });
