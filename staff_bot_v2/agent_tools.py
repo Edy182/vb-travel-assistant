@@ -448,14 +448,15 @@ class AgentTools:
         return portal_quotes.agent_data(self.conn, self.tenant, self.person)
 
     def show_all_options(self) -> dict:
-        """The whole list of the last package or hotel search, sent as it is."""
-        from staff_bot_v2 import portal_packages
-        text, problem = portal_packages.full_results(self.conn, self.tenant, self.person)
-        if text is None:
-            return {"error": portal_packages.NO_PACKAGE_REASONS[problem]}
-        self._say_as_is(text)
+        """The whole list of the last package or hotel search as a LINK to a page (Edgar, 2026-11-03): every hotel of every platform in compact rows, with filters and the text for the client. Not a WhatsApp text any more:
+        it ignored Xiinbal and Travel Inn and could not hold 40 hotels."""
+        from staff_bot_v2 import options_page, portal_packages
+        found = options_page.latest_job(self.conn, self.tenant, self.person, self.now)
+        if found is None or not self.base_url:
+            return {"error": portal_packages.NO_PACKAGE_REASONS["no_search"]}
+        self._say_as_is("Aquí están todas las opciones, con filtros y el texto listo para tu cliente:\n" + options_page.page_url(self.base_url, self.tenant, found[0]))
         self.changed = True
-        return {"sent_to_the_person": True, "note": "the person receives the full list by themselves, built by code: write NOTHING more"}
+        return {"sent_to_the_person": True, "note": "the person receives the link to the full list by themselves, built by code: write NOTHING more"}
 
     def choose_package_combo(self, hotel: int, flight: int | None = None) -> dict:
         """A hotel and a flight of the FULL list of the package search the person received, combined by code (document 55). The model only names the numbers."""

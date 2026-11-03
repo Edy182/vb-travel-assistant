@@ -49,7 +49,7 @@ from urllib.parse import quote
 from flask import Flask, Response, abort, g, jsonify, request, session
 
 from staff_bot_v2 import alerts, chat_upload, download_links, extension_updates, inbound, open_link, outbound
-from staff_bot_v2 import person_numbers, photo_collage, portal_quotes
+from staff_bot_v2 import options_page, person_numbers, photo_collage, portal_quotes
 from staff_bot_v2 import meta_whatsapp as meta_whatsapp_module
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
@@ -360,6 +360,19 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
             return Response(open_link.GONE_PAGE, status=404 if reason == "bad" else 410, mimetype="text/html", headers=open_link.HEADERS)
         html = open_link.page(*found)
         return Response(html, mimetype="text/html", headers=open_link.HEADERS) if html else Response(open_link.GONE_PAGE, status=410, mimetype="text/html", headers=open_link.HEADERS)
+
+    @app.get("/opciones/<path:token>")
+    def all_options_page(token: str):
+        """The page with ALL the options of a search (document 55): a compact list of every platform with filters and the text for the client. It shows the agent's commission, so the address is a signed token that expires
+        and the page is never cached. A token that is bad, expired or of a search older than six hours gets the page that says so (410)."""
+        found = options_page.read_token(token)
+        row = options_page.job_for_page(db(), *found) if found else None
+        headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
+        if row is None:
+            return Response(options_page.EXPIRED, status=410, mimetype="text/html", headers=headers)
+        request_, result_ = row
+        host = portal_quotes.hotel_portal_host(db(), found[0])
+        return Response(options_page.render(options_page.build(request_, result_, hoteldo_host=host)), mimetype="text/html", headers=headers)
 
     @app.get("/foto/<path:name>")
     def option_collage(name: str):
