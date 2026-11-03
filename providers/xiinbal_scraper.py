@@ -1401,6 +1401,9 @@ def _apply_airport_filter(page, iata):
     return toggled
 
 
+FARES_HOOK = None   # (page) -> None; called when the flight page is up, before a flight is committed (the staff bot's worker reads the fare families there: staff_bot_v2/xiinbal_fares.py). None = as before.
+
+
 def _select_flights(page, dest_iata="", required_origin_iata=""):
     """Extract flight info from the Transporte+Alojamiento summary page.
 
@@ -1408,6 +1411,11 @@ def _select_flights(page, dest_iata="", required_origin_iata=""):
     departure=dest_iata → vuelta. Falls back to DOM position if dest_iata
     is unknown.
     """
+    if FARES_HOOK is not None:
+        try:
+            FARES_HOOK(page)
+        except Exception as e:
+            print(f"[Xiinbal] Reading the fares failed: {str(e)[:80]}", flush=True)
     flight_details = []
     all_flight_options = []
 

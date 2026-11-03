@@ -56,11 +56,33 @@ def _commission(raw: dict, price: float, *, package: bool) -> float:
     return round(price * pct / 100, 2)
 
 
-def _hotel(raw: dict, request: dict, *, package: bool) -> dict | None:
+BAGGAGE_LABELS = (("personal", "Mochila"), ("carry_on", "Equipaje de mano"), ("checked", "Equipaje documentado"))   # the words HotelDO's legs use, which the luggage filter reads
+
+
+def fare_choice(fares: list[dict] | None, request: dict) -> tuple[float, list[str]] | None:
+    """The fare of the flight to quote, from the fare families a portal showed: the one it had selected, or — when the person asked for carry-on or checked luggage — the cheapest that has it. Returns
+    `(extra per person against the selected fare, the luggage it includes)`, or None when there are no fares. If no fare has what was asked the selected one stays (the flight then fails the luggage filter and the
+    answer says so). Prices are per person for the round trip."""
+    if not fares:
+        return None
+    base = next((f for f in fares if f.get("selected")), fares[0])
+    key = {"carry_on": "carry_on", "checked": "checked"}.get((request.get("filters") or {}).get("baggage"))
+    pick = base
+    if key:
+        having = [f for f in fares if f["includes"].get(key) and f.get("price_pp") is not None]
+        if having:
+            pick = min(having, key=lambda f: f["price_pp"])
+    extra = 0.0
+    if pick is not base and pick.get("price_pp") is not None and base.get("price_pp") is not None:
+        extra = max(0.0, pick["price_pp"] - base["price_pp"])
+    return round(extra, 2), [label for name, label in BAGGAGE_LABELS if pick["includes"].get(name)]
+
+
+def _hotel(raw: dict, request: dict, *, package: bool, extra_pp: float = 0.0) -> dict | None:
     total = raw.get("price_total")
     if not isinstance(total, (int, float)) or total <= 0:
         return None
-    price = total / _party(request) if package else total
+    price = (total / _party(request) + extra_pp) if package else total
     rating = raw.get("rating")
     return {"hotel_name": raw.get("hotel_name"), "stars": int(raw.get("stars") or 0), "rating": rating if rating not in (None, "") else None, "board": raw.get("board") or "", "price_client": round(price, 2),
             "price_base": 0, "commission_amount": round(_commission(raw, total, package=package) / (_party(request) if package else 1), 2), "price_currency": raw.get("price_currency") or "MXN",
@@ -70,13 +92,15 @@ def _hotel(raw: dict, request: dict, *, package: bool) -> dict | None:
 def hotels_result(raw: dict, request: dict) -> dict:
     """A hotel-only or package search of Travel Inn or Xiinbal as `clean_result` would give it. A package carries the flight of its first hotel as the flight the prices include (the legs the scraper read)."""
     package = request["mode"] == "packages"
-    hotels = [h for h in (_hotel(r, request, package=package) for r in raw.get("results") or []) if h]
+    choice = fare_choice(raw.get("fares"), request) if package else None   # the fare family of the package's flight (Xiinbal): every hotel of the list shares the same flight
+    extra = choice[0] if choice else 0.0
+    hotels = [h for h in (_hotel(r, request, package=package, extra_pp=extra) for r in raw.get("results") or []) if h]
     payload = {"ok": bool(hotels), "hotels": hotels[:pq.MAX_HOTELS], "flight": []}
     if not hotels:
         return pq.clean_result({"ok": False, "reason": "no_results"}, request["mode"])
     if package:
         first = next((r for r in raw["results"] if _legs(r.get("flight_details") or [])), None)
-        payload["flight"] = _legs(first["flight_details"]) if first else []
+        payload["flight"] = _legs(first["flight_details"], choice[1] if choice else None) if first else []
     return pq.clean_result(payload, request["mode"])
 
 

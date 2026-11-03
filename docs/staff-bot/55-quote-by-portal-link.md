@@ -857,3 +857,10 @@ connected. `portal_platforms.MODES` says what each platform can search (Xiinbal 
 flight-only result (`_platforms_of`) and `portal_flights.curate` ranks the eligible flights of every platform together (the same flight in two platforms shows once, where it is cheaper, and says where else it is; fare
 variants of a flight inside ONE platform all stay), each option saying its platform. With more than one platform there are no HotelDO fares or quotation to bring (`fares_request`, `flight_quote_request`: `multi`).
 NOT verified live: Travel Inn's flight-only scraper has not run from the worker.
+
+**Xiinbal's fare families (Edgar, 2026-11-03).** Explored live from the worker: on the flight page of a package, «Ver más tarifas» opens the families (`.c-transport-fare`): Zero (selected, the cheapest: personal item), Basic (+ checked 15 kg, no
+carry-on), Plus (+ cabin bag + 25 kg), each with a price per person for the round trip and rows ticked `fa-check` (included) or `fa-times`. `xiinbal_fares.read` reads them through the scraper's single new hook
+(`providers.xiinbal_scraper.FARES_HOOK`, called when the flight page is up; None = as before), `provider_results.fare_choice` picks the selected one or, when the person asked for carry-on or checked luggage, the cheapest
+that has it, adds the difference per person to every hotel of the package and puts the luggage in the legs, so the luggage filter works for Xiinbal. «Equipaje de mano» means Plus, which also carries the checked bag.
+NOT verified live end to end (the exploration was; the hook has not run in a real search yet) and ASSUMED: that the package total moves by the difference between fares (true on HotelDO). Travel Inn's fares: not explored
+(needs the owner's e-mail code at that moment).

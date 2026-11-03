@@ -130,3 +130,35 @@ def test_a_read_percentage_or_amount_replaces_the_estimate_in_the_answer():
     result, exact = provider_results.with_exact_commission(raw, request, lambda name: read[name])
     by_name = {h["hotel_name"]: h for h in result["hotels"]}
     assert by_name["Uno"]["commission_amount"] == 1800.0 and by_name["Dos"]["commission_amount"] == 1234.5 and set(exact) == {"Uno", "Dos"}
+
+
+# --- the fare families of Xiinbal (read live from the worker on 2026-11-03): Zero (selected), Basic (+15 kg), Plus (cabin bag + 25 kg) ---
+
+def _xiinbal_cards():
+    check, cross = "fa-check  clr--success", "fa-times"
+    row = lambda label, ok: [label, "c-transport-fare__icon " + (check if ok else cross)]   # noqa: E731
+    cards = lambda title, heading, carry, c15, c25: {"title": title, "heading": heading, "rows": [row("Bolso de mano pequeño", True), row("Objeto personal en cabina", True), row("Equipaje facturado de 15 Kg", c15), row("Equipaje facturado de 25 kg", c25), row("Equipaje de mano", carry)]}   # noqa: E731
+    return {"selected": "2,482", "cards": [cards("Zero", "Zero ECONOMY SELECCIONADO", False, False, False), cards("Basic", "Basic ECONOMY 3,086 MXN", False, True, False), cards("Plus", "Plus ECONOMY 3,553 MXN", True, False, True),
+                                           {"title": "economy", "heading": "economy ECONOMY 2,563 MXN", "rows": []}]}
+
+
+def test_xiinbals_fare_families_are_read_with_their_luggage_and_the_selected_one_takes_the_page_price():
+    from staff_bot_v2 import xiinbal_fares
+    fares = xiinbal_fares.parse(_xiinbal_cards())
+    assert [(f["name"], f["price_pp"], f["selected"]) for f in fares] == [("Zero", 2482.0, True), ("Basic", 3086.0, False), ("Plus", 3553.0, False)]      # the card with no rows belongs to another flight
+    assert [f["includes"] for f in fares] == [{"personal": True, "carry_on": False, "checked": False}, {"personal": True, "carry_on": False, "checked": True}, {"personal": True, "carry_on": True, "checked": True}]
+
+
+def test_a_xiinbal_package_is_priced_with_the_fare_that_has_the_luggage_that_was_asked_for():
+    from staff_bot_v2 import xiinbal_fares
+    raw = raw_of("provider_xiinbal_paquete.json")
+    raw["fares"] = xiinbal_fares.parse(_xiinbal_cards())
+    plain = provider_results.hotels_result(raw, request_for("packages"))
+    assert plain["flight"][0]["baggage"] == ["Mochila"] and plain["hotels"][0]["price_client"] == 7119.5                       # the selected fare: as the portal priced it
+    carry = provider_results.hotels_result(raw, request_for("packages", filters={"baggage": "carry_on"}))
+    assert carry["flight"][0]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]                         # Plus: the cabin bag comes with the 25 kg one
+    assert carry["hotels"][0]["price_client"] == 7119.5 + (3553 - 2482)                                                        # + the difference per person
+    checked = provider_results.hotels_result(raw, request_for("packages", filters={"baggage": "checked"}))
+    assert checked["flight"][0]["baggage"] == ["Mochila", "Equipaje documentado"] and checked["hotels"][0]["price_client"] == 7119.5 + (3086 - 2482)   # Basic is the cheapest that has it
+    nothing = provider_results.hotels_result({**raw, "fares": [raw["fares"][0]]}, request_for("packages", filters={"baggage": "carry_on"}))
+    assert nothing["flight"][0]["baggage"] == ["Mochila"] and nothing["hotels"][0]["price_client"] == 7119.5                  # no fare has it: the flight stays as it was, and fails the filter later
