@@ -782,13 +782,15 @@ def test_when_the_reference_flight_is_not_among_the_options_a_flight_difference_
 
 def test_the_three_package_tools_send_one_message_each_by_code_and_explain_what_they_cannot_do(conn, who):
     tools = tools_for(conn, who)
+    tools.base_url = BASE
     assert "error" in tools.package_text_for_client(1) and "error" in tools.show_all_options() and "error" in tools.choose_package_combo(1)      # nothing received yet
     received_package(conn, who)
     assert "error" in tools.package_text_for_client(9) and "error" in tools.choose_package_combo(9)
     said = lambda since: " ".join(m["body"] for m in tools.verbatim[since:])   # noqa: E731  (a long text may travel as several messages)
     assert tools.package_text_for_client(2)["sent_to_the_person"] and "🏨 Medio" in said(0) and "Tu comisión" not in said(0)
     seen = len(tools.verbatim)
-    assert tools.show_all_options()["sent_to_the_person"] and "*1. Barato*" in said(seen) and "🧾 Comisión" in said(seen)
+    tools.base_url = BASE
+    assert tools.show_all_options()["sent_to_the_person"] and f"{BASE}/opciones/" in said(seen) and "Barato" not in said(seen)   # a link to the page, not the list as a text (Edgar, 2026-11-03)
     tools = tools_for(conn, who)   # a pick closes the turn's link: the next pick is another turn
     seen = len(tools.verbatim)
     assert tools.choose_package_combo(2, 1)["sent_to_the_person"] and "$10,862 en total" in said(seen) and len(tools.verbatim) == seen + 1
