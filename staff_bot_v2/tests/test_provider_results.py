@@ -162,3 +162,42 @@ def test_a_xiinbal_package_is_priced_with_the_fare_that_has_the_luggage_that_was
     assert checked["flight"][0]["baggage"] == ["Mochila", "Equipaje documentado"] and checked["hotels"][0]["price_client"] == 7119.5 + (3086 - 2482)   # Basic is the cheapest that has it
     nothing = provider_results.hotels_result({**raw, "fares": [raw["fares"][0]]}, request_for("packages", filters={"baggage": "carry_on"}))
     assert nothing["flight"][0]["baggage"] == ["Mochila"] and nothing["hotels"][0]["price_client"] == 7119.5                  # no fare has it: the flight stays as it was, and fails the filter later
+
+
+# --- Travel Inn's fares dialog (read live from the worker on 2026-11-03) ---
+
+AEROMEXICO_DIALOG = ("Añade beneficios a tus vuelos Light Equipaje documentado Desde $43 USD (25 kg/130 cm lineales) Equipaje de mano no incluida Articulo Personal 1 pieza incluida Reembolso No incluido antes de la partida "
+                     "Cambios No incluidos antes de la partida Ida y regreso por persona $ 0 MXN Basica Equipaje documentado Desde $43 USD (25 kg/130 cm lineales) Equipaje de mano 1 Pieza incluida (10 kg/118 cm lineales) "
+                     "Articulo Personal 1 pieza incluida Reembolso No incluido antes de la partida Cambios No incluidos antes de la partida Ida y regreso por persona + $ 754 MXN Am plus basica Equipaje documentado "
+                     "Desde $43 USD (25 kg/130 cm lineales) Equipaje de mano 1 Pieza incluida (10 kg/118 cm lineales) Articulo Personal 1 pieza incluida Reembolso No incluido antes de la partida "
+                     "Cambios No incluidos antes de la partida Ida y regreso por persona + $ 1,160 MXN")
+# the capture was cut inside Plus: its price is completed here (1,900 is made up) to test the reading of its luggage
+VOLARIS_DIALOG = ("Añade beneficios a tus vuelos Zero Equipaje documentado No incluido Equipaje de mano No incluida Artículo Personal 1 pieza incluida debe caber debajo del asiento Checkin incluido 3 días antes "
+                  "Reembolsos No incluidos Cambios No incluidos Ida y regreso por persona $ 0 MXN Basica Equipaje Documentado 1 pieza incluida (15 kg.) 158 cm totales (largo + ancho + alto) Equipaje de mano No incluida "
+                  "Artículo Personal 1 pieza incluida debe de caber debajo del asiento Checkin Incluido 3 días antes Reembolsos No incluido Cambios No incluido Ida y regreso por persona + $ 1,252 MXN Plus "
+                  "Equipaje Documentado 1 pieza incluida (25 kg./ cm.) 158 centímetros lineales Equipaje de mano 1 pieza incluida (55x40x25 cm.) el peso combinado del objeto personal y equipaje de mano no debe exceder 20 kg "
+                  "Artículo Personal 1 pieza incluida debe caber debajo del asiento Prioridad al Abordar Incluido Checkin Incluido 3 días Ida y regreso por persona + $ 1,900 MXN")
+
+
+def test_travel_inns_dialog_is_read_per_airline_and_a_bag_sold_apart_is_not_an_included_one():
+    from staff_bot_v2 import travelinn_fares
+    aero = travelinn_fares.parse(AEROMEXICO_DIALOG)
+    assert [(f["name"], f["extra_pp"], f["personal"], f["carry_on"], f["checked"]) for f in aero] == [("Light", 0.0, True, False, False), ("Basica", 754.0, True, True, False), ("Am plus basica", 1160.0, True, True, False)]
+    vola = travelinn_fares.parse(VOLARIS_DIALOG)
+    assert [(f["name"], f["extra_pp"], f["personal"], f["carry_on"], f["checked"]) for f in vola] == [("Zero", 0.0, True, False, False), ("Basica", 1252.0, True, False, True), ("Plus", 1900.0, True, True, True)]
+    assert travelinn_fares.parse("") == [] and travelinn_fares.parse("Algo que no es el diálogo") == []
+
+
+def test_a_travel_inn_flight_with_a_bag_asked_is_priced_with_the_cheapest_fare_that_has_it():
+    from staff_bot_v2 import travelinn_fares
+    raw = raw_of("provider_travelinn_vuelo.json")
+    for r in raw["results"]:
+        r["fares"] = travelinn_fares.parse(VOLARIS_DIALOG)
+    request = request_for("flights")
+    plain = provider_results.flights_result(raw, request)
+    cheapest = min(plain["flights"], key=lambda o: o["price_total"])
+    assert cheapest["price_total"] == 7426.0 and [f["extra"] for f in cheapest["fares"]] == [2504, 3800] and cheapest["fares"][1]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]   # per party of 2
+    carry = portal_flights.curate(request_for("flights", filters={"baggage": "carry_on"}), provider_results.flights_result(raw, request_for("flights", filters={"baggage": "carry_on"})))
+    assert carry and carry[0]["total"] == 7426.0 + 3800 and carry[0]["legs"][0]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]
+    checked = portal_flights.curate(request_for("flights", filters={"baggage": "checked"}), provider_results.flights_result(raw, request_for("flights", filters={"baggage": "checked"})))
+    assert checked and checked[0]["total"] == 7426.0 + 2504 and checked[0]["legs"][0]["baggage"] == ["Mochila", "Equipaje documentado"]

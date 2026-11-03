@@ -134,11 +134,17 @@ def _finalists(options: list[dict], request: dict, how_many: int) -> list[dict]:
 def flights_result(raw: dict, request: dict) -> dict:
     """A flight-only search of Travel Inn as `clean_result` would give it: each round trip with the party's total and the legs of its two flights."""
     options = []
+    party = _party(request)
     for r in raw.get("results") or []:
         legs = _legs(r.get("flight_details") or [], INCLUDED_LUGGAGE)
         total = r.get("price_total")
         if len(legs) == 2 and isinstance(total, (int, float)) and total > 0:
-            options.append({"price_total": float(total), "currency": r.get("price_currency") or "MXN", "legs": legs})
+            option = {"price_total": float(total), "currency": r.get("price_currency") or "MXN", "legs": legs}
+            fares = [{"extra": round(f["extra_pp"] * party), "baggage": [label for key, label in BAGGAGE_LABELS if f.get(key)]}
+                     for f in (r.get("fares") or []) if f.get("extra_pp")][:8]   # the dearer fares of the flight (Travel Inn's dialog), for the whole party: `portal_quotes` picks the cheapest that has the luggage that was asked for
+            if fares:
+                option["fares"] = fares
+            options.append(option)
     if not options:
         return pq.clean_result({"ok": False, "reason": "no_results"}, "flights")
     return pq.clean_result({"ok": True, "flights": _finalists(options, request, pq.MAX_FLIGHTS)}, "flights")

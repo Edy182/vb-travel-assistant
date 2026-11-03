@@ -2429,17 +2429,11 @@ def _tinn_pick_outbound(outbound, how_many=4):
 
 
 def _tinn_fares(page):
-    """The fares dialog that opens when an outbound flight is chosen: name, what it includes, extra per person. Text only."""
-    import re
-    body = page.evaluate("() => { const m = document.querySelector('[class*=modalGC__section--container]'); return m ? m.innerText.replace(/\\s+/g, ' ') : ''; }")
-    fares = []
-    for name in ("Zero", "Basica", "Plus"):
-        m = re.search(name + r"\s+Equipaje [Dd]ocumentado\s+(.*?)\s+Equipaje de mano\s+(.*?)\s+Art[ií]culo Personal", body)
-        extra = re.search(name + r".*?Ida y regreso por persona\s*\+?\s*\$\s*([\d,]+)", body)
-        if m:
-            fares.append({"name": name, "checked_bag": not m.group(1).strip().lower().startswith("no"), "carry_on": not m.group(2).strip().lower().startswith("no"),
-                          "extra_pp": float(extra.group(1).replace(",", "")) if extra else None})
-    return fares
+    """The fares dialog that opens when an outbound flight is chosen: name, what it includes, extra per person (parsed by `staff_bot_v2.travelinn_fares`, which has the wording of each airline). The dialog is
+    `.modalUS__container` (it was `modalGC__section--container` before: the old selector read nothing on 2026-11-03). Text only; [] when the dialog is not there."""
+    from staff_bot_v2 import travelinn_fares
+    body = page.evaluate("() => { const m = document.querySelector('.modalUS__container') || document.querySelector('[class*=modalGC__section--container]'); return m ? m.innerText : ''; }")
+    return travelinn_fares.parse(body)
 
 
 def _tinn_commission_pct(text):
