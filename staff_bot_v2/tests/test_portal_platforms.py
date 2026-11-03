@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from staff_bot_v2 import portal_packages, portal_platforms, portal_quotes
+from staff_bot_v2 import portal_flights, portal_packages, portal_platforms, portal_quotes
 from staff_bot_v2.tests.test_provider_results import raw_of, request_for
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -146,3 +146,23 @@ def test_the_exact_commission_is_read_only_for_the_hotels_that_make_the_answer_a
     result = portal_platforms.provider_results.hotels_result({"results": rows}, request)
     read = [h for h in result["hotels"] if h["hotel_name"] in asked]
     assert read and all(abs(h["commission_amount"] * 2 - 1100.0) < 0.01 for h in read)                                   # Xiinbal's package commission is no longer 0 for them
+
+
+def test_a_flight_only_search_also_goes_to_travel_inn_but_not_to_xiinbal_and_the_flights_are_ranked_together(monkeypatch):
+    for key in ("TRAVELINN_USER", "TRAVELINN_PASS", "XIINBAL_USER", "XIINBAL_PASS"):
+        monkeypatch.setenv(key, "x")
+    assert portal_platforms.available("flights") == ["Travel Inn"] and portal_platforms.available("packages") == ["Travel Inn", "Xiinbal"]
+    request = request_for("flights")
+    assert portal_platforms.legacy_request(request)["tipo"] == "solo vuelo"
+    got = portal_platforms.search("Travel Inn", request, scraper=lambda legacy: raw_of("provider_travelinn_vuelo.json"))
+    assert got["ok"] and got["flights"] and portal_platforms.start_others(request, names=["Xiinbal"]) is None             # Xiinbal has no flight-only search
+    hoteldo = [{"price_total": 9999.0, "currency": "MXN", "legs": [{"airline": "Viva", "from": "MEX", "to": "CUN", "depart": "09:05", "arrive": "12:10", "stops": "Directo", "days_later": 0, "baggage": []},
+                                                                  {"airline": "Viva", "from": "CUN", "to": "MEX", "depart": "15:10", "arrive": "16:40", "stops": "Directo", "days_later": 0, "baggage": []}]}]
+    result = portal_quotes.clean_result({"ok": True, "flights": hoteldo, "multi": True, "others": {"Travel Inn": got}}, "flights")
+    assert result["multi"] and "Travel Inn" in result["others"]
+    picks = portal_flights.curate(request, result)
+    assert picks and {p["source"] for p in picks} <= {"HotelDO", "Travel Inn"} and all(p["multi"] for p in picks)
+    cheapest = min(picks, key=lambda p: p["total"])
+    assert cheapest["total"] < 9999.0 and cheapest["source"] == "Travel Inn"                                           # Travel Inn's real answer has cheaper flights than the HotelDO one made up here
+    text = portal_quotes.render_messages(request, result)[0]
+    assert "📍 Travel Inn" in text and text.count("📍") == len(picks)                                                    # every option says where it is from

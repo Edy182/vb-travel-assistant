@@ -38,14 +38,25 @@ def curate(request: dict, result: dict) -> list[dict] | None:
     """Up to `FLIGHTS_SHOWN` flights (the cheapest, the most comfortable, the best, then the next cheapest), each with every label it wins. None when there is none to choose from."""
     if request.get("mode") != "flights" or request.get("faresFor") or not result.get("ok") or not result.get("flights"):
         return None
-    options, _ = eligible(request, result)
-    if not options:
-        return None
     party = request["adults"] + len(request["childAges"])
+    sources = [("HotelDO", result)] + [(name, part) for name, part in (result.get("others") or {}).items() if part.get("flights")]
+    every = []
+    for name, source in sources:   # every platform's eligible flights are ranked together (Edgar, 2026-11-03)
+        every += [(name, option) for option in eligible(request, source)[0]]
+    if not every:
+        return None
+    ident = lambda option: pk._flight_key(option["legs"]) + (option["legs"][0]["airline"],)   # noqa: E731  (the same flight: the same airports, times and airline)
+    order = {name: i for i, (name, _) in enumerate(sources)}
     candidates = []
-    for option in options:
+    for name, option in every:
+        # the same flight in ANOTHER platform is offered once, where it is cheaper (HotelDO first on a tie), and says where else it is; fare variants of a flight inside ONE platform all stay
+        elsewhere = [(other, o) for other, o in every if other != name and ident(o) == ident(option)]
+        if any(o["price_total"] < option["price_total"] or (o["price_total"] == option["price_total"] and order[other] < order[name]) for other, o in elsewhere):
+            continue
         penalty = pk._flight_penalty(option["legs"])
-        candidates.append({"option": option, "legs": option["legs"], "total": option["price_total"], "penalty": penalty, "adjusted": option["price_total"] + party * penalty, "key": pk._flight_key(option["legs"])})
+        also = sorted(((other, o["price_total"]) for other, o in elsewhere), key=lambda pair: pair[1])[:2]
+        candidates.append({"option": option, "legs": option["legs"], "total": option["price_total"], "penalty": penalty, "adjusted": option["price_total"] + party * penalty, "key": pk._flight_key(option["legs"]), "source": name,
+                           "multi": len(sources) > 1, "also_in": also if len(sources) > 1 else []})
     winners = [("cheapest", min(candidates, key=lambda c: (c["total"], c["penalty"], c["key"]))), ("comfortable", min(candidates, key=lambda c: (c["penalty"], c["total"], c["key"]))),
                ("best", min(candidates, key=lambda c: (c["adjusted"], c["total"], c["key"])))]
     picks: list[dict] = []
@@ -107,5 +118,8 @@ def render_curated(request: dict, result: dict, picks: list[dict]) -> str:
     for i, pick in enumerate(picks, start=1):
         lines += ["", f"*{i}. {_title(pick)}*"] + ([" ".join(pick["reasons"])] if " ".join(pick["reasons"]).strip() else []) + [f"💰 {pq._money(pick['total'], pick['option']['currency'])} en total", f"✈️ {fmt.header(pick['legs'])}"]
         lines += fmt.flight_lines(pick["legs"], request["checkIn"], request["checkOut"], origin=origin)
+        if pick.get("multi"):
+            lines.append(f"📍 {pick['source']}")
+            lines += [f"También en {other} por {pq._money(total, pick['option']['currency'])}" for other, total in pick.get("also_in") or []]
     lines += ["", "Precio vigente hoy; se confirma al reservar. Los boletos de avión no son reembolsables."]
     return "\n".join(lines)
