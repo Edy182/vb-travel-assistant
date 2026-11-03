@@ -2684,6 +2684,22 @@ XIINBAL_COMMISSION_JS = r"""() => {
 }"""
 
 
+XIINBAL_PHOTOS_JS = """() => Array.from(document.querySelectorAll('.dev-gallery-hotel-image img')).map((i) => i.currentSrc || i.src || i.getAttribute('data-src') || '').filter((s) => s.indexOf('cdn.travelconline.com') >= 0)"""
+
+
+def _xiinbal_photos(detail):
+    """The photos of the hotel's gallery on its page (read on 2026-11-03: `.dev-gallery-hotel-image`, the same carousel several times over, behind the image resizer `cdn.travelconline.com`), distinct and in order. Never raises."""
+    try:
+        for _ in range(6):
+            found = list(dict.fromkeys(detail.evaluate(XIINBAL_PHOTOS_JS)))
+            if found:
+                return found[:5]
+            time.sleep(1.5)
+    except Exception:
+        pass
+    return []
+
+
 def _xiinbal_read_commission(page, hotel_name):
     """The exact «Comisión base» of a hotel of the results list (read from the live portal on 2026-10-30): «Ver opciones» opens its page in a new tab, «Elegir» of its first rate leads to the summary, and the summary's «Datos de
     agencia» has the amount (a section that is in the DOM when it is folded). Nothing is confirmed or paid: the summary's «Confirmar» is never pressed. `{"commission_amount": a, "reference_total": t}`: the amount is the
@@ -2691,6 +2707,7 @@ def _xiinbal_read_commission(page, hotel_name):
     name = hotel_name.replace('"', '\\"')
     card = page.locator(f'[data-hotelname="{name}"]').filter(has_text="Ver opciones").first
     detail = None
+    photos = []
     try:
         href = card.locator("a", has_text="Ver opciones").first.get_attribute("href", timeout=15000)   # opened in a tab of its own: the list page is left as it is (a click opens it in the same tab or in a new one, depending on the list)
         if not href:
@@ -2702,17 +2719,18 @@ def _xiinbal_read_commission(page, hotel_name):
         except Exception:
             pass
         _dismiss_modals(detail)   # the cookies dialog of a new tab covers the rates (the scraper's own helper removes it)
+        photos = _xiinbal_photos(detail)   # the hotel's gallery, read on the page the commission needs anyway
         detail.locator("a:text-is('Elegir')").first.click(timeout=30000)   # JSF command links have no href: they are not «links» for the role locator
         detail.wait_for_url("**/summary.xhtml**", timeout=30000)
         for _ in range(10):
             got = detail.evaluate(XIINBAL_COMMISSION_JS)
             if got.get("commission") and got.get("total"):
-                return {"commission_amount": got["commission"], "reference_total": got["total"]}
+                return {"commission_amount": got["commission"], "reference_total": got["total"], "photos": photos}
             time.sleep(1.5)
-        return None
+        return {"photos": photos} if photos else None
     except Exception as e:
         print(f"[Xiinbal]   commission of {hotel_name[:30]} not read: {e}", flush=True)
-        return None
+        return {"photos": photos} if photos else None
     finally:
         if detail is not None:
             try:

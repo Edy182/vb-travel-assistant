@@ -496,33 +496,60 @@ def _number(value, low: float, high: float) -> float:
     return float(value)
 
 
-PHOTO_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-PHOTO_URL = "https://media.staticontent.com/media/pictures/{id}/1200x800"   # a public address (read without cookies, 2026-10-31); the size is part of the path, so the bigger one is asked for here
-MAX_PHOTOS = 5
+PHOTO_BUTTON_LABEL = "📷 Ver fotos"
+PHOTO_BUTTON_BODY = "¿Quieres ver las fotos de las opciones?"
+PHOTO_BUTTON = re.compile(r"ph:(\d+)")
 
 
-def answer_with_photos(request: dict, result: dict) -> list[tuple[str, dict]] | None:
-    """The answer of a hotel or package search as the messages the person gets WHEN THE CARDS CARRIED PHOTOS (Edgar, 2026-10-31: «las 4 o 5 de cada una desde el principio», to help choose; and, of the layouts shown, «A»):
-    the heading, then each of the three options as its own text followed by its photos, then the closing line. `[(type, body)]`; None when no option has photos (the answer is then the one text of `render_messages`).
-    The photos are one message each, with no caption: WhatsApp takes a single file per message and groups four or more in a row as an album on the phone."""
+def photo_sets(request: dict, result: dict) -> list[dict]:
+    """The photos of the options of a hotel or package search (Edgar, 2026-11-03: a button «📷 Ver fotos» and ONE collage of four photos per option, instead of up to five loose photos each): `[{number, name, refs}]`,
+    `number` being the option's number in the message and `refs` its photo references (`photo_collage`), at most one set per hotel (two options can be the same hotel with another flight: its photos are sent once, with
+    the first). An option without photos has no set. A multi-platform answer has them too: each option brings those of the portal it came from."""
     if not result.get("ok") or request.get("mode") not in ("hotels", "packages"):
+        return []
+    from staff_bot_v2 import photo_collage, portal_packages
+    picks = portal_packages.curate(request, result) if request["mode"] == "packages" else portal_packages.curate_hotels(request, result)
+    sets, shown = [], set()
+    for number, pick in enumerate(picks or [], 1):
+        name = pick["hotel"]["hotel_name"]
+        refs = photo_collage.clean(pick["hotel"].get("photos"))
+        if refs and name not in shown:
+            shown.add(name)
+            sets.append({"number": number, "name": name, "refs": refs})
+    return sets
+
+
+PHOTO_FRESH = timedelta(hours=6)   # as long as an option is current (`STALE_BUTTON`)
+
+
+def _job_for_photos(conn, tenant_id: int, job_id: int, person_id: int | None = None):
+    with conn.cursor() as cur:
+        if person_id is None:
+            cur.execute("SELECT request, result, received_at FROM portal_quote_jobs WHERE id = %s AND tenant_id = %s AND status = 'received'", (job_id, tenant_id))
+        else:
+            cur.execute("SELECT request, result, received_at FROM portal_quote_jobs WHERE id = %s AND tenant_id = %s AND vendedor_id = %s AND status = 'received'", (job_id, tenant_id, person_id))
+        return cur.fetchone()
+
+
+def photos_reply(conn, tenant_id: int, person_id: int, job_id: int, base_url: str, now: datetime | None = None) -> list[dict] | None:
+    """What a tap on «📷 Ver fotos» sends: one picture per option (its collage), with the option's number and hotel as the caption. None when that search is not the person's, is not a received search or is more than
+    six hours old; [] when none of its options has photos."""
+    from staff_bot_v2 import photo_collage
+    row = _job_for_photos(conn, tenant_id, job_id, person_id)
+    now = now or datetime.now(timezone.utc)
+    if row is None or not row[2] or now - row[2] > PHOTO_FRESH or row[0].get("mode") not in ("hotels", "packages"):
         return None
-    from staff_bot_v2 import portal_packages
-    packages = request["mode"] == "packages"
-    picks = portal_packages.curate(request, result) if packages else portal_packages.curate_hotels(request, result)
-    if portal_packages.is_multi(result) or not picks or not any(p["hotel"].get("photos") for p in picks):   # a multi-platform answer has no pictures (temporarily: Edgar, 2026-11-03)
+    return [{"url": photo_collage.photo_url(base_url, tenant_id, job_id, s["number"]), "caption": f"{s['number']}. {s['name']}"[:200], "name": f"opcion-{s['number']}.jpg"} for s in photo_sets(row[0], row[1])]
+
+
+def collage_for(conn, tenant_id: int, job_id: int, number: int) -> bytes | None:
+    """The collage of option `number` of a stored search: its photo references are read back from the stored result (never from the address) and composed. None when the search or the option is not there or no photo can be read."""
+    from staff_bot_v2 import photo_collage
+    row = _job_for_photos(conn, tenant_id, job_id)
+    if row is None or row[0].get("mode") not in ("hotels", "packages"):
         return None
-    head, blocks, foot = (portal_packages.curated_parts if packages else portal_packages.curated_hotels_parts)(request, result, picks)
-    out = [("text", {"body": "\n".join(head)})]
-    shown = set()
-    for number, (block, pick) in enumerate(zip(blocks, picks), 1):
-        out.append(("text", {"body": "\n".join(block)}))
-        if pick["hotel"]["hotel_name"] in shown:   # two options can be the same hotel with another flight (Edgar's search of 2026-11-01): its photos are sent once
-            continue
-        shown.add(pick["hotel"]["hotel_name"])
-        out += [("attachment", {"url": PHOTO_URL.format(id=photo), "name": f"{number}-{position + 1}.jpg"}) for position, photo in enumerate(pick["hotel"].get("photos") or [])]
-    out.append(("text", {"body": "\n".join(foot)}))
-    return out
+    chosen = next((s for s in photo_sets(row[0], row[1]) if s["number"] == number), None)
+    return photo_collage.compose(chosen["refs"]) if chosen else None
 
 
 def _hotel(raw) -> dict:
@@ -544,7 +571,8 @@ def _hotel(raw) -> dict:
         rating = None
     if rating is not None and not 0 <= rating <= 10:
         rating = None
-    photos = [p for p in (raw.get("photos") if isinstance(raw.get("photos"), list) else []) if isinstance(p, str) and PHOTO_ID.fullmatch(p)][:MAX_PHOTOS]   # only the ids of HotelDO's own pictures, never an address
+    from staff_bot_v2 import photo_collage
+    photos = photo_collage.clean(raw.get("photos"))   # HotelDO's picture ids or an address on the portals' own image hosts that matches a fixed pattern (`photo_collage`), never any other address
     return {"hotel_name": name, "photos": photos, "stars": stars, "rating": rating, "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
             "price_base": _number(raw.get("price_base", 0), 0, 10_000_000), "commission_amount": _number(raw.get("commission_amount", 0), 0, 10_000_000),
             "price_currency": currency, "price_basis": basis, "taxes_included": raw.get("taxes_included") is True, "free_cancellation": raw.get("free_cancellation") is True,
@@ -939,15 +967,13 @@ def receive_result(conn, job_id: int, token: str, payload, *, now: datetime | No
             found = cur.fetchone()
             number = found[0] if found else None
     retrying = bool(request.get("prefetch")) and not result["ok"] and (request["prefetch"].get("attempt", 1) < 2) and bool(base_url) and bool(request.get("portal_host"))   # a failed quotation made ahead is tried once more before anyone is told
-    sequence = answer_with_photos(request, result) if not request.get("prefetch") else None
-    if number and sequence:   # the options with their photos: each option's text, then its photos, in order (the outbox sends by sort order)
-        for i, (kind, body) in enumerate(sequence):
-            outbound.enqueue_message(conn, tenant_id, person_id, number, kind, body, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
-        conn.commit()
-    elif number and (not request.get("prefetch") or (request.get("notify") and not retrying)):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
+    if number and (not request.get("prefetch") or (request.get("notify") and not retrying)):   # a quotation made ahead is kept, not written to the person, unless they already asked for it (it is then sent as it arrives)
         parts = [message.body for body in render_messages(request, result) for message in wording.text_messages(body)]
         for i, body in enumerate(parts):
             outbound.enqueue_message(conn, tenant_id, person_id, number, "text", {"body": body}, sort_order=i, idempotency_key=f"portal_quote:{job_id}:{i}", commit=False)
+        if not request.get("prefetch") and photo_sets(request, result):   # the photos are not sent: the person asks for them (one collage per option, `photos_reply`)
+            outbound.enqueue_message(conn, tenant_id, person_id, number, "buttons", {"body": PHOTO_BUTTON_BODY, "buttons": [{"id": f"ph:{job_id}", "label": PHOTO_BUTTON_LABEL}]},
+                                     sort_order=len(parts), idempotency_key=f"portal_quote_photos:{job_id}", commit=False)
     conn.commit()
     reply = {"status": "received" if result["ok"] else "failed"}
     current = (99, 0, 0) if extension_version == "server" else _version_tuple(extension_version)   # the server's own browser is always current; an extension that does not say its version (before 0.9.15) is an old one

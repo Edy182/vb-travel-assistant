@@ -201,3 +201,29 @@ def test_a_travel_inn_flight_with_a_bag_asked_is_priced_with_the_cheapest_fare_t
     assert carry and carry[0]["total"] == 7426.0 + 3800 and carry[0]["legs"][0]["baggage"] == ["Mochila", "Equipaje de mano", "Equipaje documentado"]
     checked = portal_flights.curate(request_for("flights", filters={"baggage": "checked"}), provider_results.flights_result(raw, request_for("flights", filters={"baggage": "checked"})))
     assert checked and checked[0]["total"] == 7426.0 + 2504 and checked[0]["legs"][0]["baggage"] == ["Mochila", "Equipaje documentado"]
+
+
+def test_the_photos_a_scraper_read_travel_with_the_exact_commission_and_reach_the_hotels_of_the_answer():
+    room = "https://img.cdnpth.com/media/6rIYUNK-7sXTQzGar5Knnfzni9o=/720x480/04/43/29/04432906.jpg"
+    main = "https://img.cdnpth.com/media/319888/3a3d4529-d25b-45a1-bc1a-5557d55b7bdc_main.jpg?tx=g_auto,w_255,h_227,c_fill"
+    raw = raw_of("provider_travelinn_paquete.json")
+    request = request_for("packages")
+    wanted = []
+
+    def read(name):
+        wanted.append(name)
+        return {"commission_pct": 12.0, "photos": [main, room, "https://evil.example/x.jpg"]}
+
+    result, exact = provider_results.with_exact_commission(raw, request, read)
+    assert wanted and all(set(got) >= {"photos"} for got in exact.values())
+    first = result["hotels"][0]
+    assert first["photos"] == ["https://img.cdnpth.com/media/319888/3a3d4529-d25b-45a1-bc1a-5557d55b7bdc_main.jpg?tx=g_auto,w_900,h_600,c_fill", room]   # the foreign address is dropped, the card's picture is asked bigger
+    assert portal_platforms_filter_keeps_photos()
+
+
+def portal_platforms_filter_keeps_photos():
+    from staff_bot_v2 import portal_platforms
+    request = request_for("packages")
+    raw = raw_of("provider_travelinn_paquete.json")
+    rows = portal_platforms.exact_commission_reader(request)(raw["results"], lambda name: {"commission_pct": 12.0, "photos": ["https://img.cdnpth.com/media/x/1.jpg"]})
+    return any(row.get("photos") == ["https://img.cdnpth.com/media/x/1.jpg"] for row in rows)

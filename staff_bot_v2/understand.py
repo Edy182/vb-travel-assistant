@@ -155,6 +155,23 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
                     for i, extra in enumerate(texts[:-1]):
                         outbound.enqueue_message(conn, state["user"]["tenant_id"], state["user"]["salesperson_id"], number, "text", {"body": extra}, sort_order=i, idempotency_key=f"quote_button:{state['input'].get('sid')}:{i}", commit=True)
             update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=texts[-1]))
+        elif route == "photos":   # a tap on «📷 Ver fotos»: one collage per option of that search, then a line (document 55)
+            from staff_bot_v2 import outbound, person_numbers, portal_prefetch, portal_quotes
+            conn = get_conn()
+            tenant_id, person_id = state["user"]["tenant_id"], state["user"]["salesperson_id"]
+            sent = portal_quotes.photos_reply(conn, tenant_id, person_id, shortcut.data["job"], base_url)
+            with conn.cursor() as cur:
+                number = person_numbers.reply_number(cur, tenant_id, person_id)
+                if not number:
+                    cur.execute("SELECT whatsapp FROM vendedores WHERE id = %s AND tenant_id = %s", (person_id, tenant_id))
+                    found = cur.fetchone()
+                    number = found[0] if found else None
+            if not sent or not number:
+                update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=portal_prefetch.STALE_BUTTON if sent is None else "Esa búsqueda no tiene fotos para mostrar."))
+            else:
+                for i, body in enumerate(sent):
+                    outbound.enqueue_message(conn, tenant_id, person_id, number, "attachment", body, sort_order=i, idempotency_key=f"photos:{state['input'].get('sid')}:{i}", commit=True)
+                update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text="Esas son las fotos de las opciones."))
         elif route == "queue_drop":
             update.update(route="respond", request_queue=[], result=_result(
                 ResultType.GENERAL_ANSWER, text="Listo, lo dejo. Dime qué necesitas."))

@@ -49,7 +49,7 @@ from urllib.parse import quote
 from flask import Flask, Response, abort, g, jsonify, request, session
 
 from staff_bot_v2 import alerts, chat_upload, download_links, extension_updates, inbound, open_link, outbound
-from staff_bot_v2 import person_numbers, portal_quotes
+from staff_bot_v2 import person_numbers, photo_collage, portal_quotes
 from staff_bot_v2 import meta_whatsapp as meta_whatsapp_module
 from staff_bot_v2.respond import lookup_destination
 from staff_bot_v2.storage import ObjectNotFound, StorageError, safe_name
@@ -360,6 +360,16 @@ def create_app(*, get_conn, storage, auth_token: str = "", public_base_url: str 
             return Response(open_link.GONE_PAGE, status=404 if reason == "bad" else 410, mimetype="text/html", headers=open_link.HEADERS)
         html = open_link.page(*found)
         return Response(html, mimetype="text/html", headers=open_link.HEADERS) if html else Response(open_link.GONE_PAGE, status=410, mimetype="text/html", headers=open_link.HEADERS)
+
+    @app.get("/foto/<path:name>")
+    def option_collage(name: str):
+        """The collage of one option's photos (document 55): the signed token says which search of which franchise and which option; the photo references come from the stored result, and only from the portals' own
+        image hosts (`photo_collage`). Twilio fetches this address when it sends the picture. 404 for anything that is not a valid, unexpired token or has no readable photo."""
+        found = photo_collage.read_photo_token(name[:-4] if name.endswith(".jpg") else name)
+        data = portal_quotes.collage_for(db(), *found) if found else None
+        if data is None:
+            abort(404)
+        return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/extension/<name>")
     def extension_file(name: str):

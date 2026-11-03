@@ -84,7 +84,7 @@ def _hotel(raw: dict, request: dict, *, package: bool, extra_pp: float = 0.0) ->
         return None
     price = (total / _party(request) + extra_pp) if package else total
     rating = raw.get("rating")
-    return {"hotel_name": raw.get("hotel_name"), "stars": int(raw.get("stars") or 0), "rating": rating if rating not in (None, "") else None, "board": raw.get("board") or "", "price_client": round(price, 2),
+    return {"hotel_name": raw.get("hotel_name"), "photos": raw.get("photos") or [], "stars": int(raw.get("stars") or 0), "rating": rating if rating not in (None, "") else None, "board": raw.get("board") or "", "price_client": round(price, 2),
             "price_base": 0, "commission_amount": round(_commission(raw, total, package=package) / (_party(request) if package else 1), 2), "price_currency": raw.get("price_currency") or "MXN",
             "price_basis": "per_person" if package else "stay_total", "taxes_included": True, "free_cancellation": bool(raw.get("free_cancellation", raw.get("refundable"))), "sponsored": False}
 
@@ -162,7 +162,7 @@ def with_exact_commission(raw: dict, request: dict, read, *, rounds: int = 2) ->
         rows = []
         for r in raw.get("results") or []:
             got = exact.get(r.get("hotel_name")) or {}
-            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount")}})
+            rows.append({**r, **{k: v for k, v in got.items() if k in ("commission_pct", "commission_amount", "photos")}})
         return {**raw, "results": rows}
 
     for _ in range(rounds):
