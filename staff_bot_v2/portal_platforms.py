@@ -24,16 +24,19 @@ TRIES = {"Xiinbal": 2}             # its page sometimes reloads in the middle of
 TRAVELINN_HOST = "res.priceagencies.com.mx"
 
 
-def available() -> list[str]:
-    """The platforms whose login is set in this environment, in a fixed order."""
-    return [name for name, keys in PLATFORMS.items() if all(os.environ.get(key) for key in keys)]
+MODES = {"Travel Inn": ("hotels", "packages", "flights"), "Xiinbal": ("hotels", "packages")}   # what each platform can search (Xiinbal has no flight-only search)
+
+
+def available(mode: str | None = None) -> list[str]:
+    """The platforms whose login is set in this environment, in a fixed order; with `mode`, only the ones that can make that kind of search."""
+    return [name for name, keys in PLATFORMS.items() if all(os.environ.get(key) for key in keys) and (mode is None or mode in MODES[name])]
 
 
 def legacy_request(request: dict) -> dict:
     """The dictionary the legacy scrapers read (`destino`, `fecha_ida`...), from a cleaned search request."""
     filters = request.get("filters") or {}
     package = request["mode"] == "packages"
-    kind = ("todo incluido + vuelo" if filters.get("all_inclusive") else "hotel + vuelo") if package else ("todo incluido" if filters.get("all_inclusive") else "hotel")
+    kind = "solo vuelo" if request["mode"] == "flights" else ("todo incluido + vuelo" if filters.get("all_inclusive") else "hotel + vuelo") if package else ("todo incluido" if filters.get("all_inclusive") else "hotel")
     legacy = {"destino": request["destination"], "fecha_ida": request["checkIn"], "fecha_vuelta": request["checkOut"], "adultos": request["adults"], "ninos": len(request["childAges"]), "edades_ninos": list(request["childAges"]),
               "tipo": kind, "ciudad_salida": request.get("origin") or "", "preferencias": "ninguna", "nombre_cliente": "Voyage"}
     if filters.get("min_stars"):
@@ -85,7 +88,7 @@ def _real_scraper(name: str, context: dict | None = None, request: dict | None =
 
 def search(name: str, request: dict, *, scraper=None, seconds: float | None = None, context: dict | None = None) -> dict | None:
     """One platform's answer in the bot's shape, or None when it cannot be had (not set up, failed, late, nothing found). Never raises. `scraper` is injected by the tests."""
-    if request.get("mode") not in ("hotels", "packages") or name not in PLATFORMS:
+    if name not in PLATFORMS or request.get("mode") not in MODES[name]:
         return None
     box: dict = {}
 
@@ -111,7 +114,7 @@ def search(name: str, request: dict, *, scraper=None, seconds: float | None = No
             log.warning("platform %s took more than %s seconds: left out", name, limit)
         return None
     try:
-        result = provider_results.hotels_result(raw, request)
+        result = provider_results.flights_result(raw, request) if request["mode"] == "flights" else provider_results.hotels_result(raw, request)
     except Exception:   # noqa: BLE001
         log.exception("platform %s: its answer could not be converted", name)
         return None
@@ -153,8 +156,8 @@ class OthersRun:
 
 def start_others(request: dict, *, names: list[str] | None = None, scraper_for=None, seconds: float | None = None, context: dict | None = None) -> OthersRun | None:
     """Starts the platforms that are set up (or in `names`) for a hotel or package search and returns the run, or None when there is none to start."""
-    chosen = names if names is not None else available()
-    if request.get("mode") not in ("hotels", "packages") or not chosen:
+    chosen = [name for name in (names if names is not None else available(request.get("mode"))) if request.get("mode") in MODES.get(name, ())]   # only the platforms that can make this kind of search
+    if request.get("mode") not in ("hotels", "packages", "flights") or not chosen:
         return None
     return OthersRun(request, list(chosen), scraper_for, seconds, context)
 

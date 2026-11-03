@@ -353,7 +353,7 @@ class AgentTools:
                 job_id, token = portal_quotes.create_job(self.conn, self.tenant, self.person, request)
             except portal_quotes.PortalQuoteError as error:
                 return {"error": str(error)}
-            places = ["HotelDO"] + (portal_platforms.available() if mode in ("hotels", "packages") else [])
+            places = ["HotelDO"] + portal_platforms.available(mode)
             self._say_as_is(f"Voy a buscar en {', '.join(places[:-1]) + ' y ' + places[-1] if len(places) > 1 else places[0]} y te mando las opciones en cuanto las tenga." + extras)
             self.changed = True   # a job was written: the message must not be processed twice by a hand-off
             self.portal_link_sent = True
@@ -476,7 +476,7 @@ class AgentTools:
             return {"error": "the link of a search was already sent to the person in this message: do not send another."}
         request, problem = portal_quotes.fares_request(self.conn, self.tenant, self.person, option)
         if request is None:
-            return {"error": {"no_search": "there is no flight-only search of this person with results from the last 6 hours: they have to ask for a new one (request_portal_quote with mode flights)", "bad_option": "that number is not one of the flights they received: ask which one they mean"}[problem]}
+            return {"error": {"no_search": "there is no flight-only search of this person with results from the last 6 hours: they have to ask for a new one (request_portal_quote with mode flights)", "bad_option": "that number is not one of the flights they received: ask which one they mean", "multi": "that search was made in several platforms: there are no HotelDO fares to bring; the options are already in the message they received"}[problem]}
         host = portal_quotes.hotel_portal_host(self.conn, self.tenant)
         if host is None:
             return {"error": "this franchise has not set the address of its own HotelDO in the panel yet (Proveedores, the «HOTEL DO» link must carry the agency's address)."}

@@ -601,6 +601,28 @@ def _fares(raw) -> dict:
     return {"base_total": _number(raw.get("base_total"), 1, 10_000_000), "currency": raw["currency"], "items": items}
 
 
+def _platforms_of(raw: dict, mode: str, result: dict) -> dict:
+    """Adds to a cleaned result what says the search was made in more than HotelDO: `multi`, `missing` (the platforms that gave nothing) and `others` (the answers of the other platforms, each cleaned the same way)."""
+    if raw.get("multi") is True and mode in ("hotels", "packages", "flights"):   # the search was made in more than HotelDO (even if only HotelDO's came back): no pictures and no HotelDO links
+        result["multi"] = True
+        if isinstance(raw.get("missing"), list):   # the platforms that gave nothing after the retries: the answer says so
+            result["missing"] = [name for name in raw["missing"] if name in OTHER_PLATFORMS]
+    others = raw.get("others")
+    if isinstance(others, dict) and others and mode in ("hotels", "packages", "flights"):   # the same search made in other platforms (Travel Inn, Xiinbal), each in this same shape: a platform that cannot be read is left out, not the answer
+        kept = {}
+        for name, part in list(others.items())[:len(OTHER_PLATFORMS)]:
+            if name in OTHER_PLATFORMS and isinstance(part, dict):
+                try:
+                    cleaned = clean_result({k: v for k, v in part.items() if k != "others"}, mode)
+                except PortalQuoteError:
+                    continue
+                if (cleaned.get("hotels") or cleaned.get("flights")):
+                    kept[name] = cleaned
+        if kept:
+            result["others"] = kept
+    return result
+
+
 def clean_result(raw, mode: str = "hotels") -> dict:
     """What the browser sent, rebuilt: either `{"ok": False, "reason": ...}` or `{"ok": True, "hotels": [...], "flight": [...]}` (a flight-only search: `"flights": [...]` and no hotels). Anything else is refused."""
     if not isinstance(raw, dict):
@@ -630,7 +652,7 @@ def clean_result(raw, mode: str = "hotels") -> dict:
         flights = raw.get("flights")
         if not isinstance(flights, list) or not 1 <= len(flights) <= MAX_FLIGHTS:
             raise PortalQuoteError("resultado inválido")
-        return {"ok": True, "hotels": [], "flight": [], "flights": [_flight_option(f) for f in flights]}
+        return _platforms_of(raw, mode, {"ok": True, "hotels": [], "flight": [], "flights": [_flight_option(f) for f in flights]})
     hotels = raw.get("hotels")
     legs = raw.get("flight") or []
     if not isinstance(hotels, list) or not 1 <= len(hotels) <= MAX_HOTELS or not isinstance(legs, list) or len(legs) > MAX_LEGS:
@@ -642,24 +664,7 @@ def clean_result(raw, mode: str = "hotels") -> dict:
     if options:   # the picker's clusters: each one the TOTAL price of the package with that flight and the hotel the portal had selected
         result["flight_options"] = [_flight_option(o) for o in options]
         result["base_hotel"] = _text(raw.get("base_hotel"), 0, 120)
-    if raw.get("multi") is True and mode in ("hotels", "packages"):   # the search was made in more than HotelDO (even if only HotelDO's came back): no pictures and no HotelDO links
-        result["multi"] = True
-        if isinstance(raw.get("missing"), list):   # the platforms that gave nothing after the retries: the answer says so
-            result["missing"] = [name for name in raw["missing"] if name in OTHER_PLATFORMS]
-    others = raw.get("others")
-    if isinstance(others, dict) and others and mode in ("hotels", "packages"):   # the same search made in other platforms (Travel Inn, Xiinbal), each in this same shape: a platform that cannot be read is left out, not the answer
-        kept = {}
-        for name, part in list(others.items())[:len(OTHER_PLATFORMS)]:
-            if name in OTHER_PLATFORMS and isinstance(part, dict):
-                try:
-                    cleaned = clean_result({k: v for k, v in part.items() if k != "others"}, mode)
-                except PortalQuoteError:
-                    continue
-                if cleaned.get("ok") and cleaned.get("hotels"):
-                    kept[name] = cleaned
-        if kept:
-            result["others"] = kept
-    return result
+    return _platforms_of(raw, mode, result)
 
 
 def _long_date(day: str) -> str:
@@ -986,6 +991,8 @@ def _received_flight(conn, tenant_id: int, person_id: int, option: int, now: dat
     if row is None or not row[1].get("ok") or not row[1].get("flights"):
         return None, None, "no_search"
     request, result = row
+    if result.get("others") or result.get("multi"):   # several platforms: no HotelDO fares or quotation to bring
+        return None, None, "multi"
     from staff_bot_v2 import portal_flights
     picks = portal_flights.curate(request, result)   # the numbers of the message the person got: its flights (the cheapest, the most comfortable, the best), or the cheapest five when there is nothing to choose from
     shown = [pick["option"] for pick in picks] if picks else sorted(portal_flights.eligible(request, result)[0], key=lambda f: f["price_total"])[:OPTIONS_SHOWN]

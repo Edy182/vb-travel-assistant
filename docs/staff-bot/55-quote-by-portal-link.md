@@ -851,3 +851,9 @@ hotel's exact commission in the portal, `provider_results.with_exact_commission`
 time (Xiinbal's limit is 420 s). And Travel Inn's session is kept only when the browser is really signed in (no password field left on the page): on 2026-11-02 a login that never got its code was kept as a session.
 NOT verified live. Also seen in job 119: of the 10 flights the picker listed, only ONE met airport MEX + carry-on + the hours, so the five packages shared one flight, and several of the 10 still had returns before 08:00:
 the narrowing of the return-hour slider did not always take effect (to look at).
+
+**Flight-only in several platforms (Edgar, 2026-11-03).** Travel Inn has a flight-only scraper (`tipo` «solo vuelo») and an adapter (`provider_results.flights_result`, tested with its real answer of 2026-10-30); it was not
+connected. `portal_platforms.MODES` says what each platform can search (Xiinbal has no flight-only search), a flight-only search starts Travel Inn beside HotelDO's, `clean_result` keeps `others`/`multi`/`missing` in a
+flight-only result (`_platforms_of`) and `portal_flights.curate` ranks the eligible flights of every platform together (the same flight in two platforms shows once, where it is cheaper, and says where else it is; fare
+variants of a flight inside ONE platform all stay), each option saying its platform. With more than one platform there are no HotelDO fares or quotation to bring (`fares_request`, `flight_quote_request`: `multi`).
+NOT verified live: Travel Inn's flight-only scraper has not run from the worker.
