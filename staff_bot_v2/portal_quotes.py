@@ -502,21 +502,27 @@ PHOTO_BUTTON = re.compile(r"ph:(\d+)")
 
 
 def photo_sets(request: dict, result: dict) -> list[dict]:
+    return photo_report(request, result)[0]
+
+
+def photo_report(request: dict, result: dict) -> tuple[list[dict], list[int]]:
     """The photos of the options of a hotel or package search (Edgar, 2026-11-03: a button «📷 Ver fotos» and ONE collage of four photos per option, instead of up to five loose photos each): `[{number, name, refs}]`,
     `number` being the option's number in the message and `refs` its photo references (`photo_collage`), at most one set per hotel (two options can be the same hotel with another flight: its photos are sent once, with
     the first). An option without photos has no set. A multi-platform answer has them too: each option brings those of the portal it came from."""
     if not result.get("ok") or request.get("mode") not in ("hotels", "packages"):
-        return []
+        return [], []
     from staff_bot_v2 import photo_collage, portal_packages
     picks = portal_packages.curate(request, result) if request["mode"] == "packages" else portal_packages.curate_hotels(request, result)
-    sets, shown = [], set()
+    sets, shown, without = [], set(), []
     for number, pick in enumerate(picks or [], 1):
         name = pick["hotel"]["hotel_name"]
         refs = photo_collage.clean(pick["hotel"].get("photos"))
         if refs and name not in shown:
             shown.add(name)
             sets.append({"number": number, "name": name, "refs": refs})
-    return sets
+        elif not refs and name not in shown:
+            without.append(number)   # `photo_sets` is the sets; this is the options (by number) that have no photos to show
+    return sets, without
 
 
 PHOTO_FRESH = timedelta(hours=6)   # as long as an option is current (`STALE_BUTTON`)
@@ -531,15 +537,16 @@ def _job_for_photos(conn, tenant_id: int, job_id: int, person_id: int | None = N
         return cur.fetchone()
 
 
-def photos_reply(conn, tenant_id: int, person_id: int, job_id: int, base_url: str, now: datetime | None = None) -> list[dict] | None:
+def photos_reply(conn, tenant_id: int, person_id: int, job_id: int, base_url: str, now: datetime | None = None) -> tuple[list[dict], list[int]] | None:
     """What a tap on «📷 Ver fotos» sends: one picture per option (its collage), with the option's number and hotel as the caption. None when that search is not the person's, is not a received search or is more than
-    six hours old; [] when none of its options has photos."""
+    six hours old. Otherwise `(attachments, the numbers of the options that have no photos)`."""
     from staff_bot_v2 import photo_collage
     row = _job_for_photos(conn, tenant_id, job_id, person_id)
     now = now or datetime.now(timezone.utc)
     if row is None or not row[2] or now - row[2] > PHOTO_FRESH or row[0].get("mode") not in ("hotels", "packages"):
         return None
-    return [{"url": photo_collage.photo_url(base_url, tenant_id, job_id, s["number"]), "caption": f"{s['number']}. {s['name']}"[:200], "name": f"opcion-{s['number']}.jpg"} for s in photo_sets(row[0], row[1])]
+    sets, without = photo_report(row[0], row[1])
+    return [{"url": photo_collage.photo_url(base_url, tenant_id, job_id, s["number"]), "caption": f"{s['number']}. {s['name']}"[:200], "name": f"opcion-{s['number']}.jpg"} for s in sets], without
 
 
 def collage_for(conn, tenant_id: int, job_id: int, number: int) -> bytes | None:

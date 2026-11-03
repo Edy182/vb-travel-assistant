@@ -159,7 +159,8 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
             from staff_bot_v2 import outbound, person_numbers, portal_prefetch, portal_quotes
             conn = get_conn()
             tenant_id, person_id = state["user"]["tenant_id"], state["user"]["salesperson_id"]
-            sent = portal_quotes.photos_reply(conn, tenant_id, person_id, shortcut.data["job"], base_url)
+            reply = portal_quotes.photos_reply(conn, tenant_id, person_id, shortcut.data["job"], base_url)
+            sent, without = reply if reply is not None else (None, [])
             with conn.cursor() as cur:
                 number = person_numbers.reply_number(cur, tenant_id, person_id)
                 if not number:
@@ -167,11 +168,12 @@ def make_understand(get_conn, adapter, agent_adapter=None, base_url: str = "", s
                     found = cur.fetchone()
                     number = found[0] if found else None
             if not sent or not number:
-                update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=portal_prefetch.STALE_BUTTON if sent is None else "Esa búsqueda no tiene fotos para mostrar."))
+                update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text=portal_prefetch.STALE_BUTTON if reply is None else "Esa búsqueda no tiene fotos para mostrar."))
             else:
                 for i, body in enumerate(sent):
                     outbound.enqueue_message(conn, tenant_id, person_id, number, "attachment", body, sort_order=i, idempotency_key=f"photos:{state['input'].get('sid')}:{i}", commit=True)
-                update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text="Esas son las fotos de las opciones."))
+                lacking = (" No encontré fotos de la opción " + " ni de la ".join(str(n) for n in without) + ".") if without else ""
+                update.update(route="respond", result=_result(ResultType.GENERAL_ANSWER, text="Esas son las fotos de las opciones." + lacking))
         elif route == "queue_drop":
             update.update(route="respond", request_queue=[], result=_result(
                 ResultType.GENERAL_ANSWER, text="Listo, lo dejo. Dime qué necesitas."))

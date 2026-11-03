@@ -1626,7 +1626,8 @@ def test_a_tap_on_ver_fotos_sends_one_signed_collage_per_option_with_its_number_
     monkeypatch.setenv("DOWNLOAD_LINK_SECRET", "a-long-enough-test-secret")
     tenant, person, _ = who
     job_id = _received_with_photos(conn, who)
-    sent = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)
+    sent, without = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)
+    assert without == []
     assert [s["caption"] for s in sent] == ["1. Barato", "2. Medio", "3. Caro"] and all(s["url"].startswith(f"{BASE}/foto/") and s["url"].endswith(".jpg") for s in sent)
     token = sent[1]["url"].rsplit("/", 1)[1][:-4]
     assert photo_collage.read_photo_token(token) == (tenant, job_id, 2)
@@ -1650,7 +1651,7 @@ def test_the_collage_route_serves_the_picture_and_says_404_for_a_bad_token(conn,
     tenant, person, _ = who
     job_id = _received_with_photos(conn, who)
     client = create_app(get_conn=lambda: conn, storage=LocalDiskStorage(tempfile.mkdtemp()), auth_token="twilio-test-auth-token", public_base_url=BASE).test_client()
-    path = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)[0]["url"].replace(BASE, "")
+    path = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)[0][0]["url"].replace(BASE, "")
     reply = client.get(path)
     assert reply.status_code == 200 and reply.mimetype == "image/jpeg" and reply.get_data() == b"\xff\xd8JPEG" and "private" in reply.headers["Cache-Control"]
     assert client.get("/foto/garbage.jpg").status_code == 404 and client.get(path.replace("/foto/", "/foto/x")).status_code == 404
@@ -1947,3 +1948,34 @@ def test_a_tap_on_ver_fotos_goes_through_the_whole_turn_with_no_model_and_sends_
         cur.execute("SELECT body FROM outbox WHERE tenant_id = %s AND vendedor_id = %s AND type = 'attachment' ORDER BY sort_order, id", (scene.tenant, scene.person))
         pictures = [r[0] for r in cur.fetchall()]
     assert [p["caption"] for p in pictures] == ["1. Barato", "2. Medio", "3. Caro"] and all("/foto/" in p["url"] for p in pictures)
+
+
+def test_an_option_without_photos_is_named_when_the_button_is_tapped_and_the_others_still_get_theirs(conn, who, monkeypatch):
+    monkeypatch.setenv("DOWNLOAD_LINK_SECRET", "a-long-enough-test-secret")
+    tenant, person, _ = who
+    job_id, token = portal_quotes.create_job(conn, tenant, person, request_for())
+    hotels = [{**card("Barato", stars=3, price=8800.0, cancel=False), "commission_amount": 800.0, "photos": PHOTO_IDS[:2]}, {**card("Medio", stars=4, price=9000.0), "commission_amount": 1500.0},
+              {**card("Caro", stars=5, price=20000.0), "commission_amount": 3200.0, "photos": PHOTO_IDS[1:4]}]
+    portal_quotes.receive_result(conn, job_id, token, {"ok": True, "hotels": hotels, "flight": []})
+    sent, without = portal_quotes.photos_reply(conn, tenant, person, job_id, BASE)
+    assert [s["caption"] for s in sent] == ["1. Barato", "3. Caro"] and without == [2]
+
+
+def test_the_note_that_no_flight_meets_it_is_for_the_options_of_the_platform_that_could_not_confirm_one_not_for_all(monkeypatch):
+    """Edgar, 2026-11-03: Travel Inn's flight could not be confirmed, and the header said no flight had carry-on although most options showed it."""
+    request = package_request(filters={"baggage": "carry_on"})
+    result = portal_quotes.clean_result({"ok": True, "hotels": [{**card("Uno", stars=5, price=5000.0, basis="per_person"), "commission_amount": 300.0}], "flight": [], "flight_options": [], "base_hotel": "Uno"})
+    ok = {"hotel": result["hotels"][0], "legs": [], "total": 10000, "adjusted": 10000, "commission": 600, "source": "HotelDO", "labels": ["cheapest"], "reasons": ["x"], "relaxed": False, "multi": True, "also_in": []}
+    unsure = {**ok, "source": "Travel Inn", "labels": ["also"], "relaxed": True}
+    head, blocks, _ = portal_packages.curated_parts(request, result, [ok, unsure])
+    assert not any("Ningún vuelo" in line for line in head) and any("No pude confirmar que este vuelo cumpla" in line for line in blocks[1]) and not any("No pude confirmar" in line for line in blocks[0])
+    head_all, blocks_all, _ = portal_packages.curated_parts(request, result, [{**ok, "relaxed": True}, unsure])
+    assert any(line.startswith("⚠️") for line in head_all) and not any("No pude confirmar" in line for line in blocks_all[0] + blocks_all[1])   # when it is every option, it is said once at the top (here this result has no flight at all, so the portal's own wording)
+
+
+def test_a_search_in_several_platforms_says_where_it_looked():
+    request = package_request()
+    result = portal_quotes.clean_result({"ok": True, "hotels": [card("Uno", stars=5, price=5000.0, basis="per_person")], "flight": [], "flight_options": [], "base_hotel": "Uno", "multi": True})
+    assert portal_packages.searched_line(result) is None                                                       # only HotelDO answered: nothing to list
+    result["others"] = {"Xiinbal": {"hotels": [1] * 15}, "Travel Inn": {"hotels": [1] * 12}}
+    assert portal_packages.searched_line(result) == "Busqué en HotelDO (1 hoteles), Xiinbal (15) y Travel Inn (12)."
