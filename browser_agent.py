@@ -236,11 +236,14 @@ def _tinn_package_fare(page, href):
         time.sleep(4)
         detail.get_by_text("Cambiar vuelo", exact=False).first.click(timeout=20000)
         detail.wait_for_url("**/paquetes/vuelos**", timeout=30000)
-        for _ in range(10):
-            if detail.evaluate("() => document.querySelectorAll('article.flightCard, .ffflightGroup').length"):
+        count, stable = 0, 0
+        for _ in range(20):   # the list fills in progressively (20 cards, then 42, seen on 2026-11-03): wait until the number stops growing
+            now_count = detail.evaluate("() => document.querySelectorAll('article.flightCard, .ffflightGroup').length")
+            stable = stable + 1 if now_count and now_count == count else 0
+            count = now_count
+            if stable >= 2:
                 break
             time.sleep(1.5)
-        time.sleep(2)
         airline = (ida.get("airline") or "").split(" - ")[0].strip().lower()
         index = detail.evaluate(TINN_FIND_CARD_JS, [ida["departure_time"], ida["arrival_time"], airline])
         if index < 0:
