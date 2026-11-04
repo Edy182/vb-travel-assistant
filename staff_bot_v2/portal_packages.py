@@ -338,7 +338,7 @@ def curated_hotels_parts(request: dict, result: dict, picks: list[dict]) -> tupl
             tail[0] += f" ({round(pick['commission'] / pick['total'] * 100)} %)" if pick["commission"] > 0 and "🧾" in tail[0] else ""
             block += [""] + tail
         blocks.append(block)
-    foot = ["Dime cuál hotel y te mando el texto para tu cliente. Si prefieres ver todos los hoteles, pídemelo.", "", "Precio vigente hoy; se confirma al reservar."]
+    foot = ["Dime cuál hotel y te mando el texto para tu cliente. Si prefieres ver todos los hoteles, pídemelo, o dime otras fechas y busco de nuevo.", "", "Precio vigente hoy; se confirma al reservar."]
     return head, blocks, foot
 
 
@@ -475,7 +475,7 @@ def curated_parts(request: dict, result: dict, picks: list[dict]) -> tuple[list[
         if tail:
             block += [""] + tail
         blocks.append(block)
-    foot = ["Dime cuál paquete y te mando el texto para tu cliente. Si prefieres ver todos los hoteles y vuelos, pídemelo.", "", "Precios vigentes hoy; se confirman al reservar."]
+    foot = ["Dime cuál paquete y te mando el texto para tu cliente. Si prefieres ver todos los hoteles y vuelos, pídemelo, o dime otras fechas y busco de nuevo.", "", "Precios vigentes hoy; se confirman al reservar."]
     if searched_line(result):
         foot.insert(0, searched_line(result) + "\n")
     return head, blocks, foot
@@ -493,6 +493,8 @@ def render_client_copy(request: dict, result: dict, pick: dict) -> str:
     lines = [f"Hola, esta es la opción de paquete de vuelo y hotel para {request['destination']}", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})", ""]
     lines += _hotel_lines(pick["hotel"]) + _flight_lines(request, result, pick["legs"])
     lines += [f"💰 {_peso(pick['total'])} en total para {_who(request)}", ""]
+    if pick["hotel"].get("notice"):   # the charges the hotel makes on arrival, in the portal's words: the surprise at the price the client was given
+        lines += [pick["hotel"]["notice"], ""]
     notes = ["Precio vigente hoy; se confirma al reservar."]
     if pick["legs"]:
         notes.append("La parte aérea no es reembolsable ni transferible, y las tarifas pueden cambiar sin previo aviso.")
@@ -573,6 +575,8 @@ def hotel_for_client(conn, tenant_id: int, person_id: int, number: int, *, from_
     taxes = " (impuestos incluidos)" if hotel["taxes_included"] else ""
     lines = [f"Hola, esta es la opción de hotel para {request['destination']}", f"{pq._date_range(request['checkIn'], request['checkOut'])} ({nights} noches, {_who(request)})", ""]
     lines += _hotel_lines(hotel) + [f"💰 {pq._money(hotel['price_client'], hotel['price_currency'])} en total{taxes}", ""]
+    if hotel.get("notice"):
+        lines += [hotel["notice"], ""]
     notes = ["Precio vigente hoy; se confirma al reservar."]
     if not hotel["free_cancellation"]:
         notes.append("Esta tarifa de hotel no tiene cancelación gratis.")

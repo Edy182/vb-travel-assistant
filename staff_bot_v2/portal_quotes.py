@@ -607,7 +607,7 @@ def _hotel(raw) -> dict:
     return {"hotel_name": name, "photos": photos, "stars": stars, "rating": rating, "board": _text(raw.get("board"), 0, 40), "price_client": _number(raw.get("price_client"), 1, 10_000_000),
             "price_base": _number(raw.get("price_base", 0), 0, 10_000_000), "commission_amount": _number(raw.get("commission_amount", 0), 0, 10_000_000),
             "price_currency": currency, "price_basis": basis, "taxes_included": raw.get("taxes_included") is True, "free_cancellation": raw.get("free_cancellation") is True,
-            "sponsored": raw.get("sponsored") is True}
+            "sponsored": raw.get("sponsored") is True, "notice": _text(raw.get("notice"), 0, 400)}   # `notice`: the charges the hotel makes on arrival, in the portal's words (`hoteldo_json`)
 
 
 def _leg(raw) -> dict:
