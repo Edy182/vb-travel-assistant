@@ -284,3 +284,22 @@ def test_the_luggage_asked_for_reaches_the_travel_inn_scraper_as_its_own_field()
     from staff_bot_v2 import portal_platforms
     assert portal_platforms.legacy_request(request_for("packages", filters={"baggage": "carry_on"}))["equipaje"] == "carry_on"
     assert "equipaje" not in portal_platforms.legacy_request(request_for("packages"))
+
+
+# --- Xiinbal writes the hour with one digit before ten (Edgar's search of 2026-11-03) ---
+
+def test_a_flight_that_lands_at_0_37_is_kept_and_a_package_never_loses_its_flight_to_the_hour_format():
+    leg = lambda d, a, dep, arr, t, air="Volaris - Y4 110": {"direction": d, "airline": air, "departure_airport": a[0], "arrival_airport": a[1], "departure_time": dep, "arrival_time": arr, "stops": 0, "selected": True}   # noqa: E731
+    legs = provider_results._legs([leg("ida", ("MEX", "CUN"), "21:25", "0:37", 1), leg("vuelta", ("CUN", "MEX"), "23:55", "1:20", 1)])
+    assert [(l["depart"], l["arrive"], l["days_later"]) for l in legs] == [("21:25", "00:37", 1), ("23:55", "01:20", 1)]            # padded, and the landing after midnight is the next day
+    assert provider_results._clock("9:05") == "09:05" and provider_results._clock(" 7:30 ") == "07:30" and provider_results._clock("24:10") is None and provider_results._clock("12:75") is None and provider_results._clock(None) is None
+    early = provider_results._legs([leg("ida", ("MEX", "CUN"), "9:05", "10:30", 0), leg("vuelta", ("CUN", "MEX"), "15:20", "16:45", 0)])
+    assert early[0]["days_later"] == 0                                                                                                 # «9:05» < «10:30» as text is false: padding is what makes the comparison right
+
+
+def test_a_xiinbal_package_whose_flight_has_single_digit_hours_is_shown_with_its_flight_and_the_red_eye_is_penalised():
+    raw = raw_of("provider_xiinbal_paquete.json")
+    for row in raw["results"]:
+        row["flight_details"] = [{**row["flight_details"][0], "departure_time": "21:25", "arrival_time": "0:37"}, {**row["flight_details"][1], "departure_time": "23:55", "arrival_time": "1:20"}]
+    result = provider_results.hotels_result(raw, request_for("packages"))
+    assert [(l["depart"], l["arrive"]) for l in result["flight"]] == [("21:25", "00:37"), ("23:55", "01:20")]                           # before: [] (the package had no flight in the message)
