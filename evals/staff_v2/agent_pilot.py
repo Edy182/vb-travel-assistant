@@ -289,6 +289,8 @@ class Person:
             return f.get("commission", "mi comisión es de 1,500 pesos")
         if "misma persona" in said:
             return "Sí, es la misma"
+        if "perdida" in said and ("es esa" in said or "cotizacion" in said) and "?" in bot_said:   # «¿es la cotización perdida de X?»: the lost quote coming back (Adriana, 2026-11-01)
+            return f.get("lost_quote", "Sí, es esa")
         if "cómo se llama".replace("ó", "o") in normalize("cómo se llama") and ("como se llama" in said or "nombre" in said or "pasajero" in said or "apellido" in said):
             return f.get("client", "Elia Duarte")
         if any(w in said for w in ("destino", "salida", "regreso", "fechas")):

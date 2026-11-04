@@ -110,23 +110,23 @@ def find_convertible_quotes(conn, tenant_id: int, reference: str, *, limit: int 
     return [QuoteMatch(*row) for row in rows]
 
 
-def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None:
-    """The quote as the data of a sale, or None if it is not an ACTIVE quote of this franchise (another franchise's, already a sale, lost)."""
+def load_quote(conn, tenant_id: int, operation_id: int, *, include_lost: bool = False) -> QuoteToConvert | None:
+    """The quote as the data of a sale, or None if it is not an ACTIVE quote of this franchise (another franchise's, already a sale, lost). With `include_lost`, a LOST quote too (its conversion reactivates it)."""
     with conn.cursor() as cur:
         cur.execute(
             """
             SELECT o.id, o.folio_number, o.vendedor_id, o.version, c.name, c.phone_e164, o.destination, o.departure_city, o.hotel, o.hotel_category,
                    o.departure_date, o.return_date, o.payment_due_date, o.adults, o.children, o.children_ages, o.quoted_price, o.commission,
-                   o.supplier_id, o.supplier_name, o.booking_number, o.notes, o.currency, o.commission_currency, o.quote_date
+                   o.supplier_id, o.supplier_name, o.booking_number, o.notes, o.currency, o.commission_currency, o.quote_date, o.status, o.closure_reason
             FROM operations o JOIN clients c ON c.id = o.client_id
-            WHERE o.id = %s AND o.tenant_id = %s AND o.type = 'quote' AND o.status = 'active'
-            """, (operation_id, tenant_id))
+            WHERE o.id = %s AND o.tenant_id = %s AND o.type = 'quote' AND (o.status = 'active' OR (%s AND o.status = 'lost'))
+            """, (operation_id, tenant_id, include_lost))
         row = cur.fetchone()
     conn.commit()
     if row is None:
         return None
     (op_id, folio, owner, version, client, phone, destination, city, hotel, category, departure, return_date, due, adults, children, ages, quoted, commission,
-     supplier_id, supplier_name, booking, notes, currency, commission_currency, quote_date) = row
+     supplier_id, supplier_name, booking, notes, currency, commission_currency, quote_date, status, closure_reason) = row
     data = OperationData(
         kind=Kind.SALE, primary_passenger=client, client_phone=phone, destination=destination, departure_date=departure, return_date=return_date,
         price=quoted, currency=None,  # asked: the stored currency cannot be told from the column's default
@@ -134,27 +134,32 @@ def load_quote(conn, tenant_id: int, operation_id: int) -> QuoteToConvert | None
         children_ages=tuple(ages or ()), hotel=hotel or None, hotel_category=category or None, departure_city=city or None, booking_number=booking or None, notes=notes or None)
     snapshot = {"operation_id": op_id, "type": "quote", "quoted_price": None if quoted is None else str(quoted), "currency": currency, "quote_date": None if quote_date is None else quote_date.isoformat(),
                 "commission": None if commission is None else str(commission), "supplier_id": supplier_id,
-                "payment_due_date": due.isoformat() if due else None}
+                "payment_due_date": due.isoformat() if due else None, "status": status, "closure_reason": closure_reason,
+                "destination": destination, "departure_date": departure.isoformat() if departure else None, "return_date": return_date.isoformat() if return_date else None}
     return QuoteToConvert(op_id, folio, owner, version, data, snapshot)
 
 
 def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, data: OperationData, *, operation_id: int, version_read: int, today: date,
-                  proposal_id: int | None = None, commit: bool = True) -> ConvertedOperation:
-    """Writes the conversion. `commit=False` leaves the transaction to the caller (the confirmation writes this and marks its proposal executed in ONE transaction)."""
+                  proposal_id: int | None = None, commit: bool = True, reactivate: bool = False) -> ConvertedOperation:
+    """Writes the conversion. `commit=False` leaves the transaction to the caller (the confirmation writes this and marks its proposal executed in ONE transaction).
+    `reactivate`: the quote is LOST and the person said the sale is that quote coming back (Adriana, 2026-11-01): only the franchise's owner reactivates (CAN-05), the closure is cleared, and the sale takes the destination
+    and the dates the person just gave (the quote's were the old trip's)."""
     absent, wrong = missing(data, today), problems(data, today)
     if data.kind != Kind.SALE or absent or wrong:
         raise NotReadyError(f"not ready to convert: missing {[f.value for f in absent]}, problems {[p.code for p in wrong]}")
     try:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT o.type, o.status, o.version, o.vendedor_id, o.folio_number, o.quoted_price, c.name, o.destination "
+                "SELECT o.type, o.status, o.version, o.vendedor_id, o.folio_number, o.quoted_price, c.name, o.destination, o.closure_reason, o.departure_date, o.return_date "
                 "FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.id = %s AND o.tenant_id = %s FOR UPDATE", (operation_id, tenant_id))
             row = cur.fetchone()
             if row is None:
                 raise NotReadyError(f"operation {operation_id} does not exist in this franchise")
-            kind, status, version, owner, folio, quoted, client, destination = row
-            if kind != "quote" or status != "active":
+            kind, status, version, owner, folio, quoted, client, destination, closure, old_departure, old_return = row
+            if kind != "quote" or not (status == "active" or (reactivate and status == "lost")):
                 raise ConversionConflict("esa cotización ya no está abierta")
+            if status == "lost" and not is_owner:
+                raise NotReadyError("reactivar una cotización perdida lo hace el dueño de la franquicia")
             if not can_convert(owner, salesperson_id=salesperson_id, is_owner=is_owner):
                 raise NotReadyError("only the owner of the quote or the franchise owner may convert it")
             if version != version_read:
@@ -168,13 +173,24 @@ def convert_quote(conn, tenant_id: int, salesperson_id: int, is_owner: bool, dat
                 supplier_id = find_or_create_supplier(cur, tenant_id, salesperson_id, data.supplier_name, proposal_id)
             cur.execute(
                 "UPDATE operations SET type = 'sale', sale_price = %s, sale_date = %s, commission = %s, commission_currency = %s, currency = %s, supplier_id = %s, supplier_name = %s, "
-                "payment_due_date = %s, booking_number = COALESCE(NULLIF(%s, ''), booking_number), sale_date_precision = %s, settled_on_registration = %s, version = version + 1, updated_at = now() "
+                "payment_due_date = %s, booking_number = COALESCE(NULLIF(%s, ''), booking_number), sale_date_precision = %s, settled_on_registration = %s, "
+                "status = 'active', closure_reason = NULL, closure_detail = '', version = version + 1, updated_at = now() "
                 "WHERE id = %s AND tenant_id = %s AND version = %s",
                 (data.price, data.operation_date or today, data.commission, data.commission_currency, data.currency or "MXN", supplier_id, data.supplier_name or "", data.payment_due_date,
                  data.booking_number or "", "month" if data.operation_date and data.operation_date_precision == "month" else "day",
                  bool(data.paid_in_full) and (data.commission is None or supplier_id is None or data.payment_due_date is None), operation_id, tenant_id, version_read))
             if cur.rowcount != 1:  # cannot happen under the lock; if it ever does it is a refusal, not a silent no-op
                 raise ConversionConflict("esa cotización cambió mientras confirmabas")
+            if status == "lost":   # the sale is the lost quote coming back: its new trip replaces the old one's (the person said so), and the history says the quote was reactivated
+                for field, before, after in (("status", "lost", "active"), ("closure_reason", closure, None)):
+                    cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'reactivated', %s, %s, %s, %s, 'ok')",
+                                (tenant_id, salesperson_id, operation_id, field, before, after, proposal_id))
+                cur.execute("UPDATE operations SET destination = COALESCE(NULLIF(%s, ''), destination), departure_date = COALESCE(%s, departure_date), return_date = COALESCE(%s, return_date) WHERE id = %s AND tenant_id = %s",
+                            (data.destination or "", data.departure_date, data.return_date, operation_id, tenant_id))
+                for field, before, after in (("destination", destination, data.destination), ("departure_date", old_departure, data.departure_date), ("return_date", old_return, data.return_date)):
+                    if after is not None and str(before) != str(after):
+                        cur.execute("INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) VALUES (%s, %s, 'operation', %s, 'converted', %s, %s, %s, %s, 'ok')",
+                                    (tenant_id, salesperson_id, operation_id, field, None if before is None else str(before), str(after), proposal_id))
             for field, before, after in (("type", "quote", "sale"), ("sale_price", None if quoted is None else str(quoted), str(data.price))):
                 cur.execute(
                     "INSERT INTO history (tenant_id, vendedor_id, entity, entity_id, action, field, before, after, proposal_id, status) "

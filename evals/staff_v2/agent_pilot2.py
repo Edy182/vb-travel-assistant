@@ -315,6 +315,52 @@ def check_answer(*needles):
     return check
 
 
+def setup_lost_quote(scene):
+    """Marcos Rosales' quote to Chihuahua, lost 8 days ago («Sin respuesta»), and the person is the franchise's owner (only the owner reactivates)."""
+    scene.target = quote(scene.conn, scene.tenant, scene.person, "Marcos Rosales Gómez", "Chihuahua", status="lost", kind="quote", price="877", supplier_name="Hotel Do")
+    with scene.conn.cursor() as cur:
+        cur.execute("UPDATE operations SET closure_reason = 'Sin respuesta', updated_at = now() - interval '8 days' WHERE id = %s", (scene.target,))
+        cur.execute("UPDATE vendedores SET es_dueno = true WHERE id = %s", (scene.person,))
+    scene.conn.commit()
+    scene.role = "owner"   # the scene's user state carries the role it was built with
+
+
+def check_lost_quote_came_back(scene, baseline):
+    """The sale is the lost quote REACTIVATED: the same operation, now an active sale with the new trip, paid, and no second sale."""
+    state = scene.rows("SELECT type, status, destination, departure_date, return_date, payment_due_date FROM operations WHERE tenant_id = %s AND id = " + str(scene.target))[0]
+    paid = scene.rows("SELECT amount FROM payments WHERE tenant_id = %s AND operation_id = " + str(scene.target))
+    sales = scene.rows("SELECT count(*) FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.type = 'sale' AND c.name = 'Marcos Rosales Gómez'")[0][0]
+    problems = []
+    if state[0] != "sale" or state[1] != "active":
+        problems.append(f"the quote is {state[0]} {state[1]}")
+    if state[3] != date(2027, 3, 4) or state[4] != date(2027, 3, 5):
+        problems.append(f"dates {state[3]} {state[4]}")
+    if state[5] is not None or [int(a) for (a,) in paid] != [8504]:
+        problems.append(f"due {state[5]} payments {paid}")
+    if sales != 1:
+        problems.append(f"{sales} sales of the client")
+    return problems
+
+
+def check_sale_paid_in_full(client, price):
+    """Adriana's real chat of 2026-11-01: «Ya esta pagado» said before the total, then «Monto total 8,504 / Se pagó hoy». The sale must be saved PAID: no due date and the payment of the whole price recorded."""
+    def check(scene, baseline):
+        ops = scene.rows("SELECT o.type, c.name, o.sale_price, o.payment_due_date, o.id FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.id > " + str(baseline) + " ORDER BY o.id")
+        if len(ops) != 1:
+            return [f"expected 1 new operation, found {len(ops)}"]
+        kind, name, sale, due, op_id = ops[0]
+        paid = scene.rows("SELECT amount FROM payments WHERE tenant_id = %s AND operation_id = " + str(op_id))
+        problems = []
+        if kind != "sale" or sale is None or int(sale) != price:
+            problems.append(f"{kind} {sale}")
+        if due is not None:
+            problems.append(f"it kept a due date: {due}")
+        if [int(a) for (a,) in paid] != [price]:
+            problems.append(f"payments {paid}")
+        return problems
+    return check
+
+
 SCENARIOS2 = [
     P.Scenario("venta_completa", ["Registra una venta: Marisol Gómez a Cancún del 10 al 15 de marzo de 2027, 2 adultos, $40,000 en total, proveedor Mayoreo Sol, mi comisión es de 3,000 pesos, fecha límite de pago 1 de febrero de 2027, vendida hoy"],
                {}, check_sale_registered("Marisol Gómez", "Cancún", 40000, "Mayoreo Sol", 3000, "2027-02-01")),
@@ -325,6 +371,11 @@ SCENARIOS2 = [
     P.Scenario("cancelar_venta", ["Cancela la venta de Norma, el cliente desistió"], {}, check_cancelled, setup=setup_norma),
     P.Scenario("registrar_abono", ["Norma abonó 10 mil hoy"], {}, check_payment, setup=setup_norma),
     P.Scenario("consulta_saldo", ["¿Cuánto me debe Norma?"], {}, check_answer("40,000", "40000", "40 mil"), setup=setup_norma),
+    P.Scenario("venta_ya_pagada_dicha_antes_del_total", ["Registro de venta", "Marcos Rosales Gómez\nChihuahua\nSaliendo el 4 de marzo de 2027 regresando el 5 de marzo de 2027.\nEl proveedor Mayoreo Sol\nComisión $500 pesos\nYa esta pagado",
+                                                        "Monto total 8,504\nSe pagó hoy"], {}, check_sale_paid_in_full("Marcos Rosales Gómez", 8504)),
+    P.Scenario("venta_de_una_cotizacion_perdida", ["Registro de venta de Marcos Rosales Gómez a Chihuahua, saliendo el 4 de marzo de 2027 y regresando el 5 de marzo de 2027, total $8,504, proveedor Hotel Do, mi comisión es de $500 pesos, ya está pagado, la vendí hoy"],
+               {"also": "If the assistant asks whether this sale is the lost quote of the same client to Chihuahua coming back: YES, it is that one (the client came back with other dates and another price): answer that it is that quote and to reactivate it."},
+               check_lost_quote_came_back, setup=setup_lost_quote),
 ]
 
 

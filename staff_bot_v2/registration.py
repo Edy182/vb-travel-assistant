@@ -55,15 +55,17 @@ def propose_conversion(conn, tenant_id: int, salesperson_id: int, data: Operatio
     quoted = quote.snapshot.get("quoted_price")
     closing, staying = alternatives.other_options(conn, tenant_id, quote.id, salesperson_id, is_owner) if alternatives.enabled() else ([], [])   # the other options of the trip, closed by this conversion (QUOTE_ALTERNATIVES)
     summary = summaries.operation_summary(data, today=today, doubts=doubts, conversion={
-        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted), "closing": closing, "staying": staying, "quote_date": quote.snapshot.get("quote_date")})
+        "folio_number": quote.folio_number, "quoted_price": None if quoted is None else Decimal(quoted), "closing": closing, "staying": staying, "quote_date": quote.snapshot.get("quote_date"),
+        "reactivating": quote.snapshot.get("closure_reason") or "perdida" if quote.snapshot.get("status") == "lost" else None})
     return proposal, confirm.proposal_messages(proposal.id, summary)
 
 
-def convert_and_close_options(conn, tenant_id: int, salesperson_id: int, is_owner: bool, data: OperationData, *, operation_id: int, version_read: int, today: date, proposal_id: int | None = None) -> tuple:
+def convert_and_close_options(conn, tenant_id: int, salesperson_id: int, is_owner: bool, data: OperationData, *, operation_id: int, version_read: int, today: date, proposal_id: int | None = None,
+                              reactivate: bool = False) -> tuple:
     """The write of a conversion, WITHOUT committing: the quote becomes the sale `data` describes and, with the options of a trip on, the trip's other open quotes this person may close become `lost` («Eligió otra
     opción») in the same transaction. Shared by the chat's confirmation (`registration_executor`) and the panel's «Elegir esta opción» (`panel_create.choose_option`), so the two cannot disagree about what choosing an
     option does. Returns (what `convert_quote` wrote, the folios closed, the folios that stayed open because they are somebody else's); raises `ConversionConflict` / `NotReadyError` as `convert_quote` does."""
-    done = convert_quote(conn, tenant_id, salesperson_id, is_owner, data, operation_id=operation_id, version_read=version_read, today=today, proposal_id=proposal_id, commit=False)
+    done = convert_quote(conn, tenant_id, salesperson_id, is_owner, data, operation_id=operation_id, version_read=version_read, today=today, proposal_id=proposal_id, commit=False, reactivate=reactivate)
     closed, kept = [], []
     if alternatives.enabled():
         with conn.cursor() as cur:
@@ -78,7 +80,7 @@ def registration_executor(tenant_id: int, salesperson_id: int, *, today: date, i
             try:
                 data = OperationData.from_dict(proposal.data)
                 done, closed, kept = convert_and_close_options(conn, tenant_id, salesperson_id, is_owner, data, operation_id=int(proposal.before["operation_id"]),
-                                                               version_read=int(proposal.version_read), today=today, proposal_id=proposal.id)
+                                                               version_read=int(proposal.version_read), today=today, proposal_id=proposal.id, reactivate=proposal.before.get("status") == "lost")
             except ConversionConflict as error:
                 raise confirm.ConflictError(str(error), say=f"{error}. Dime otra vez cuál cotización y la preparo de nuevo.") from error
             except NotReadyError as error:

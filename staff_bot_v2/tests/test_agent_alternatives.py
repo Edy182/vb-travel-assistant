@@ -19,7 +19,7 @@ def seeded(world, monkeypatch):
     other = make_salesperson(world.conn, world.tenant)
     strangers = [quote(world.conn, world.tenant, other, f"Cliente {n} Ajeno", "Tokio", kind="quote") for n in range(3)]   # lower ids, other clients: the id 1-3 must not be linkable by mistake
     first = quote(world.conn, world.tenant, world.person, "Luis Mendoza", "Los Cabos", kind="quote", price="25000")
-    world.conn.execute("UPDATE operations SET folio_number = 77 WHERE id = %s", (first,))   # the reference number a person sees is not the id (in production it was 1 and 6)
+    world.conn.execute("UPDATE operations SET folio_number = 9077 WHERE id = %s", (first,))   # the reference number a person sees is not the id (in production it was 1 and 6)
     world.conn.commit()
     tools = tools_of(world)
     draft = tools.run("save_draft", {"fields": FULL})["draft_id"]
