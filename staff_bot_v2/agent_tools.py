@@ -138,8 +138,9 @@ TOOLS = [
      "input_schema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}},
     {"name": "start_conversion", "description": "Start turning an open quote into a sale: creates a draft with the quote's data. Then fill what a sale still lacks with save_draft and call propose_registration.",
      "input_schema": {"type": "object", "properties": {"quote_id": {"type": "integer"}}, "required": ["quote_id"]}},
-    {"name": "propose_registration", "description": "Build the proposal of a COMPLETE draft: the person receives its summary with Confirm / Correct / Discard buttons by itself. If the same client already has an open quote to that destination it answers needs_answer: ask the person and call it again with same_trip_as_quote_id (that quote's id) or separate_trip true.",
-     "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}, "same_trip_as_quote_id": {"type": "integer", "description": "the quote_id EXACTLY as listed in open_quotes_of_this_client_and_destination (the database id, never the reference number); any other number is refused"}, "separate_trip": {"type": "boolean"}}, "required": ["draft_id"]}},
+    {"name": "propose_registration", "description": "Build the proposal of a COMPLETE draft: the person receives its summary with Confirm / Correct / Discard buttons by itself. If the same client already has an open quote to that destination it answers needs_answer: ask the person and call it again with same_trip_as_quote_id (that quote's id) or separate_trip true. For a SALE, if that client has a LOST quote of the last 30 days to that destination it answers needs_answer lost_quote: ask «¿es la cotización perdida de X?»; if yes call again with lost_quote_id (only the franchise's owner can reactivate it), if no with separate_trip true.",
+     "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}, "same_trip_as_quote_id": {"type": "integer", "description": "the quote_id EXACTLY as listed in open_quotes_of_this_client_and_destination (the database id, never the reference number); any other number is refused"}, "separate_trip": {"type": "boolean"},
+                                                       "lost_quote_id": {"type": "integer", "description": "the quote_id EXACTLY as listed in lost_quotes_of_this_client_and_destination: the person said the sale is that lost quote coming back; it is reactivated and converted, taking this draft's destination and dates"}}, "required": ["draft_id"]}},
     {"name": "discard_draft", "description": "Throw a draft away (only when the person asks, or it is a duplicate of another draft).",
      "input_schema": {"type": "object", "properties": {"draft_id": {"type": "integer"}}, "required": ["draft_id"]}},
     {"name": "change_operation", "description": "Change fields of an existing quote or sale. Money and dates come back as a proposal; the other fields are applied at once.",
@@ -693,7 +694,7 @@ class AgentTools:
         self.changed, self.focus = True, quote_id
         return self._state(draft.id, draft.data)
 
-    def propose_registration(self, draft_id: int, same_trip_as_quote_id: int | None = None, separate_trip: bool = False) -> dict:
+    def propose_registration(self, draft_id: int, same_trip_as_quote_id: int | None = None, separate_trip: bool = False, lost_quote_id: int | None = None) -> dict:
         self._keep_files_with(draft_id)
         found = drafts.load_draft(self.conn, self.tenant, self.person, draft_id)
         if found is None:
@@ -712,6 +713,18 @@ class AgentTools:
             drafts.update_draft(self.conn, self.tenant, self.person, draft_id, data, doubts)
             proposal, messages = registration.propose_conversion(self.conn, self.tenant, self.person, data, quote=quote, today=self.today, doubts=doubts, draft_id=draft_id, is_owner=permissions.is_owner(self.user))
             return {"proposed": True, "summary": messages[0].body, "note": self._keep_proposal(messages)}
+        if lost_quote_id is not None and data.kind == Kind.SALE:
+            offered_lost = {o.operation_id for o in alternatives.find_lost_quotes(self.conn, self.tenant, data, only_person=self.only_person)}
+            if lost_quote_id not in offered_lost:
+                return {"error": "that is not one of the lost quotes offered for this client and destination", "use_one_of_these_quote_ids": sorted(offered_lost)}
+            if not permissions.is_owner(self.user):
+                return {"error": "only the franchise's owner can reactivate a lost quote: tell the person, and offer to register a NEW sale instead (call again with separate_trip true)"}
+            quote = load_quote(self.conn, self.tenant, lost_quote_id, include_lost=True)
+            if quote is None:
+                return {"error": "that quote is not there any more"}
+            drafts.update_draft(self.conn, self.tenant, self.person, draft_id, data, doubts)
+            proposal, messages = registration.propose_conversion(self.conn, self.tenant, self.person, data, quote=quote, today=self.today, doubts=doubts, draft_id=draft_id, is_owner=True)
+            return {"proposed": True, "summary": messages[0].body, "note": self._keep_proposal(messages)}
         if same_trip_as_quote_id is not None:
             offered = {o.operation_id for o in alternatives.find_alternatives(self.conn, self.tenant, data, only_person=self.only_person)}   # only a quote this very tool offered: an id that was not (the reference number, another client's operation) is never linked (found 2026-10-21: the agent passed the reference number 1 and the new quote was saved as an option of operation 1)
             if same_trip_as_quote_id not in offered:
@@ -725,6 +738,9 @@ class AgentTools:
             data = data.with_(alternative_of=row[0], alternative_answer="alternative")
         elif separate_trip:
             data = data.with_(alternative_answer="separate")
+        elif data.kind == Kind.SALE and (lost := alternatives.find_lost_quotes(self.conn, self.tenant, data, only_person=self.only_person)):
+            return {"needs_answer": "lost_quote", "lost_quotes_of_this_client_and_destination": [
+                {"quote_id": o.operation_id, "reference": o.folio_number, "destination": o.destination, "departure": str(o.departure_date), "supplier": o.supplier_name, "price": str(o.price), "lost_because": o.closure_reason} for o in lost]}
         elif data.kind == Kind.QUOTE and alternatives.enabled():
             others = alternatives.find_alternatives(self.conn, self.tenant, data, only_person=self.only_person)
             if others:

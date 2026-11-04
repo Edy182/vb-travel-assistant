@@ -75,6 +75,8 @@ def operation_summary(data: OperationData, *, today: date, repeat: dict | None =
     if conversion:  # `folio_number` of the quote and what it was quoted at
         folio = f" (referencia {conversion['folio_number']})" if conversion.get("folio_number") else ""
         lines = [f"Esto entendí: convertir la cotización{folio} en venta:"]
+        if conversion.get("reactivating"):   # the lost quote comes back as this sale (the person said so)
+            lines = [f"Esto entendí: reactivar la cotización{folio} (estaba perdida: {conversion['reactivating']}) y convertirla en venta con estos datos:"]
     supplier = _cut(data.supplier_name, CAPS["place"]) or (f"proveedor #{data.supplier_id}" if data.supplier_id else None)
     if supplier and is_sale and data.supplier_id is None:  # a sale needs a directory supplier: registering it adds this one, and the person is told
         supplier += NEW_SUPPLIER_MARK

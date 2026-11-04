@@ -51,6 +51,7 @@ class Alternative:
     supplier_name: str
     price: Decimal | None
     group_id: int            # the root of its group (the id of the first quote)
+    closure_reason: str | None = None   # only for a LOST quote (`find_lost_quotes`)
 
 
 def _repeats(candidate: Alternative, data: OperationData) -> bool:
@@ -83,6 +84,40 @@ def _open_quotes_of(conn, tenant_id: int, data: OperationData, only_person: int 
             """,
             {"t": tenant_id, "dest": clean_name(data.destination), "cid": data.client_id, "phone": data.client_phone, "name": clean_name(data.primary_passenger) or "",
              "p": only_person, "limit": MAX_CANDIDATES, "sim": DESTINATION_SIMILARITY})
+        found = [Alternative(*row) for row in cur.fetchall()]
+    conn.commit()
+    return found
+
+
+LOST_WINDOW_DAYS = 30   # a lost quote this recent is probably the same sale that came back (Edgar, 2026-11-04, Adriana's case); older ones are history. HEURISTIC, no measured window.
+
+
+def find_lost_quotes(conn, tenant_id: int, data: OperationData, *, only_person: int | None = None) -> list[Alternative]:
+    """The LOST quotes of the franchise for the same client and a similar destination as the SALE `data`, closed in the last `LOST_WINDOW_DAYS`, newest first (any dates: the person may have changed them). A quote closed as
+    «Error de captura» or as the option another quote replaced is not a sale that fell through. Used to ask «¿es esa cotización?» before opening a new sale (the answer is the PERSON's)."""
+    if data.kind.value != "sale" or not clean_name(data.destination):
+        return []
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT o.id, o.folio_number, c.name, o.destination, o.departure_date, COALESCE(o.supplier_name, ''), o.quoted_price, COALESCE(o.alternative_of, o.id), o.closure_reason
+            FROM operations o JOIN clients c ON c.id = o.client_id
+            WHERE o.tenant_id = %(t)s AND o.type = 'quote' AND o.status = 'lost'
+              AND COALESCE(o.closure_reason, '') NOT IN ('Error de captura', %(chosen)s)
+              AND o.updated_at > now() - make_interval(days => %(days)s)
+              AND (unaccent(lower(o.destination)) = unaccent(lower(%(dest)s))
+                   OR GREATEST(word_similarity(unaccent(lower(%(dest)s)), unaccent(lower(o.destination))),
+                               word_similarity(unaccent(lower(o.destination)), unaccent(lower(%(dest)s)))) >= %(sim)s)
+              AND (
+                    (%(cid)s::int IS NOT NULL AND o.client_id = %(cid)s)
+                 OR (%(phone)s::text IS NOT NULL AND c.phone_e164 = %(phone)s)
+                 OR unaccent(lower(c.name)) = unaccent(lower(%(name)s))
+              )
+              AND (%(p)s::int IS NULL OR o.vendedor_id = %(p)s)
+            ORDER BY o.updated_at DESC, o.id DESC LIMIT %(limit)s
+            """,
+            {"t": tenant_id, "dest": clean_name(data.destination), "cid": data.client_id, "phone": data.client_phone, "name": clean_name(data.primary_passenger) or "", "p": only_person,
+             "limit": MAX_CANDIDATES, "sim": DESTINATION_SIMILARITY, "days": LOST_WINDOW_DAYS, "chosen": ALTERNATIVE_CHOSEN_REASON})
         found = [Alternative(*row) for row in cur.fetchall()]
     conn.commit()
     return found
