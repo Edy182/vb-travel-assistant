@@ -356,3 +356,26 @@ def test_a_phone_the_tools_returned_is_accepted_in_any_format_but_an_invented_on
         assert unverified_figures(f"Listo, el teléfono de Marisol quedó en {written}.", results) == [], written
     assert unverified_figures("Listo, el teléfono quedó en 55 9999 0000.", results) != []                # a phone nobody gave is still refused
     assert unverified_figures("Debe 12000 y 15000.", {"results": [{"owed": "12000"}]}) == ["15000"]      # two amounts side by side are not read as a phone
+
+
+# ---- a sale said to be already paid (Adriana, 2026-11-01) ----
+
+def test_a_sale_said_to_be_paid_is_saved_as_paid_with_no_due_date_and_the_payment_is_recorded_with_the_sale(world):
+    """Adriana wrote «Ya esta pagado» and «Se pagó hoy»: the agent had no field for it, took it as the DUE DATE and promised a payment it never recorded (overdue notices, CRM overdue)."""
+    from decimal import Decimal
+    paid = {**FULL, "paid_in_full": True}
+    world.agent.will(use("save_draft", kind="sale", fields=paid), lambda m: use("propose_registration", draft_id=last_result(m)["draft_id"]), "Revisa el resumen.")
+    sent = world.say("Venta de Luis Mendoza a Los Cabos del 5 al 9 de febrero, $32,000, Mayoreo Sol, comisión 2,000, ya está pagado")
+    assert "Pago: Liquidado" in bodies(sent)[-1]
+    done = world.say(button=proposal_button(sent, "ok"))
+    assert "pago" in " ".join(bodies(done)).lower()
+    assert world.rows("SELECT type, payment_due_date FROM operations o WHERE o.tenant_id = %s AND o.id = (SELECT max(id) FROM operations WHERE tenant_id = o.tenant_id)") == [("sale", None)]
+    assert world.rows("SELECT amount FROM payments WHERE tenant_id = %s") == [(Decimal("32000.00"),)]
+
+
+def test_only_a_plain_yes_marks_a_sale_paid_and_a_quote_cannot_be_paid(conn, world):
+    mine = tools_of(world)
+    sale = mine.run("save_draft", {"kind": "sale", "fields": {**FULL, "paid_in_full": "no"}})
+    assert sale["draft"]["paid_in_full"] in (None, False) if "draft" in sale else True
+    quote = mine.run("save_draft", {"fields": {**FULL, "client_name": "Ana Paz Ruiz", "paid_in_full": True}})
+    assert quote.get("not_saved", {}).get("paid_in_full") == "only_a_sale_can_be_paid"

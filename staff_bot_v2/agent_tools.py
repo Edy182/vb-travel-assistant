@@ -61,7 +61,8 @@ _DRAFT_FIELDS = {
     "price": {"type": "string", "description": "TOTAL price of the whole trip, digits only"}, "commission": {"type": "string", "description": "the salesperson's commission, digits only"},
     "supplier": {"type": "string", "description": "the wholesaler's name"}, "hotel": {"type": "string"}, "adults": {"type": "string"},
     "operation_date": {"type": "string", "description": "the day the quote was made or the sale closed, YYYY-MM-DD"},
-    "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline"}, "currency": {"type": "string", "description": "MXN, USD or EUR"}}
+    "payment_due_date": {"type": "string", "description": "YYYY-MM-DD, a sale's payment deadline. NEVER a day the sale was already paid: that is paid_in_full."}, "currency": {"type": "string", "description": "MXN, USD or EUR"},
+    "paid_in_full": {"type": "boolean", "description": "true ONLY when the person says this SALE is ALREADY FULLY PAID («ya está pagado», «ya está liquidado», «se pagó hoy», «lo pagó todo»). Then the sale has NO payment_due_date: the payment of the whole price is recorded with the sale. A deposit, a partial payment or what is still owed is NOT this."}}
 
 _PORTAL_FILTERS = {"type": "object", "description": "Only what the person asked, in these exact keys. If they ask for something that has no key here (being on the beach, or in a hotel-only search the flight's airline, stops or airport...), do not invent a key: name it in not_filterable and the system tells them it cannot be filtered.",
                    "properties": {"min_stars": {"type": "integer", "description": "stars, 1 to 5 (5 = only five-star hotels)"}, "all_inclusive": {"type": "boolean", "description": "all inclusive (todo incluido)"},
@@ -622,6 +623,12 @@ class AgentTools:
     # ------------------------------------------------------------- drafts and proposals
     def _build(self, fields: dict, data: OperationData) -> tuple[OperationData, dict]:
         errors, changes = {}, {}
+        paid = (fields or {}).get("paid_in_full")
+        if paid is True or str(paid).strip().lower() in ("true", "sí", "si", "yes"):
+            if data.kind == Kind.SALE:   # a payment is not a field of a quote; only a plain yes counts (as `read_material` does)
+                changes["paid_in_full"] = True
+            else:
+                errors["paid_in_full"] = "only_a_sale_can_be_paid"
         for key, raw in (fields or {}).items():
             if key not in PARSED_AS or raw in (None, ""):
                 continue
