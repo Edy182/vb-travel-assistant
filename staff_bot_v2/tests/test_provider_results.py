@@ -303,3 +303,32 @@ def test_a_xiinbal_package_whose_flight_has_single_digit_hours_is_shown_with_its
         row["flight_details"] = [{**row["flight_details"][0], "departure_time": "21:25", "arrival_time": "0:37"}, {**row["flight_details"][1], "departure_time": "23:55", "arrival_time": "1:20"}]
     result = provider_results.hotels_result(raw, request_for("packages"))
     assert [(l["depart"], l["arrive"]) for l in result["flight"]] == [("21:25", "00:37"), ("23:55", "01:20")]                           # before: [] (the package had no flight in the message)
+
+
+def test_only_the_families_of_the_first_flight_are_read_when_the_page_lists_the_return_ones_too():
+    from staff_bot_v2 import xiinbal_fares
+    raw = _xiinbal_cards()
+    again = [{**c, "heading": c["heading"].replace("3,086", "2,990").replace("3,553", "3,300")} for c in raw["cards"][:3]]   # the return flight's Zero / Basic / Plus, cheaper
+    fares = xiinbal_fares.parse({**raw, "cards": raw["cards"][:3] + again})
+    assert [f["name"] for f in fares] == ["Zero", "Basic", "Plus"] and fares[2]["price_pp"] == 3553.0              # the second group did not replace the first's Plus
+
+
+class _Page:
+    """A page whose «Ver más tarifas» shows no cards the first two times."""
+    def __init__(self, answers):
+        self.answers, self.waited = list(answers), 0
+    def get_by_text(self, _):
+        class Button:
+            def count(self): return 0
+        return Button()
+    def evaluate(self, _):
+        return self.answers.pop(0) if self.answers else {"selected": None, "cards": []}
+    def wait_for_timeout(self, ms):
+        self.waited += ms
+
+
+def test_a_read_that_finds_no_fares_is_tried_again_and_an_empty_one_is_not_kept_as_the_answer():
+    from staff_bot_v2 import xiinbal_fares
+    page = _Page([{"selected": None, "cards": []}, {"selected": None, "cards": []}, _xiinbal_cards()])
+    assert [f["name"] for f in xiinbal_fares.read(page)] == ["Zero", "Basic", "Plus"]
+    assert xiinbal_fares.read(_Page([])) == []
