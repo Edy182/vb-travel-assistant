@@ -19,7 +19,7 @@ import re
 import time
 import uuid
 
-from staff_bot_v2 import flight_hours
+from staff_bot_v2 import flight_hours, scraper_health
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "browser_assistant"
@@ -239,6 +239,7 @@ class Runner:
             return {"ok": False, "reason": "error", "detail": "the portal did not recognise a city"}
         self.goto(url)
         mode = request["mode"]
+        began = time.time()
         if mode == "flights":
             self.wait_path("/shop/flights/results/")
             self.inject()
@@ -258,8 +259,11 @@ class Runner:
         self.inject()
         out = self.call("(w) => VoyagePage.waitAndExtract(40000, { expect: '^/(trip/)?accommodations/results/', wantFlight: w })", mode == "packages")
         if not out.get("ok"):
-            return {"ok": False, "reason": self._why(out), "detail": out.get("hint", "")}
+            reason = self._why(out)
+            scraper_health.record("HotelDO", mode, ok=False, seconds=time.time() - began, reason=reason)   # `challenge` here is the block rate the audit found nobody counting
+            return {"ok": False, "reason": reason, "detail": out.get("hint", "")}
         hotels = sorted(out["hotels"], key=lambda h: h["price_client"])
+        scraper_health.record("HotelDO", mode, ok=True, seconds=time.time() - began, hotels=hotels)
         if mode == "hotels":
             return {"ok": True, "hotels": hotels, "flight": out.get("flight") or []}
         # a package: the flight picker of the same search gives the alternatives, each with the package's total
