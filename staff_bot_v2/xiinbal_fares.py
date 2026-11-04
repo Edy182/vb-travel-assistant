@@ -34,6 +34,8 @@ def parse(raw: dict) -> list[dict]:
             continue
         ticked = lambda pattern: any(re.search(pattern, label, re.I) and "fa-check" in icon for label, icon in rows)   # noqa: E731
         chosen = "SELECCIONADO" in (card.get("heading") or "").upper()
+        if any(f["name"] == card["title"] for f in fares):   # the page lists the families of the OUTBOUND flight and then those of the RETURN one (Zero, Basic, Plus twice, seen 2026-11-03): only the first group is the flight's price; mixing both made `fare_choice` compare two legs
+            break
         fares.append({"name": card["title"], "price_pp": selected_price if chosen else _money(card.get("heading")), "selected": chosen,
                       "includes": {"personal": ticked(r"bolso de mano|objeto personal"), "carry_on": ticked(r"equipaje de mano"), "checked": ticked(r"equipaje facturado")}})
     return fares
@@ -41,12 +43,17 @@ def parse(raw: dict) -> list[dict]:
 
 def read(page) -> list[dict]:
     """Opens the fares of the flight the page has selected and reads them. [] when the page has none (never raises)."""
-    try:
-        button = page.get_by_text("Ver más tarifas")
-        if button.count():
-            button.first.scroll_into_view_if_needed(timeout=8000)
-            button.first.click(timeout=8000)
-            page.wait_for_timeout(2500)
-        return parse(page.evaluate(READ_JS))
-    except Exception:   # noqa: BLE001  the search goes on without the fares
-        return []
+    for _ in range(3):   # the cards come after the page's own scripts: a read that finds none is tried again (an empty list used to be kept as the answer for the whole search)
+        try:
+            button = page.get_by_text("Ver más tarifas")
+            if button.count():
+                button.first.scroll_into_view_if_needed(timeout=8000)
+                button.first.click(timeout=8000)
+                page.wait_for_timeout(2500)
+            fares = parse(page.evaluate(READ_JS))
+            if fares:
+                return fares
+        except Exception:   # noqa: BLE001  the search goes on without the fares
+            pass
+        page.wait_for_timeout(2000)
+    return []

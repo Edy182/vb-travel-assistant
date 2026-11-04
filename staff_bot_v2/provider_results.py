@@ -27,9 +27,15 @@ def _airline(name: str) -> str:
     return re.split(r"\s+-\s+", name or "", maxsplit=1)[0].strip()[:40]
 
 
+def _clock(value) -> str | None:
+    """«0:37» -> «00:37»: Xiinbal writes the hour with one digit before ten (2026-11-03: a flight landing at 0:37 and one at 1:20 were thrown away as «no time», and the package went out with no flight at all). None when it is not a time."""
+    found = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", value) if isinstance(value, str) else None
+    return f"{int(found.group(1)):02d}:{found.group(2)}" if found and int(found.group(1)) < 24 and int(found.group(2)) < 60 else None
+
+
 def _leg(raw: dict, *, baggage: list[str] | None = None) -> dict | None:
     """One flight_details entry of a scraper as a leg of the shape `portal_quotes._leg` accepts; None when it lacks the airports or the times."""
-    depart, arrive = raw.get("departure_time"), raw.get("arrival_time")
+    depart, arrive = _clock(raw.get("departure_time")), _clock(raw.get("arrival_time"))
     if not (re.fullmatch(r"[A-Z]{3}", raw.get("departure_airport") or "") and re.fullmatch(r"[A-Z]{3}", raw.get("arrival_airport") or "") and re.fullmatch(r"\d{2}:\d{2}", depart or "") and re.fullmatch(r"\d{2}:\d{2}", arrive or "")):
         return None
     stops = raw.get("stops")

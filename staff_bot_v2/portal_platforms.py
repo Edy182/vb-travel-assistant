@@ -74,7 +74,7 @@ def _real_scraper(name: str, context: dict | None = None, request: dict | None =
             seen: dict = {}
 
             def read_once(page):   # the first flight page: the fare families of the flight the portal has selected
-                if "fares" not in seen:
+                if not seen.get("fares"):   # only a read that found fares is kept: an empty one is tried again on the next flight page (the search is tried twice)
                     seen["fares"] = xiinbal_fares.read(page)
             xiinbal.FARES_HOOK = read_once
             try:

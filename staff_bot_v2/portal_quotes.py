@@ -43,6 +43,7 @@ FAILURES = {
     "challenge": "HotelDO pidió una verificación en tu navegador. Resuélvela ahí y vuelve a tocar el enlace.",
     "no_results": "HotelDO no mostró resultados para esa búsqueda (puede que no haya disponibilidad o que tu sesión haya vencido). Revísalo en el portal o pídeme otra búsqueda.",
     "wrong_page": "No pude llegar a la página de resultados de HotelDO. Vuelve a tocar el enlace.",
+    "no_availability": "HotelDO no mostró disponibilidad para esas fechas (las plataformas solo publican hasta cierta fecha por delante, y puede que estén agotadas). Pídeme otras fechas.",
     "error": "No pude leer los resultados de HotelDO. Vuelve a tocar el enlace o pídeme otra búsqueda.",
     "fare_option_not_found": "No encontré ese vuelo en el portal (la lista puede haber cambiado) o no ofrece otras tarifas. Pídeme la búsqueda otra vez.",
     # the walk to HotelDO's own quotation (document 55): where it stopped
@@ -373,6 +374,27 @@ def apply_filters(hotels: list[dict], filters: dict, *, adults: int, minors: int
 
 # ----------------------------------------------------------------------------- the request
 
+MAX_DAYS_AHEAD = 350   # HEURISTIC from one measurement (Edgar's HotelDO, 2026-11-03): a package searched 250 days ahead answered, one 355 and one 380 days ahead landed on the portal's «alternatives» page (no availability). The airlines open about 331 days ahead (Delta Vacations says so); the real limit of each platform lies between 250 and 355 days and was not pinned down.
+
+
+def _a_year_earlier(day: date) -> date:
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:   # 29 February
+        return day.replace(year=day.year - 1, day=28)
+
+
+def too_far_text(check_in: date, check_out: date, today: date, *, searched: bool = False) -> str:
+    """What the person is told when the dates are further ahead than the platforms publish (Edgar, 2026-11-03: «las plataformas solo publican hasta cierta fecha, ¿quisiste decir 2026?»). Written by code, never by the model. If the same days a year earlier are still ahead, it offers them;
+    `searched`: the portal already answered «no availability» (the sentence then says it was searched and found nothing, not that it was not tried)."""
+    asked = _date_range(check_in.isoformat(), check_out.isoformat())
+    lead = (f"HotelDO no mostró disponibilidad del {asked}: " if searched else f"Del {asked} todavía no hay nada que buscar: ") + "las plataformas solo publican hasta cierta fecha (más o menos un año por delante)."
+    earlier_in, earlier_out = _a_year_earlier(check_in), _a_year_earlier(check_out)
+    if earlier_in >= today:
+        return f"{lead} ¿Quisiste decir del {_date_range(earlier_in.isoformat(), earlier_out.isoformat())}? Dime si es esa fecha y la busco."
+    return f"{lead} Dime otra fecha y la busco."
+
+
 def clean_request(raw: dict, *, today: date) -> dict:
     """The search as the browser needs it, rebuilt field by field (the same rules as `parseJobFragment` of the extension). Raises PortalQuoteError with what the person must fix."""
     if not isinstance(raw, dict):
@@ -391,6 +413,8 @@ def clean_request(raw: dict, *, today: date) -> dict:
         raise PortalQuoteError("Faltan las fechas (entrada y salida).")
     if check_in < today:
         raise PortalQuoteError("La fecha de entrada ya pasó.")
+    if (check_in - today).days > MAX_DAYS_AHEAD:   # known to find nothing: asked BEFORE searching (3 minutes of three browsers for an answer that is «no availability»)
+        raise PortalQuoteError(too_far_text(check_in, check_out, today))
     if check_out <= check_in or (check_out - check_in).days > MAX_NIGHTS:
         raise PortalQuoteError(f"La salida debe ser después de la entrada y a lo más {MAX_NIGHTS} noches después.")
     adults = raw.get("adults")
@@ -835,6 +859,11 @@ def _with_note(request: dict, result: dict, note: str) -> str:
 def render_result(request: dict, result: dict) -> str:
     """The options as the person reads them on WhatsApp. Built by code from the stored result: the portal's own "Final cliente" figure, cheapest first, the flight of a package as the portal showed it."""
     if not result["ok"]:
+        if result["reason"] == "no_availability" and request.get("checkIn") and request.get("checkOut"):   # far ahead: say so and offer the year before (written by code)
+            today = datetime.now(timezone.utc).date()
+            first, last = date.fromisoformat(request["checkIn"]), date.fromisoformat(request["checkOut"])
+            if (first - today).days > MAX_DAYS_AHEAD - 100:
+                return too_far_text(first, last, today, searched=True)
         return FAILURES[result["reason"]] + (f"\n\n(Lo que vi: {result['detail']})" if result.get("detail") else "")
     if request["mode"] == "flights":
         return _render_fares(request, result) if request.get("faresFor") else _render_flights(request, result)
