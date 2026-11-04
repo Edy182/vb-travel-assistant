@@ -315,6 +315,25 @@ def check_answer(*needles):
     return check
 
 
+def check_sale_paid_in_full(client, price):
+    """Adriana's real chat of 2026-11-01: «Ya esta pagado» said before the total, then «Monto total 8,504 / Se pagó hoy». The sale must be saved PAID: no due date and the payment of the whole price recorded."""
+    def check(scene, baseline):
+        ops = scene.rows("SELECT o.type, c.name, o.sale_price, o.payment_due_date, o.id FROM operations o JOIN clients c ON c.id = o.client_id WHERE o.tenant_id = %s AND o.id > " + str(baseline) + " ORDER BY o.id")
+        if len(ops) != 1:
+            return [f"expected 1 new operation, found {len(ops)}"]
+        kind, name, sale, due, op_id = ops[0]
+        paid = scene.rows("SELECT amount FROM payments WHERE tenant_id = %s AND operation_id = " + str(op_id))
+        problems = []
+        if kind != "sale" or sale is None or int(sale) != price:
+            problems.append(f"{kind} {sale}")
+        if due is not None:
+            problems.append(f"it kept a due date: {due}")
+        if [int(a) for (a,) in paid] != [price]:
+            problems.append(f"payments {paid}")
+        return problems
+    return check
+
+
 SCENARIOS2 = [
     P.Scenario("venta_completa", ["Registra una venta: Marisol Gómez a Cancún del 10 al 15 de marzo de 2027, 2 adultos, $40,000 en total, proveedor Mayoreo Sol, mi comisión es de 3,000 pesos, fecha límite de pago 1 de febrero de 2027, vendida hoy"],
                {}, check_sale_registered("Marisol Gómez", "Cancún", 40000, "Mayoreo Sol", 3000, "2027-02-01")),
@@ -325,6 +344,8 @@ SCENARIOS2 = [
     P.Scenario("cancelar_venta", ["Cancela la venta de Norma, el cliente desistió"], {}, check_cancelled, setup=setup_norma),
     P.Scenario("registrar_abono", ["Norma abonó 10 mil hoy"], {}, check_payment, setup=setup_norma),
     P.Scenario("consulta_saldo", ["¿Cuánto me debe Norma?"], {}, check_answer("40,000", "40000", "40 mil"), setup=setup_norma),
+    P.Scenario("venta_ya_pagada_dicha_antes_del_total", ["Registro de venta", "Marcos Rosales Gómez\nChihuahua\nSaliendo el 4 de marzo de 2027 regresando el 5 de marzo de 2027.\nEl proveedor Mayoreo Sol\nComisión $500 pesos\nYa esta pagado",
+                                                        "Monto total 8,504\nSe pagó hoy"], {}, check_sale_paid_in_full("Marcos Rosales Gómez", 8504)),
 ]
 
 
