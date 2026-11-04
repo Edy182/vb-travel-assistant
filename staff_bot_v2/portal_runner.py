@@ -13,14 +13,16 @@ The browser layer is injected (a Playwright `page`): production gives it a Steel
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import pathlib
 import re
 import time
 import uuid
 
-from staff_bot_v2 import flight_hours, scraper_health
+from staff_bot_v2 import flight_hours, hoteldo_json, scraper_health
 
+log = logging.getLogger(__name__)
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "browser_assistant"
 STEEL_SESSIONS = "https://api.steel.dev/v1/sessions"
@@ -78,6 +80,43 @@ class Runner:
     def __init__(self, page, origin: str, scripts: tuple[str, str] | None = None):
         self.page, self.origin = page, origin.rstrip("/")
         self.lib, self.page_js = scripts or load_scripts()
+        self._listing = None   # the portal's own list of the results page (`hoteldo_json`): the last one the page asked for
+        try:
+            page.on("response", self._on_response)
+        except Exception:   # noqa: BLE001  a page that cannot listen only loses the completion: the extension's read goes on
+            pass
+
+    def _on_response(self, response):
+        try:
+            if hoteldo_json.ACCOMMODATIONS in response.url and response.status == 200:
+                body = response.json()
+                if isinstance(body, dict) and isinstance(body.get("availability"), list):
+                    self._listing = (response.url, body)
+        except Exception:   # noqa: BLE001
+            pass
+
+    def _complete(self, hotels: list[dict], request: dict) -> list[dict]:
+        """What the extension's read lacks, from the portal's own list (`hoteldo_json`): the commission of each hotel, the charges on arrival, and, in a package search, the hotels the page's first page did not show. Only adds; on any failure the hotels stay as read."""
+        try:
+            if self._listing is None:
+                return hotels
+            url, data = self._listing
+            availability = list(data["availability"])
+            package = request["mode"] == "packages"
+            for number in hoteldo_json.pages_missing(data) if package else []:
+                out = self.page.evaluate("async (u) => { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch (e) { return null; } }", hoteldo_json.page_url(url, number))
+                more = (out or {}).get("availability") if isinstance(out, dict) else None
+                if not more:
+                    break
+                availability += [a for a in more if isinstance(a, dict)]
+            party = request["adults"] + len(request["childAges"])
+            filled = hoteldo_json.enrich(hotels, availability, party=party, package=package)
+            added = hoteldo_json.extra_rows(hotels, availability, party=party, all_inclusive=bool((request.get("filters") or {}).get("all_inclusive"))) if package else []
+            log.info("HotelDO list: %s read from the page, %s added from the service, commission filled in %s", len(hotels), len(added), filled)
+            return sorted(hotels + added, key=lambda h: h["price_client"])
+        except Exception:   # noqa: BLE001
+            log.exception("HotelDO: completing from the portal's list failed; the page's read stays")
+            return hotels
 
     # -- the page ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
     def inject(self):
@@ -262,7 +301,7 @@ class Runner:
             reason = self._why(out)
             scraper_health.record("HotelDO", mode, ok=False, seconds=time.time() - began, reason=reason)   # `challenge` here is the block rate the audit found nobody counting
             return {"ok": False, "reason": reason, "detail": out.get("hint", "")}
-        hotels = sorted(out["hotels"], key=lambda h: h["price_client"])
+        hotels = self._complete(sorted(out["hotels"], key=lambda h: h["price_client"]), request)
         scraper_health.record("HotelDO", mode, ok=True, seconds=time.time() - began, hotels=hotels)
         if mode == "hotels":
             return {"ok": True, "hotels": hotels, "flight": out.get("flight") or []}

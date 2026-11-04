@@ -82,6 +82,8 @@ def _client_block(request: dict, hotel: dict, total: float, legs: list[dict], pa
     lines = [f"*{{n}}. {fmt.short_name(hotel['hotel_name'])}*", "", f"💰 *{money(total)}* en total" + ("" if package or not hotel.get("taxes_included") else " (impuestos incluidos)"), pk._hotel_line(hotel)]
     if package and legs:
         lines += [""] + fmt.flight_block(legs, request["checkIn"], request["checkOut"], compact=False)
+    if hotel.get("notice"):
+        lines += ["", hotel["notice"]]
     if not hotel["free_cancellation"]:
         lines += ["", "Esta tarifa de hotel no tiene cancelación gratis."]
     return lines
