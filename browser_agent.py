@@ -213,6 +213,47 @@ def _parse_combo_leg_text(text, direction):
 
 
 PACKAGE_FARE = {"want": None, "flight": None, "done": False, "value": None}   # the fare of a package's flight with the luggage that was asked for: read ONCE per search (`_tinn_package_fare`)
+LIST_CALLS = []   # the addresses of the portal's list service the results page asked while it ran (`providers/travelinn_api.py`)
+API_ONLY = {}     # hotels of the service the cards did not give: name -> its address in the portal, for the commission and photos read
+
+
+def _tinn_complete_from_api(page, results, party, nights):
+    """The list the portal's own service gives, merged into what the cards gave (`providers.travelinn_api`): the hotels the first page did not reach, the board and the rating the card did not write. The call the page made is replayed from the page
+    (same session) asking 50 per call. Any failure leaves `results` as the cards gave them: this only ever adds."""
+    from urllib.parse import parse_qsl, urlsplit
+    from providers import travelinn_api
+    API_ONLY.clear()
+    calls = list(LIST_CALLS)
+    if not calls:
+        print("[TravelInn] The list service was not seen: results stay as the cards gave them")
+        return results
+    def filtered(url):
+        query = dict(parse_qsl(urlsplit(url).query, keep_blank_values=True))
+        return bool((query.get("filters") or "").strip("[]{} ") or (query.get("filtersCustom") or "").strip("[]{} "))
+    url = next((u for u in reversed(calls) if filtered(u)), calls[-1])   # the last call that carried the filters the scraper applied (stars, meal plan)
+    hotels, total, number = [], None, 1
+    while number <= 8:   # 400 hotels at most
+        out = page.evaluate("""async (u) => { try { const r = await fetch(u); if (!r.ok) return {status: r.status}; return {status: r.status, j: await r.json()}; } catch (e) { return {error: String(e)}; } }""", travelinn_api.page_url(url, number))
+        j = (out or {}).get("j") or {}
+        got = j.get("hotels") if isinstance(j.get("hotels"), list) else []
+        if not got:
+            if number == 1:
+                print(f"[TravelInn] The list service gave nothing (status {(out or {}).get('status')}, {(out or {}).get('error')}): results stay as the cards gave them")
+            break
+        hotels.extend(got)
+        total = j.get("totalHotels") if isinstance(j.get("totalHotels"), int) else total
+        if number >= travelinn_api.pages_needed(total or len(got)):
+            break
+        number += 1
+    if not hotels:
+        return results
+    before = len(results)
+    results, added = travelinn_api.merge(results, hotels, party=party, nights=nights, base_commission_pct=TRAVELINN_BASE_COMMISSION_PCT)
+    for row in results:
+        if row.get("from_api") and row.get("uri"):
+            API_ONLY[row["hotel_name"]] = f"/paquete/{row['uri']}/detalle/habitaciones"
+    print(f"[TravelInn] The list service has {total or len(hotels)} hotels: {before} read from the cards, {added} added from the service")
+    return results
 
 TINN_FARE_PANEL_JS = r"""() => { let best = null; for (const e of document.querySelectorAll('div, section, aside, ul')) { const t = e.innerText || ''; if ((t.match(/Ida y regreso por persona/g) || []).length >= 2 && (!best || t.length < best.innerText.length)) best = e; } return best ? best.innerText : ''; }"""
 TINN_FIND_CARD_JS = r"""([dep, arr, airline]) => { const cards = Array.from(document.querySelectorAll('article.flightCard, .ffflightGroup')); return cards.findIndex((c) => { const t = (c.innerText || '').toLowerCase(); return t.includes(dep) && t.includes(arr) && t.includes(airline); }); }"""
@@ -270,6 +311,8 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
     Returns list of hotel options with pricing.
     """
     PACKAGE_FARE.update(want=quote_request.get("equipaje"), flight=None, done=False, value=None)
+    LIST_CALLS.clear()
+    API_ONLY.clear()
     if not TRAVELINN_USER or not TRAVELINN_PASS:
         return {"results": [], "errors": ["TRAVELINN_USER and TRAVELINN_PASS not set"], "source": "travelinn"}
 
@@ -307,6 +350,10 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
             locale="es-MX",
         )
         page = context.new_page()
+        try:
+            page.on("response", lambda response: LIST_CALLS.append(response.url) if "/filter/v2/list" in response.url else None)
+        except Exception:
+            pass
 
         try:
             # Step 1: Try loading saved cookies. Prefer the TRAVELINN_COOKIES_B64
@@ -1736,6 +1783,12 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
                             except Exception as e:
                                 print(f"[TravelInn]   Flight error for {hotel_name_short}: {e}")
 
+            if results and search_mode == "paquetes":
+                try:   # the portal's own list completes the cards' (hotels the first page did not reach, board, rating); a failure leaves the cards' rows as they are
+                    results = _tinn_complete_from_api(page, results, adultos + ninos, nights)
+                except Exception as e:
+                    print(f"[TravelInn] Completing from the list service failed: {e}")
+
             if read_exact and results and search_mode in ("hoteles", "paquetes"):
                 # The exact commission of the hotels that came out in the three options (provider_results.with_exact_commission): the list page is still open, and each hotel is read in a page of its own.
                 try:
@@ -2533,6 +2586,8 @@ def _tinn_read_commission(page, hotel_name):
                 anchor = card.query_selector("a[href^='/paquete/']")
                 package_href = anchor.get_attribute("href") if anchor else None
             break
+    if package_href is None and link is None and API_ONLY.get(hotel_name):   # a hotel only the list service gave: no card, its package page by address
+        package_href = API_ONLY[hotel_name]
     if package_href:
         return _tinn_read_package_commission(page, package_href, hotel_name, main_photo)
     if link is None:
