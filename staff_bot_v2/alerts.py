@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 WINDOW_SECONDS = 600
 BURST = 3
 QUIET_SECONDS = {"unexpected_failure": 1800, "repeated_failures": 1800, "dead_letter": 1800, "outbound_failed": 1800, "undelivered": 1800, "provider_cap": 6 * 3600, "budget_exceeded": 12 * 3600,
-                 "web_error": 1800, "voice_failures": 1800, "voice_key": 6 * 3600}
+                 "web_error": 1800, "voice_failures": 1800, "voice_key": 6 * 3600, "scraper_degraded": 6 * 3600}
 
 
 class Sender(Protocol):
@@ -147,6 +147,9 @@ class Alerts:
         if kind == "voice_key":
             return (f"🔑 *Gemini rechazó la llave de las notas de voz* ({scope or 'HTTP 401/403'})\nLas notas de voz no funcionan en NINGUNA franquicia hasta que se corrija `GEMINI_API_KEY` "
                     "(revocada, sin saldo o sin permiso).")
+        if kind == "scraper_degraded":
+            return (f"🧩 *Una plataforma devolvió datos incompletos*\n{scope}\n"
+                    "Suele ser que el portal cambió su página y el scraper ya no lee un campo. Las cotizaciones salen con lo que haya; conviene revisarlo (`providers/`).")
         if kind == "budget_exceeded":
             return f"💸 *{franchise} llegó a su presupuesto {scope or ''} de IA*\nEl bot le contesta «no disponible» hasta que se renueve; no afecta a las demás franquicias."
         raise ValueError(kind)
@@ -180,6 +183,17 @@ def franchise_name(conn, tenant_id: int | None) -> str:
         return row[0] if row else f"franquicia #{tenant_id}"
     except Exception:  # noqa: BLE001 - the connection may be in a failed transaction: the alert still goes, with the number
         return f"franquicia #{tenant_id}"
+
+
+def notify_platform(platform: str, scope: str) -> None:
+    """A platform's scraper returned poor data (`scraper_health`). Not tied to a franchise or a connection; `scope` is a sentence WE wrote, with no client data. A no-op while the alerts are off; never raises."""
+    alerts = _alerts
+    if alerts is None:
+        return
+    try:
+        alerts.notify("scraper_degraded", franchise="plataformas", scope=scope)
+    except Exception:  # noqa: BLE001
+        log.exception("alert for platform %s not sent", platform)
 
 
 def notify(kind: str, conn, tenant_id: int | None, *, error: BaseException | None = None, scope: str = "", urgent: bool = False) -> None:

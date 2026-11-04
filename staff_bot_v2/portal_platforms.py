@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import logging
 import os
+import random
 import threading
 import time
 
-from staff_bot_v2 import provider_results
+from staff_bot_v2 import provider_results, scraper_health
 
 log = logging.getLogger(__name__)
 PLATFORMS = {"Travel Inn": ("TRAVELINN_USER", "TRAVELINN_PASS"), "Xiinbal": ("XIINBAL_USER", "XIINBAL_PASS")}
@@ -20,6 +21,7 @@ SECONDS_OF = {"Travel Inn": 900, "Xiinbal": 420}   # Travel Inn waits for the co
 ROUNDS = 3                          # a platform that answered nothing is searched up to this many times...
 RETRY_ONLY_IF_FASTER_THAN = 300     # ...when each failed attempt was quick (seconds): one that used up its time (Travel Inn waiting for a code that never came) is not asked again
 ROUNDS_BUDGET = 900                 # and never past this long since it started
+BACKOFF_BASE, BACKOFF_CAP = 3.0, 20.0   # seconds: before another try of the same platform, base * 2**n with jitter (audit 2026-11-04: the tries came back to back, against a Steel session or a portal that had just failed). HEURISTIC: not measured.
 TRIES = {"Xiinbal": 2}             # its page sometimes reloads in the middle of the search («Execution context was destroyed», seen live): one more try
 TRAVELINN_HOST = "res.priceagencies.com.mx"
 
@@ -108,38 +110,53 @@ def _real_scraper(name: str, context: dict | None = None, request: dict | None =
     return run
 
 
+def backoff(attempt: int) -> float:
+    """Seconds to wait before try number `attempt + 2`: exponential with jitter, so two platforms that failed together do not come back together."""
+    return min(BACKOFF_CAP, BACKOFF_BASE * 2 ** attempt) * random.uniform(0.5, 1.0)
+
+
 def search(name: str, request: dict, *, scraper=None, seconds: float | None = None, context: dict | None = None) -> dict | None:
     """One platform's answer in the bot's shape, or None when it cannot be had (not set up, failed, late, nothing found). Never raises. `scraper` is injected by the tests."""
     if name not in PLATFORMS or request.get("mode") not in MODES[name]:
         return None
     box: dict = {}
+    began = time.time()
 
     limit = seconds if seconds is not None else SECONDS_OF.get(name, PLATFORM_SECONDS)
 
     def work():
         started = time.time()
-        for attempt in range(TRIES.get(name, 1)):
+        tries = TRIES.get(name, 1)
+        for attempt in range(tries):
             try:
                 run = scraper or _real_scraper(name, context, request)
                 box["raw"] = run(legacy_request(request))
             except Exception:   # noqa: BLE001  a legacy scraper can fail in many ways: the answer goes out without it
+                box["error"] = True
                 log.exception("platform %s failed (try %s)", name, attempt + 1)
             if (box.get("raw") or {}).get("results") or time.time() - started > limit / 2:
                 return
+            if attempt + 1 < tries:
+                time.sleep(backoff(attempt))
 
     thread = threading.Thread(target=work, daemon=True, name=f"platform-{name}")
     thread.start()
     thread.join(limit)
     raw = box.get("raw")
+    mode, seconds_taken = request["mode"], time.time() - began
     if not raw or not raw.get("results"):
-        if thread.is_alive():
+        late = thread.is_alive()
+        if late:
             log.warning("platform %s took more than %s seconds: left out", name, limit)
+        scraper_health.record(name, mode, ok=False, seconds=seconds_taken, reason="late" if late else ("exception" if box.get("error") else "empty"))
         return None
     try:
-        result = provider_results.flights_result(raw, request) if request["mode"] == "flights" else provider_results.hotels_result(raw, request)
+        result = provider_results.flights_result(raw, request) if mode == "flights" else provider_results.hotels_result(raw, request)
     except Exception:   # noqa: BLE001
         log.exception("platform %s: its answer could not be converted", name)
+        scraper_health.record(name, mode, ok=False, seconds=seconds_taken, reason="conversion")
         return None
+    scraper_health.record(name, mode, ok=bool(result.get("ok")), seconds=seconds_taken, hotels=result.get("hotels") if mode != "flights" else None, reason="" if result.get("ok") else "not_ok")
     return result if result.get("ok") else None
 
 
@@ -165,6 +182,8 @@ class OthersRun:
             took = time.time() - began
             if self._answers.get(name) or took > RETRY_ONLY_IF_FASTER_THAN or time.time() - started > ROUNDS_BUDGET:
                 return
+            if round_ + 1 < ROUNDS:
+                time.sleep(backoff(round_))
 
     def result(self) -> dict:
         for thread in self._threads:
