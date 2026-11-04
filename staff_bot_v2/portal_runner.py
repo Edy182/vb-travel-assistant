@@ -224,6 +224,14 @@ class Runner:
             if read.get("ok"):
                 o["fares"] = [{"extra": f["extra"] * party if f.get("perPerson") else f["extra"], "baggage": f["baggage"]} for f in read["fares"]["items"]]
 
+    @staticmethod
+    def _why(out: dict) -> str:
+        """The reason of a failed read. HotelDO answers a search it has no inventory for with its «alternatives» page (`/trip/start/alternatives`, seen on 2026-11-03 for stays 355 and 380 days ahead): that is «no availability», not a wrong page."""
+        reason = out.get("reason")
+        if reason == "wrong_page" and "/alternatives" in str(out.get("url") or ""):
+            return "no_availability"
+        return reason if reason in ("challenge", "wrong_page", "no_results") else "error"
+
     def search(self, request: dict) -> dict:
         """The payload the extension would post for this search request (`ok`, `hotels`, `flight`, `flight_options`, `base_hotel`, or `flights`), or `{"ok": False, "reason": ...}`."""
         url = self._search_address(request)
@@ -237,7 +245,7 @@ class Runner:
             read = "(f) => VoyagePage.waitAndExtractFlights(40000, { expect: '^/shop/flights/results/', filters: f })"
             out = self.call(read, request.get("portal_query") or {})
             if not out.get("ok"):
-                return {"ok": False, "reason": out.get("reason") if out.get("reason") in ("challenge", "wrong_page", "no_results") else "error"}
+                return {"ok": False, "reason": self._why(out)}
             # The first ten are the cheapest, and the cheapest leave and return at night: the page's «Horarios» sliders are narrowed to the hours of `flight_hours` and the list is read again (as in the package
             # picker). If the narrowed list is empty or cannot be read, the first one stays: `portal_flights` offers what exists. NOT verified on the live flight-only page (the markup is assumed to be the picker's).
             if any(self.set_time_windows().values()):
@@ -250,7 +258,7 @@ class Runner:
         self.inject()
         out = self.call("(w) => VoyagePage.waitAndExtract(40000, { expect: '^/(trip/)?accommodations/results/', wantFlight: w })", mode == "packages")
         if not out.get("ok"):
-            return {"ok": False, "reason": out.get("reason") if out.get("reason") in ("challenge", "wrong_page", "no_results") else "error", "detail": out.get("hint", "")}
+            return {"ok": False, "reason": self._why(out), "detail": out.get("hint", "")}
         hotels = sorted(out["hotels"], key=lambda h: h["price_client"])
         if mode == "hotels":
             return {"ok": True, "hotels": hotels, "flight": out.get("flight") or []}

@@ -2004,3 +2004,26 @@ def test_an_option_is_four_groups_with_a_blank_line_between_them_and_the_flight_
     head, blocks, foot = portal_packages.curated_parts(request, result, [pick])
     assert "\n".join(blocks[0]) == ("*1. Uno*\n_La más barata · La mejor opción_\n\n💰 *$10,600* en total\n🏨 5★ · todo incluido · Calificación 8.0 · Cancelación gratis\n\n"
                                     "✈️ *Volaris* · vuelo directo\n> Ida jue 12 · 10:45 am → 1:57 pm\n> Vuelta mar 17 · 3:20 pm → 4:45 pm\n🎒 Solo mochila\n\n📍 Xiinbal · 🧾 Comisión *$600*\nTambién en Travel Inn por $11,000")
+
+
+# --- dates the platforms do not publish yet (Edgar's search of 2026-11-03: Dec 2027) ---
+
+def test_a_search_further_ahead_than_the_platforms_publish_is_not_made_and_the_person_is_asked_if_they_meant_the_year_before():
+    today = date(2026, 11, 3)
+    with pytest.raises(portal_quotes.PortalQuoteError) as error:
+        portal_quotes.clean_request({**ASK, "check_in": "2027-12-15", "check_out": "2027-12-20"}, today=today)
+    text = str(error.value)
+    assert "las plataformas solo publican hasta cierta fecha" in text and "¿Quisiste decir del 15 al 20 de diciembre de 2026?" in text and "2027" in text.split("¿Quisiste")[0]
+    with pytest.raises(portal_quotes.PortalQuoteError) as later:   # a year earlier is already past: no guess, only «another date»
+        portal_quotes.clean_request({**ASK, "check_in": "2027-10-20", "check_out": "2027-10-25"}, today=date(2026, 11, 3) + timedelta(days=0))
+    assert "Dime otra fecha y la busco" in str(later.value) and "¿Quisiste decir" not in str(later.value)   # 20 Oct 2026 is already past (today is 3 Nov 2026): there is no earlier date to offer
+    assert portal_quotes.clean_request({**ASK, "check_in": "2027-07-11", "check_out": "2027-07-16"}, today=today)["checkIn"] == "2027-07-11"   # 250 days ahead answered on the portal: allowed
+
+
+def test_a_search_that_ended_on_the_portals_alternatives_page_is_no_availability_and_says_so_with_the_year_before():
+    from staff_bot_v2.portal_runner import Runner
+    assert Runner._why({"ok": False, "reason": "wrong_page", "url": "/trip/start/alternatives"}) == "no_availability"
+    assert Runner._why({"ok": False, "reason": "wrong_page", "url": "/login"}) == "wrong_page" and Runner._why({"ok": False, "reason": "boom"}) == "error"
+    request = request_for(mode="packages", origin="Ciudad de Mexico")
+    soon = portal_quotes.clean_result({"ok": False, "reason": "no_availability"}, "packages")
+    assert soon["ok"] is False and soon["reason"] == "no_availability" and "no mostró disponibilidad" in portal_quotes.render_result(request, soon)
