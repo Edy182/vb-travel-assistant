@@ -12,9 +12,9 @@ NOTICE = {"title": "Para tener en cuenta", "notices": [{"title": "Cargos adicion
     {"text": "El monto puede variar según la habitación seleccionada y el tipo de cambio al momento del pago.", "is_list_item": False}]}]}
 
 
-def item(name, main, commission, *, notice=True, stars=5.0, tags=("flexible_cancellation_policy",)):
+def item(name, main, commission, *, notice=True, stars=5.0, tags=("flexible_cancellation_policy",), main_text="Precio final por persona"):
     return {"accommodation": {"name": name, "stars": stars, "reviews": {"rating": 6.4}, "pictures": ["p1", "p2"]}, "accommodation_tags": list(tags),
-            "prices": {"main": main, "charges_at_destination_categorized_notice": NOTICE if notice else None}, "agency": {"commission": commission, "commission_percentage": 11}}
+            "prices": {"main": main, "main_text": main_text, "charges_at_destination_categorized_notice": NOTICE if notice else None}, "agency": {"commission": commission, "commission_percentage": 11}}
 
 
 def row(name, price, commission=0):
@@ -59,6 +59,18 @@ def test_enrich_gives_the_commission_per_person_of_a_package_and_the_notice():
     stay = [row("The Grand Oasis Cancún", 31901)]
     hj.enrich(stay, [item("The Grand Oasis Cancún", "31,901", "3,371")], party=3, package=False)
     assert stay[0]["commission_amount"] == 3371   # a hotel-only search: the whole stay
+
+
+def test_the_portals_own_label_says_the_price_is_per_person_when_the_card_did_not():
+    """Edgar's Acapulco search of 2026-11-05: the card's first message came up empty, every hotel was read as «stay_total» and the whole platform was left out of the options."""
+    hotels = [{**row("Ritz", 11107), "price_basis": "stay_total"}, {**row("Other", 12000), "price_basis": "stay_total"}, {**row("Third", 13000), "price_basis": "stay_total"}]
+    hj.enrich(hotels, [item("Ritz", "11,107", "4,066"), item("Other", "12,000", "1", main_text="Precio final del paquete"), item("Third", "99,999", "1")], party=3, package=True)
+    assert hotels[0]["price_basis"] == "per_person"
+    assert hotels[1]["price_basis"] == "stay_total"   # the label does not say «por persona»: nothing is assumed
+    assert hotels[2]["price_basis"] == "stay_total"   # the figure is not the one the card gave: the label is about another price
+    stay = [{**row("Ritz", 31901), "price_basis": "stay_total"}]
+    hj.enrich(stay, [item("Ritz", "31,901", "3,371")], party=3, package=False)
+    assert stay[0]["price_basis"] == "stay_total"   # a hotel-only search is not touched
 
 
 def test_enrich_cleans_the_name():

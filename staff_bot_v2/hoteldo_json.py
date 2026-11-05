@@ -61,6 +61,13 @@ def commission_total(item: dict) -> float:
     return value if value and value > 0 else 0.0
 
 
+def per_person(item: dict) -> bool:
+    """The portal itself says the price of the card is per person (`prices.main_text`: «Precio final por persona»). Read live on 2026-11-05 on Edgar's Acapulco search: the card's `.first-message`, where the extension looks for those words, came up EMPTY (nights 0,
+    people 0), every hotel was read as «stay_total», and `portal_packages.curate` left the whole platform out because it only ranks per-person prices (HotelDO's cheaper Ritz, 11,107 per person, never reached the person). The JSON carries the label in its own field."""
+    prices = item.get("prices") if isinstance(item.get("prices"), dict) else {}
+    return "por persona" in str(prices.get("main_text") or "").lower()
+
+
 def notice_text(item: dict) -> str:
     """The charges the hotel makes on arrival, in the portal's own words: its first sentence and its list («Al hacer el check-in, el hospedaje te cobrará 1,156 MXN adicionales por la estadía (427 MXN Tasa eco-ambiental, 729 MXN Tasa de
     servicio).»); empty when the hotel has none. The portal's closing remark («puede variar...») stays out: the amount is the portal's, and saying it is approximate is the footer's job."""
@@ -95,6 +102,8 @@ def enrich(hotels: list[dict], availability: list[dict], *, party: int, package:
         notice = notice_text(item)
         if notice:
             hotel["notice"] = notice
+        if package and per_person(item) and money((item.get("prices") or {}).get("main")) == money(hotel.get("price_client")):   # only when the figure is the very one the card gave: the label is about that price
+            hotel["price_basis"] = "per_person"
     return filled
 
 
@@ -118,6 +127,6 @@ def extra_rows(hotels: list[dict], availability: list[dict], *, party: int, all_
         pictures = [p for p in accommodation.get("pictures") or [] if isinstance(p, str)][:5]
         rows.append({**template, "hotel_name": clean_name(accommodation.get("name")), "photos": pictures, "stars": int(stars), "rating": str(reviews["rating"]) if isinstance(reviews.get("rating"), (int, float)) else None,
                      "board": "Todo Incluido" if all_inclusive else "", "price_client": price, "price_base": 0, "commission_amount": round(commission_total(item) / max(1, party), 2),
-                     "free_cancellation": "flexible_cancellation_policy" in (item.get("accommodation_tags") or []), "notice": notice_text(item)})
+                     "free_cancellation": "flexible_cancellation_policy" in (item.get("accommodation_tags") or []), "notice": notice_text(item), "price_basis": "per_person" if per_person(item) else template.get("price_basis")})
         known.add(key(accommodation.get("name")))
     return rows
