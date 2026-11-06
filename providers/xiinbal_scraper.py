@@ -2712,6 +2712,17 @@ def _xiinbal_photos(detail):
 
 
 def _xiinbal_read_commission(page, hotel_name):
+    """`_xiinbal_read_commission_once` up to twice: on Edgar's Las Vegas search of 2026-11-05 two of the five options came back without their commission or photos although the same read, run alone minutes later, got both for all three hotels, so the failure is intermittent (the page's timing). A read that comes back without the commission or without photos is asked once more, and a read that still lacks them says so in the log (it used to leave nothing)."""
+    got = None
+    for attempt in (1, 2):
+        got = _xiinbal_read_commission_once(page, hotel_name)
+        if got and got.get("commission_amount") and got.get("photos"):
+            return got
+        print(f"[Xiinbal]   read of {hotel_name[:30]} incomplete (try {attempt}): commission={'yes' if (got or {}).get('commission_amount') else 'no'} photos={len((got or {}).get('photos') or [])}", flush=True)
+    return got
+
+
+def _xiinbal_read_commission_once(page, hotel_name):
     """The exact «Comisión base» of a hotel of the results list (read from the live portal on 2026-10-30): «Ver opciones» opens its page in a new tab, «Elegir» of its first rate leads to the summary, and the summary's «Datos de
     agencia» has the amount (a section that is in the DOM when it is folded). Nothing is confirmed or paid: the summary's «Confirmar» is never pressed. `{"commission_amount": a, "reference_total": t}`: the amount is the
     commission for the whole trip of THAT rate, `t` the summary's total price for it (the caller scales it to the price of the option it ranks), or None."""
