@@ -179,9 +179,15 @@ def _hotel_penalty(hotel: dict) -> float:
     return penalty
 
 
+HID_FILLER = frozenset({"hotel", "the", "and", "y"})
+
+
 def hid(candidate: dict) -> str:
-    """The identity of a hotel across platforms: its name without accents, case or punctuation («Grand Oasis Cancún» is the same hotel in HotelDO and in Xiinbal)."""
-    return re.sub(r"[^a-z0-9]", "", fmt._plain(candidate["hotel"]["hotel_name"]))
+    """The identity of a hotel across platforms: its name without accents, case, punctuation, the filler words «hotel», «the», «and»/«y» and what follows the first comma («Grand Oasis Cancún» is the same hotel in HotelDO and in Xiinbal; Edgar's Acapulco search of 2026-11-05 had
+    «Ritz Acapulco All Inclusive» and «Ritz Acapulco Hotel All Inclusive», and Las Vegas «Rio Hotel & Casino» and «Rio Hotel & Casino, a Destination by Hyatt Hotel», as two hotels each). HEURISTIC, named: names that differ only in those words are one hotel; two different hotels that differ only by them would be
+    merged (none was seen). What would replace it: the portals' own hotel ids, which the three platforms do not share."""
+    name = fmt._plain(candidate["hotel"]["hotel_name"]).split(",")[0]
+    return "".join(word for word in re.findall(r"[a-z0-9]+", name) if word not in HID_FILLER)
 
 
 def _sources(result: dict) -> list[tuple[str, dict]]:

@@ -2027,3 +2027,13 @@ def test_a_search_that_ended_on_the_portals_alternatives_page_is_no_availability
     request = request_for(mode="packages", origin="Ciudad de Mexico")
     soon = portal_quotes.clean_result({"ok": False, "reason": "no_availability"}, "packages")
     assert soon["ok"] is False and soon["reason"] == "no_availability" and "no mostró disponibilidad" in portal_quotes.render_result(request, soon)
+
+
+def test_one_hotel_with_two_spellings_across_platforms_is_one_hotel():
+    """Edgar's searches of 2026-11-05: the same hotel was two hotels to the ranking and could fill two of the three options."""
+    same = [("Ritz Acapulco All Inclusive", "Ritz Acapulco Hotel All Inclusive"), ("Rio Hotel & Casino", "Rio Hotel & Casino, a Destination by Hyatt Hotel"), ("The Royal Sands Resort & Spa", "Royal Sands Resort y Spa"), ("Grand Oasis Cancún", "Grand Oasis Cancun")]
+    for a, b in same:
+        assert portal_packages.hid({"hotel": {"hotel_name": a}}) == portal_packages.hid({"hotel": {"hotel_name": b}}), (a, b)
+    different = [("Palacio Mundo Imperial Riviera Diamante Acapulco", "Palacio Mundo Imperial All Inclusive Resort"), ("Pierre Mundo Imperial Riviera Diamante Acapulco", "Princess Mundo Imperial Riviera Diamante Acapulco"), ("Rio Hotel & Casino", "Masquerade Tower at Rio Hotel & Casino")]
+    for a, b in different:
+        assert portal_packages.hid({"hotel": {"hotel_name": a}}) != portal_packages.hid({"hotel": {"hotel_name": b}}), (a, b)
