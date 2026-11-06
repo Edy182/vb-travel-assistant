@@ -354,9 +354,16 @@ def test_cards_with_no_meal_plan_take_the_asked_one_only_when_the_portals_filter
     assert [h["board"] for h in provider_results.hotels_result(raw, request)["hotels"]] == ["", "Desayuno", "Todo Incluido"]
 
 
-def test_a_xiinbal_answer_whose_currency_did_not_switch_to_pesos_is_not_an_answer():
+def test_a_xiinbal_answer_that_stayed_in_dollars_is_converted_and_dropped_only_without_a_rate(monkeypatch):
+    from decimal import Decimal
+    from staff_bot_v2 import rates
     request = request_for("packages")
-    raw = {"results": [_scraped("A", "")], "currency_is_peso": False}
-    assert provider_results.hotels_result(raw, request)["ok"] is False
+    raw = {"results": [_scraped("A", "", price_total=1000.0, price_per_person=500.0, rooms=[{"price_total": 1000.0}])], "fares": [{"price_pp": 100.0, "selected": True, "includes": {}}], "currency_is_peso": False}
+    monkeypatch.setattr(rates, "fetch_from_api", lambda currency, day: Decimal("18"))
+    converted = provider_results.hotels_result(raw, request)
+    assert converted["ok"] is True and converted["hotels"][0]["price_client"] == 9000.0 and converted["hotels"][0]["price_currency"] == "MXN"   # 1000 USD for 2 people at 18
+    assert raw["results"][0]["price_total"] == 1000.0   # the scraper's own answer is left as it was
+    monkeypatch.setattr(rates, "fetch_from_api", lambda currency, day: None)
+    assert provider_results.hotels_result(raw, request)["ok"] is False   # no rate: not shown as pesos
     assert provider_results.hotels_result({**raw, "currency_is_peso": None}, request)["ok"] is True   # not read: as before
     assert provider_results.hotels_result({**raw, "currency_is_peso": True}, request)["ok"] is True

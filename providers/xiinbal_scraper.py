@@ -173,31 +173,35 @@ def _login(page, context):
             # directly with MXN, and fall back to clicking the specific
             # anchor with data-target-currency="MXN" if the JS hook
             # isn't exposed.
-            result = page.evaluate("""() => {
-                try {
-                    if (typeof window.changeCurrency === 'function') {
-                        window.changeCurrency([{name: 'currency', value: 'MXN'}]);
-                        return 'changeCurrency()';
+            for _attempt in range(3):   # the switch sometimes does not take (a US-resolved session stayed in dollars on 2026-11-05): it is asked again, up to three times, before the prices are converted
+                result = page.evaluate("""() => {
+                    try {
+                        if (typeof window.changeCurrency === 'function') {
+                            window.changeCurrency([{name: 'currency', value: 'MXN'}]);
+                            return 'changeCurrency()';
+                        }
+                    } catch (e) {}
+                    const anchors = document.querySelectorAll('a#btnChangeCurrency, a[id="btnChangeCurrency"]');
+                    for (const a of anchors) {
+                        if ((a.getAttribute('data-target-currency') || '') === 'MXN'
+                            || /Peso\\s*Mexicano|\\bMXN\\b/i.test(a.textContent || '')) {
+                            a.click();
+                            return 'click-data-target';
+                        }
                     }
-                } catch (e) {}
-                const anchors = document.querySelectorAll('a#btnChangeCurrency, a[id="btnChangeCurrency"]');
-                for (const a of anchors) {
-                    if ((a.getAttribute('data-target-currency') || '') === 'MXN'
-                        || /Peso\\s*Mexicano|\\bMXN\\b/i.test(a.textContent || '')) {
-                        a.click();
-                        return 'click-data-target';
-                    }
-                }
-                return 'not-found';
-            }""")
-            try:
-                page.wait_for_function(
-                    "() => (document.querySelector('a.change-currency-list')?.textContent || '').includes('Peso')",
-                    timeout=8000,
-                )
-            except Exception:
+                    return 'not-found';
+                }""")
+                try:
+                    page.wait_for_function(
+                        "() => (document.querySelector('a.change-currency-list')?.textContent || '').includes('Peso')",
+                        timeout=8000,
+                    )
+                except Exception:
+                    time.sleep(2)
+                new_currency = _read_currency()
+                if "Peso" in new_currency:
+                    break
                 time.sleep(2)
-            new_currency = _read_currency()
             print(f"[Xiinbal] Currency switch via {result}: '{current_currency}' -> '{new_currency}'", flush=True)
             CURRENCY["peso"] = "Peso" in new_currency
             if "Peso" not in new_currency:
