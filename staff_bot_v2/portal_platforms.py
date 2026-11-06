@@ -39,6 +39,8 @@ def legacy_request(request: dict) -> dict:
     filters = request.get("filters") or {}
     package = request["mode"] == "packages"
     kind = "solo vuelo" if request["mode"] == "flights" else ("todo incluido + vuelo" if filters.get("all_inclusive") else "hotel + vuelo") if package else ("todo incluido" if filters.get("all_inclusive") else "hotel")
+    if filters.get("meal_plan") == "breakfast":
+        kind += " desayuno"   # the scrapers click the portal's own meal-plan filter by the words of `tipo` (Travel Inn `#mealplans_L`, Xiinbal «con desayuno»); only «todo incluido» used to reach them, so a breakfast search was never filtered in the portal
     legacy = {"destino": request["destination"], "fecha_ida": request["checkIn"], "fecha_vuelta": request["checkOut"], "adultos": request["adults"], "ninos": len(request["childAges"]), "edades_ninos": list(request["childAges"]),
               "tipo": kind, "ciudad_salida": request.get("origin") or "", "preferencias": "ninguna", "nombre_cliente": "Voyage"}
     if filters.get("min_stars"):

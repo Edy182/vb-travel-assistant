@@ -105,7 +105,14 @@ def hotels_result(raw: dict, request: dict) -> dict:
         # Travel Inn: the fare of the package's flight that has the luggage asked for, read once from the flight list (`flight_fare`): the same upgrade for every hotel, per person for the round trip
         paid = next((r["flight_fare"] for r in raw.get("results") or [] if isinstance(r.get("flight_fare"), dict) and isinstance(r["flight_fare"].get("extra_pp"), (int, float))), None)
         extra = float(paid["extra_pp"]) if paid else 0.0
+    if raw.get("currency_is_peso") is False:   # Xiinbal's currency switch did not take: its prices are in another currency (seen as «$560» for a Las Vegas package, 2026-11-05) and must not be shown as pesos
+        return {"ok": False, "hotels": [], "flight": []}
     hotels = [h for h in (_hotel(r, request, package=package, extra_pp=extra) for r in raw.get("results") or []) if h]
+    filters = request.get("filters") or {}
+    asked = "Todo Incluido" if filters.get("all_inclusive") else "Desayuno" if filters.get("meal_plan") == "breakfast" else ""
+    if asked and raw.get("meal_filter_applied"):   # HEURISTIC, named: the portal's own meal-plan filter was applied, so the hotels it left are the ones that have that plan; its cards often show no plan (Travel Inn 59 of 245, Xiinbal 3 of 15). What would replace it: the plan of each room, read per hotel
+        for hotel in hotels:
+            hotel["board"] = hotel["board"] or asked
     payload = {"ok": bool(hotels), "hotels": hotels[:pq.MAX_HOTELS], "flight": []}
     if not hotels:
         return pq.clean_result({"ok": False, "reason": "no_results"}, request["mode"])

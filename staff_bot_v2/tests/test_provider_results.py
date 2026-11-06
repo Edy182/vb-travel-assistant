@@ -332,3 +332,31 @@ def test_a_read_that_finds_no_fares_is_tried_again_and_an_empty_one_is_not_kept_
     page = _Page([{"selected": None, "cards": []}, {"selected": None, "cards": []}, _xiinbal_cards()])
     assert [f["name"] for f in xiinbal_fares.read(page)] == ["Zero", "Basic", "Plus"]
     assert xiinbal_fares.read(_Page([])) == []
+
+
+def _scraped(name, board, **extra):
+    return {"hotel_name": name, "stars": 4, "board": board, "price_total": 20000.0, "price_per_person": 10000.0, "price_currency": "MXN", "nights": 3, "refundable": True, **extra}
+
+
+def test_a_breakfast_search_reaches_the_scrapers_as_a_breakfast_filter():
+    """Edgar's Las Vegas search of 2026-11-05 asked «solo desayuno»: the scrapers click the portal's filter by the words of `tipo`, and only «todo incluido» used to be written there."""
+    from staff_bot_v2 import portal_platforms
+    legacy = portal_platforms.legacy_request(request_for("packages", filters={"meal_plan": "breakfast"}))
+    assert "desayuno" in legacy["tipo"] and "vuelo" in legacy["tipo"]
+    assert "desayuno" not in portal_platforms.legacy_request(request_for("packages"))["tipo"]
+
+
+def test_cards_with_no_meal_plan_take_the_asked_one_only_when_the_portals_filter_was_applied():
+    request = request_for("packages", filters={"meal_plan": "breakfast"})
+    raw = {"results": [_scraped("A", ""), _scraped("B", "Desayuno"), _scraped("C", "Todo Incluido")], "meal_filter_applied": True}
+    assert [h["board"] for h in provider_results.hotels_result(raw, request)["hotels"]] == ["Desayuno", "Desayuno", "Todo Incluido"]   # a plan the card shows is never overwritten
+    raw["meal_filter_applied"] = False
+    assert [h["board"] for h in provider_results.hotels_result(raw, request)["hotels"]] == ["", "Desayuno", "Todo Incluido"]
+
+
+def test_a_xiinbal_answer_whose_currency_did_not_switch_to_pesos_is_not_an_answer():
+    request = request_for("packages")
+    raw = {"results": [_scraped("A", "")], "currency_is_peso": False}
+    assert provider_results.hotels_result(raw, request)["ok"] is False
+    assert provider_results.hotels_result({**raw, "currency_is_peso": None}, request)["ok"] is True   # not read: as before
+    assert provider_results.hotels_result({**raw, "currency_is_peso": True}, request)["ok"] is True
