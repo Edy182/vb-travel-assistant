@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 
-from staff_bot_v2 import flight_hours, hoteldo_json, scraper_health
+from staff_bot_v2 import flight_hours, hoteldo_flights, hoteldo_json, scraper_health
 
 log = logging.getLogger(__name__)
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -80,6 +80,7 @@ class Runner:
     def __init__(self, page, origin: str, scripts: tuple[str, str] | None = None):
         self.page, self.origin = page, origin.rstrip("/")
         self.lib, self.page_js = scripts or load_scripts()
+        self._trips = []   # the flight service's answers the picker asked (`hoteldo_flights`): (address, body)
         self._listing = None   # the portal's own list of the results page (`hoteldo_json`): the last one the page asked for
         try:
             page.on("response", self._on_response)
@@ -92,8 +93,31 @@ class Runner:
                 body = response.json()
                 if isinstance(body, dict) and isinstance(body.get("availability"), list):
                     self._listing = (response.url, body)
+            elif hoteldo_flights.SEARCH_TRIPS in response.url and response.status == 200 and len(self._trips) < 12:
+                body = response.json()
+                if isinstance(body, dict) and isinstance(body.get("items"), list):
+                    self._trips.append((response.url, body))
         except Exception:   # noqa: BLE001
             pass
+
+    def _flight_options_from_service(self) -> list[dict]:
+        """The flight options of the picker from the portal's own service (`hoteldo_flights`), when the page's markup gave none: the distinct flights of every answer the picker asked, plus the next pages of the last (most filtered) one. [] on any failure."""
+        try:
+            if not self._trips:
+                return []
+            url, last = self._trips[-1]
+            bodies = [body for _, body in self._trips]
+            for offset in hoteldo_flights.offsets_missing(last):
+                out = self.page.evaluate("async (u) => { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch (e) { return null; } }", hoteldo_flights.page_url(url, offset))
+                if not isinstance(out, dict) or not out.get("items"):
+                    break
+                bodies.append(out)
+            options = hoteldo_flights.options_of(bodies)
+            log.info("HotelDO flights: %s options from the service (the page's markup gave none)", len(options))
+            return options
+        except Exception:   # noqa: BLE001
+            log.exception("HotelDO: reading the flights from the service failed")
+            return []
 
     def _complete(self, hotels: list[dict], request: dict) -> list[dict]:
         """What the extension's read lacks, from the portal's own list (`hoteldo_json`): the commission of each hotel, the charges on arrival, and, in a package search, the hotels the page's first page did not show. Only adds; on any failure the hotels stay as read."""
@@ -327,6 +351,10 @@ class Runner:
                 self._fares(listed, request)   # the fares are read on the page as it is now: the reference flight, when it is outside the hours, is not on it and is not offered anyway
                 same = lambda a, b: bool(a) and [(l["from"], l["depart"], l["to"], l["arrive"]) for l in a] == [(l["from"], l["depart"], l["to"], l["arrive"]) for l in b]   # noqa: E731
                 options = listed + ([o for o in picked["flights"] if same(o["legs"], reference)] if reference and not any(same(o["legs"], reference) for o in listed) else [])
+                payload["flight_options"], payload["base_hotel"] = options, out["hotels"][0]["hotel_name"]
+        if not payload.get("flight_options"):   # the picker's markup gave nothing (seen on 2026-11-05): its own service has the options
+            options = self._flight_options_from_service()
+            if options:
                 payload["flight_options"], payload["base_hotel"] = options, out["hotels"][0]["hotel_name"]
         return payload
 
