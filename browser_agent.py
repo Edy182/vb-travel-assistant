@@ -214,6 +214,7 @@ def _parse_combo_leg_text(text, direction):
 
 PACKAGE_FARE = {"want": None, "flight": None, "done": False, "value": None}   # the fare of a package's flight with the luggage that was asked for: read ONCE per search (`_tinn_package_fare`)
 LIST_CALLS = []   # the addresses of the portal's list service the results page asked while it ran (`providers/travelinn_api.py`)
+MEAL_APPLIED = {"v": False}   # did the portal's own meal-plan checkbox get clicked and leave hotels: `staff_bot_v2.provider_results` then trusts it for the cards that show no meal plan
 API_ONLY = {}     # hotels of the service the cards did not give: name -> its address in the portal, for the commission and photos read
 
 
@@ -313,6 +314,7 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
     PACKAGE_FARE.update(want=quote_request.get("equipaje"), flight=None, done=False, value=None)
     LIST_CALLS.clear()
     API_ONLY.clear()
+    MEAL_APPLIED["v"] = False
     if not TRAVELINN_USER or not TRAVELINN_PASS:
         return {"results": [], "errors": ["TRAVELINN_USER and TRAVELINN_PASS not set"], "source": "travelinn"}
 
@@ -846,6 +848,7 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
                             pass
                         new_count = len(page.query_selector_all('.hotel-item'))
                         print(f"[TravelInn] After meal plan filter: {new_count} hotels")
+                        MEAL_APPLIED["v"] = new_count > 0
                     else:
                         print(f"[TravelInn] Meal plan checkbox not found: {meal_selector}")
                 except Exception as e:
@@ -1867,7 +1870,7 @@ def search_travelinn(quote_request, max_results=10, read_exact=None):
     elapsed = time.time() - t_start
     print(f"[TravelInn] Done: {len(results)} results, {len(errors)} errors in {elapsed:.0f}s")
 
-    return {"results": results, "errors": errors, "source": "travelinn", "search_time_seconds": round(elapsed, 1)}
+    return {"results": results, "errors": errors, "source": "travelinn", "search_time_seconds": round(elapsed, 1), "meal_filter_applied": MEAL_APPLIED["v"]}
 
 
 def _ai_extract_hotel_list(page, screenshot_path):

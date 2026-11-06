@@ -95,6 +95,34 @@ def _hotel(raw: dict, request: dict, *, package: bool, extra_pp: float = 0.0) ->
             "price_basis": "per_person" if package else "stay_total", "taxes_included": True, "free_cancellation": bool(raw.get("free_cancellation", raw.get("refundable"))), "sponsored": False}
 
 
+PRICE_KEYS = ("price_total", "price_per_person", "price_per_night", "commission_amount", "price_pp", "extra", "extra_pp")
+
+
+def to_pesos(raw: dict, rate=None) -> dict | None:
+    """The scraper's answer with every amount multiplied by the day's USD to MXN rate (`rates.fetch_from_api`, the ECB reference through Frankfurter), or None when no rate can be had. Walks the nested rooms, flight options and fare families too."""
+    if rate is None:
+        from datetime import date
+        from staff_bot_v2 import rates
+        found = rates.fetch_from_api("USD", date.today())
+        rate = float(found) if found else None
+    if not rate:
+        return None
+
+    def scale(value):
+        if isinstance(value, dict):
+            return {k: (round(v * rate, 2) if k in PRICE_KEYS and isinstance(v, (int, float)) and not isinstance(v, bool) else scale(v)) for k, v in value.items()}
+        if isinstance(value, list):
+            return [scale(v) for v in value]
+        return value
+    out = scale(raw)
+    out["currency_is_peso"] = True
+    out["converted_from_usd_at"] = rate
+    for row in out.get("results") or []:
+        row["price_currency"] = "MXN"
+        row["price_approximate"] = True
+    return out
+
+
 def hotels_result(raw: dict, request: dict) -> dict:
     """A hotel-only or package search of Travel Inn or Xiinbal as `clean_result` would give it. A package carries the flight of its first hotel as the flight the prices include (the legs the scraper read)."""
     package = request["mode"] == "packages"
@@ -105,7 +133,16 @@ def hotels_result(raw: dict, request: dict) -> dict:
         # Travel Inn: the fare of the package's flight that has the luggage asked for, read once from the flight list (`flight_fare`): the same upgrade for every hotel, per person for the round trip
         paid = next((r["flight_fare"] for r in raw.get("results") or [] if isinstance(r.get("flight_fare"), dict) and isinstance(r["flight_fare"].get("extra_pp"), (int, float))), None)
         extra = float(paid["extra_pp"]) if paid else 0.0
+    if raw.get("currency_is_peso") is False:   # Xiinbal's currency switch did not take, even asked three times: its amounts are DOLLARS (seen as «$560» for a Las Vegas package, 2026-11-05). They are converted at the day's reference rate (an ESTIMATE: the portal's own rate is not known); with no rate the answer is dropped rather than shown as pesos
+        raw = to_pesos(raw)
+        if raw is None:
+            return {"ok": False, "hotels": [], "flight": []}
     hotels = [h for h in (_hotel(r, request, package=package, extra_pp=extra) for r in raw.get("results") or []) if h]
+    filters = request.get("filters") or {}
+    asked = "Todo Incluido" if filters.get("all_inclusive") else "Desayuno" if filters.get("meal_plan") == "breakfast" else ""
+    if asked and raw.get("meal_filter_applied"):   # HEURISTIC, named: the portal's own meal-plan filter was applied, so the hotels it left are the ones that have that plan; its cards often show no plan (Travel Inn 59 of 245, Xiinbal 3 of 15). What would replace it: the plan of each room, read per hotel
+        for hotel in hotels:
+            hotel["board"] = hotel["board"] or asked
     payload = {"ok": bool(hotels), "hotels": hotels[:pq.MAX_HOTELS], "flight": []}
     if not hotels:
         return pq.clean_result({"ok": False, "reason": "no_results"}, request["mode"])
