@@ -100,11 +100,13 @@ class Runner:
         except Exception:   # noqa: BLE001
             pass
 
-    def _flight_options_from_service(self) -> list[dict]:
-        """The flight options of the picker from the portal's own service (`hoteldo_flights`), when the page's markup gave none: the distinct flights of every answer the picker asked, plus the next pages of the last (most filtered) one. [] on any failure."""
+    def _flight_options_from_service(self, reference: list[dict], request: dict) -> list[dict]:
+        """The flight options of the picker from the portal's own service (`hoteldo_flights`), when the page's markup gave none: the distinct flights of every answer the picker asked, plus the next pages of the last (most filtered) one. The answer to the server takes at most
+        `MAX_FLIGHTS` (the portal shows ten per page): the cheapest that meet the flight filters and the hours rule, and the page's reference flight, which every difference is measured against (a first version sent 40 and the server refused the whole answer, 2026-11-06). [] on any failure."""
         try:
             if not self._trips:
                 return []
+            from staff_bot_v2 import portal_quotes as pq
             url, last = self._trips[-1]
             bodies = [body for _, body in self._trips]
             for offset in hoteldo_flights.offsets_missing(last):
@@ -113,8 +115,16 @@ class Runner:
                     break
                 bodies.append(out)
             options = hoteldo_flights.options_of(bodies)
-            log.info("HotelDO flights: %s options from the service (the page's markup gave none)", len(options))
-            return options
+            filters = {k: v for k, v in (request.get("filters") or {}).items() if k in pq.FLIGHT_FILTER_KEYS}
+            fitting = [o for o in (pq.apply_flight_filters(options, filters) if filters else options) if flight_hours.humane(o["legs"])]
+            chosen = fitting[:pq.MAX_FLIGHTS - 1] or options[:pq.MAX_FLIGHTS - 1]   # none fits: the cheapest ones stay, so the answer can say no flight meets what was asked
+            same = lambda a, b: [(l["from"], l["depart"], l["to"], l["arrive"]) for l in a] == [(l["from"], l["depart"], l["to"], l["arrive"]) for l in b]   # noqa: E731
+            ref = next((o for o in options if reference and same(o["legs"], reference)), None)
+            if ref is not None and not any(same(o["legs"], reference) for o in chosen):
+                chosen.append(ref)
+            chosen = sorted(chosen, key=lambda o: o["price_total"])
+            log.info("HotelDO flights: %s options from the service, %s kept (the page's markup gave none)", len(options), len(chosen))
+            return chosen
         except Exception:   # noqa: BLE001
             log.exception("HotelDO: reading the flights from the service failed")
             return []
@@ -353,7 +363,7 @@ class Runner:
                 options = listed + ([o for o in picked["flights"] if same(o["legs"], reference)] if reference and not any(same(o["legs"], reference) for o in listed) else [])
                 payload["flight_options"], payload["base_hotel"] = options, out["hotels"][0]["hotel_name"]
         if not payload.get("flight_options"):   # the picker's markup gave nothing (seen on 2026-11-05): its own service has the options
-            options = self._flight_options_from_service()
+            options = self._flight_options_from_service(payload.get("flight") or [], request)
             if options:
                 payload["flight_options"], payload["base_hotel"] = options, out["hotels"][0]["hotel_name"]
         return payload
