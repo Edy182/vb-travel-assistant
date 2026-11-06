@@ -73,7 +73,24 @@ def test_the_runner_builds_the_options_from_what_the_picker_asked_and_the_next_p
     url = "https://ag.example/shop/flights-busquets/api/v1/web/search-trips?baggage=checked&limit=10&offset=0"
     runner._trips = [(url + "&x=1", {"items": [REFERENCE]}), (url, {"items": [CHECKED_OPTION], "pagination": {"itemsCount": 20, "itemsPerPage": 10}})]
     runner.page = FakePage([{"items": [WITH_STOP]}])
-    options = runner._flight_options_from_service()
-    assert [o["price_total"] for o in options] == [19294.0, 21642.0, 25000.0] and "offset=10" in runner.page.asked[0]
+    reference = hf.option_of(REFERENCE)["legs"]
+    options = runner._flight_options_from_service(reference, {"filters": {}})
+    assert [o["price_total"] for o in options] == [19294.0, 21642.0] and "offset=10" in runner.page.asked[0]   # the 25,000 one lands at 22:29 and returns at 6:05 am: outside the hours rule
     runner._trips = []
-    assert runner._flight_options_from_service() == []
+    assert runner._flight_options_from_service(reference, {"filters": {}}) == []
+
+
+def test_the_answer_never_carries_more_options_than_the_server_accepts_and_keeps_the_reference():
+    """2026-11-06: 40 options went to the server, which accepts 10 and refused the whole search («resultado inválido»); the person got «No pude buscar en HotelDO»."""
+    runner = Runner.__new__(Runner)
+    many = [entry(route("MEX", "LAS", f"{6 + i // 4:02d}:{(i % 4) * 15:02d}", "13:00", "VB", baggage=CHECKED), route("LAS", "MEX", "14:20", "20:05", "VB", baggage=CHECKED), 20000 + 100 * i) for i in range(40)]
+    runner._trips = [("https://ag.example/search-trips?baggage=checked", {"items": many + [REFERENCE]})]
+    runner.page = FakePage([])
+    reference = hf.option_of(REFERENCE)["legs"]
+    request = {"filters": {"baggage": "checked", "airports": ["MEX"]}}
+    options = runner._flight_options_from_service(reference, request)
+    assert 0 < len(options) <= pq.MAX_FLIGHTS
+    assert any([(l["from"], l["depart"]) for l in o["legs"]] == [(l["from"], l["depart"]) for l in reference] for o in options)   # the flight every difference is measured against stays
+    payload = {"ok": True, "hotels": [{"hotel_name": "A", "stars": 3, "board": "Desayuno", "price_client": 9000, "price_base": 0, "commission_amount": 0, "price_currency": "MXN", "price_basis": "per_person", "taxes_included": True,
+                                       "free_cancellation": True}], "flight": reference, "flight_options": options, "base_hotel": "A"}
+    assert pq.clean_result(payload, "packages")["flight_options"]   # the server's own validation accepts it
