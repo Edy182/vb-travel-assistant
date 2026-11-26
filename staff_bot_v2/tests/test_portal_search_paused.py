@@ -55,3 +55,32 @@ def test_with_the_search_on_the_model_sees_everything_as_before():
     from staff_bot_v2 import agent, agent_tools
     assert agent_tools.visible_tools() is agent_tools.TOOLS
     assert "A SEARCH of prices at HotelDO" in agent.system_prompt()
+    assert "16. After request_portal_quote, request_flight_fares," in agent.system_prompt()
+
+
+def test_while_paused_no_name_of_a_hidden_tool_is_left_in_the_prompt(monkeypatch):
+    """2026-11-26: rule 16 listed the hidden tools by name («request_portal_quote», «hoteldo_quote_link»…), a trace of the search the model could still read."""
+    from staff_bot_v2 import agent, agent_tools
+    monkeypatch.setattr(portal_quotes, "SEARCH_PAUSED", True)
+    prompt = agent.system_prompt()
+    assert not [name for name in agent_tools.PORTAL_TOOL_NAMES if name in prompt]
+    assert "hoteldo" not in prompt.lower() and "portal_quote" not in prompt
+    assert "16. After send_document, " in prompt   # the rule is still there, without the hidden names
+
+
+def test_while_paused_the_history_does_not_go_back_before_the_pause(monkeypatch):
+    """The model reads the bot's own earlier answers; the ones from before the pause offered the search and the model copied them."""
+    from datetime import timedelta
+    from staff_bot_v2 import agent
+    monkeypatch.setattr(portal_quotes, "SEARCH_PAUSED", True)
+    cut = agent.HISTORY_NOT_BEFORE_WHILE_PAUSED
+    assert agent.history_start(cut + timedelta(hours=1)) == cut                                              # the usual 12 hours would reach before the cut: it stops at the cut
+    later = cut + timedelta(hours=20)
+    assert agent.history_start(later) == later - timedelta(hours=agent.HISTORY_HOURS)                      # long after it, the usual window
+
+
+def test_with_the_search_on_the_history_window_is_the_usual_one():
+    from datetime import datetime, timedelta, timezone
+    from staff_bot_v2 import agent
+    now = datetime(2026, 11, 26, 22, 0, tzinfo=timezone.utc)
+    assert agent.history_start(now) == now - timedelta(hours=agent.HISTORY_HOURS)

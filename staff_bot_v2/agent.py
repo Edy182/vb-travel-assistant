@@ -38,6 +38,10 @@ MAX_STEPS = 8
 MAX_TOKENS = 1024
 HISTORY_HOURS = 12
 HISTORY_MESSAGES = 24
+# TEMPORARY CUT (2026-11-26, Edgar), declared as a deviation: the history the model reads includes the bot's OWN earlier answers, and some of them (from before the price search was paused) offered it; the model copied its own words, so the bot
+# kept offering the search after the prompt and the tools no longer did. While `portal_quotes.SEARCH_PAUSED` is on, the history does not go back before this instant (UTC), so nothing the bot said under the old capabilities is shown.
+# It only matters during the HISTORY_HOURS after it; delete it together with the pause (a heuristic: it replaces nothing measured).
+HISTORY_NOT_BEFORE_WHILE_PAUSED = datetime(2026, 11, 26, 21, 40, tzinfo=timezone.utc)
 MAX_MESSAGE_CHARS = 700
 MAX_HISTORY_CHARS = 9000
 WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -191,7 +195,16 @@ def system_prompt() -> str:
     from staff_bot_v2.operation_data import pesos_only
     text = SYSTEM + PESOS_RULE if pesos_only() else SYSTEM
     if portal_quotes.SEARCH_PAUSED:
-        text = "\n".join(line for line in text.split("\n") if not line.startswith(PORTAL_SEARCH_DEFINITION))
+        from staff_bot_v2.agent_tools import PORTAL_TOOL_NAMES
+        kept = []
+        for line in text.split("\n"):
+            if line.startswith(PORTAL_SEARCH_DEFINITION):
+                continue
+            if line.startswith("16. After "):   # rule 16 lists, by name, the tools after which the agent writes nothing: the hidden ones are not named either
+                for name in PORTAL_TOOL_NAMES:
+                    line = line.replace(name + ", ", "")
+            kept.append(line)
+        text = "\n".join(kept)
     return text
 
 
@@ -238,6 +251,13 @@ def tagged_turn(text: str, today: date, drafts_block: str, now: datetime | None 
     return f"<today>{today.isoformat()}</today>{clock}\n<open_drafts>\n{drafts_block}\n</open_drafts>{pending}{open_question}{files_block(files)}\n<message>\n{json.dumps(text, ensure_ascii=False)}\n</message>"
 
 
+def history_start(now: datetime) -> datetime:
+    """Where the history begins: `HISTORY_HOURS` back, but not before `HISTORY_NOT_BEFORE_WHILE_PAUSED` while the price search is paused."""
+    from staff_bot_v2 import portal_quotes
+    start = now - timedelta(hours=HISTORY_HOURS)
+    return max(start, HISTORY_NOT_BEFORE_WHILE_PAUSED) if portal_quotes.SEARCH_PAUSED else start
+
+
 def history(conn, user: User, *, now: datetime | None = None) -> list[dict]:
     """The recent conversation as alternating `user` / `assistant` messages, read from the database (the state of the graph is never the memory, document 05): what the person wrote in turns that ended, and what the bot sent them. The
     burst being processed now is NOT in it (it is the message of this turn)."""
@@ -255,7 +275,7 @@ def history(conn, user: User, *, now: datetime | None = None) -> list[dict]:
                                  ELSE COALESCE(body->>'body', '') || COALESCE(' [botones: ' || (SELECT string_agg(b->>'label', ' | ') FROM jsonb_array_elements(body->'buttons') b) || ']', '') END
                 FROM outbox WHERE tenant_id = %(t)s AND vendedor_id = %(p)s AND status <> 'failed' AND type IN ('text', 'buttons', 'list', 'template')
             ) m WHERE at > %(since)s AND text <> '' ORDER BY at DESC LIMIT %(n)s
-            """, {"t": user["tenant_id"], "p": user["salesperson_id"], "since": now - timedelta(hours=HISTORY_HOURS), "n": HISTORY_MESSAGES})
+            """, {"t": user["tenant_id"], "p": user["salesperson_id"], "since": history_start(now), "n": HISTORY_MESSAGES})
         rows = list(reversed(cur.fetchall()))
     conn.commit()
     merged: list[dict] = []
