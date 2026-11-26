@@ -270,8 +270,9 @@ CAPABILITIES = ("• Registrar cotizaciones y ventas\n"
                 "• Consultar tus ventas y tus números\n"
                 "• Guardar y mandarte documentos\n"
                 "• Poner recordatorios\n"
-                "• Llevar tu directorio de proveedores\n"
-                "• Buscar precios en HotelDO: te mando un enlace y te llegan las opciones")
+                "• Llevar tu directorio de proveedores")
+# The price search at the portals («Buscar precios en HotelDO: te mando un enlace y te llegan las opciones») was the ninth line of this list. Removed 2026-11-26 (Edgar): the feature is still in development, so the bot must not
+# offer it by itself when someone asks what it can do. The tool and the agent's handling of an explicit price request are unchanged; to bring the line back, add it here and the greeting, «no entendí» and the agent say it again.
 # HOW to give it the material is the core of the product (Edgar, 2026-10-18: registering from what the agent already has, without typing fields); it is said wherever the bot says what it does, from this ONE list.
 WAYS_IN = ("• captura de pantalla\n"
            "• PDF o documento\n"

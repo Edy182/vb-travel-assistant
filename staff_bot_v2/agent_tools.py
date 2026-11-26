@@ -322,6 +322,8 @@ class AgentTools:
     def request_portal_quote(self, mode: str, destination: str, check_in: str, check_out: str, adults: int, child_ages: list | None = None, origin: str | None = None, filters: dict | None = None) -> dict:
         """A search at the portal, run by the person's own browser (document 55). The agent only reads the request; the link, the token and the later message are the code's."""
         from staff_bot_v2 import portal_format, portal_platforms, portal_quotes
+        if portal_quotes.SEARCH_PAUSED:   # 2026-11-26, Edgar: the search is in development; nothing is created, opened or sent
+            return {"error": portal_quotes.SEARCH_PAUSED_ERROR}
         filters = dict(filters or {})
         installments_in_package = mode == "packages" and filters.pop("pay_in_installments", None) is True   # only tried on the hotel-only route: said, not applied
         foreign = [k for k, v in filters.items() if v and k in portal_quotes.FILTER_KEYS and ((mode == "hotels" and k in portal_quotes.FLIGHT_FILTER_KEYS) or (mode == "flights" and k not in portal_quotes.FLIGHT_FILTER_KEYS))]   # the filters of the other kind of search: said, not applied
@@ -475,6 +477,8 @@ class AgentTools:
     def request_flight_fares(self, option: int) -> dict:
         """The fares of one flight option the person received (document 55): a new link for the same flight search that opens that option's fare dialog and reads it. The model only names the number; the link and the message are the code's."""
         from staff_bot_v2 import portal_quotes
+        if portal_quotes.SEARCH_PAUSED:   # it opens a new search at the portal: paused with the rest (2026-11-26, Edgar)
+            return {"error": portal_quotes.SEARCH_PAUSED_ERROR}
         if self.portal_link_sent:
             return {"error": "the link of a search was already sent to the person in this message: do not send another."}
         request, problem = portal_quotes.fares_request(self.conn, self.tenant, self.person, option)
