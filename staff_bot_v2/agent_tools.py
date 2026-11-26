@@ -246,6 +246,17 @@ def looks_like(existing: OperationData, new: OperationData) -> bool:
     return True
 
 
+# The tools of the portal price search and of what comes after it (the text for the client, the quotation links, the fares, the combination). While the search is paused (`portal_quotes.SEARCH_PAUSED`) the model is not shown them:
+# a model that cannot see a tool cannot offer it (2026-11-26: after the line was taken out of the capabilities list the agent still offered the search on its own, from these descriptions and from the prompt's paragraph about it).
+PORTAL_TOOL_NAMES = frozenset({"request_portal_quote", "package_text_for_client", "hoteldo_quote_link", "hotel_text_for_client", "show_all_options", "choose_package_combo", "request_flight_fares", "refine_portal_quote"})
+
+
+def visible_tools() -> list[dict]:
+    """The tools the model is shown in a turn: all of them, except the portal ones while the search is paused. Running a tool is unchanged (the refusals in `request_portal_quote` and `request_flight_fares` stay as a second gate)."""
+    from staff_bot_v2 import portal_quotes
+    return [t for t in TOOLS if t["name"] not in PORTAL_TOOL_NAMES] if portal_quotes.SEARCH_PAUSED else TOOLS
+
+
 class AgentTools:
     """The tools of ONE turn of ONE person. `user` is the franchise, the person, the role and the permissions as the database has them (the model never chooses them)."""
 
