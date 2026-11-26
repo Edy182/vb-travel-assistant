@@ -27,7 +27,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 from staff_bot_v2 import prompts, spend, wording
-from staff_bot_v2.agent_tools import TOOLS, AgentTools, as_json
+from staff_bot_v2.agent_tools import TOOLS, AgentTools, as_json, visible_tools
 from staff_bot_v2.nodes.verify_figures import unverified_figures
 from staff_bot_v2.contracts import ResultType, User
 
@@ -181,10 +181,18 @@ For now the product handles Mexican pesos only: every amount is in pesos, never 
 </currency>"""
 
 
+PORTAL_SEARCH_DEFINITION = "- A SEARCH of prices at HotelDO"   # the start of the line of `SYSTEM` that describes the price search and the tools that go with it
+
+
 def system_prompt() -> str:
-    """`SYSTEM`, plus what the product rule `PESOS_ONLY` adds while it is on (it is read from the environment at every turn, like everywhere else, so turning it off brings the currency back)."""
+    """`SYSTEM`, plus what the product rule `PESOS_ONLY` adds while it is on (it is read from the environment at every turn, like everywhere else, so turning it off brings the currency back). While the price search is paused
+    (`portal_quotes.SEARCH_PAUSED`) the line that describes it is left out, so the model has nothing to offer when it is asked what it can do (2026-11-26)."""
+    from staff_bot_v2 import portal_quotes
     from staff_bot_v2.operation_data import pesos_only
-    return SYSTEM + PESOS_RULE if pesos_only() else SYSTEM
+    text = SYSTEM + PESOS_RULE if pesos_only() else SYSTEM
+    if portal_quotes.SEARCH_PAUSED:
+        text = "\n".join(line for line in text.split("\n") if not line.startswith(PORTAL_SEARCH_DEFINITION))
+    return text
 
 
 def files_block(files: list[dict] | None) -> str:
@@ -326,7 +334,7 @@ def run(conn, adapter, user: User, *, text: str, today: date, turn_key: str, now
     said = [m["content"] for m in prior if isinstance(m["content"], str)] + [text]
     try:
         for steps in range(1, MAX_STEPS + 1):
-            turn = spend.converse_with_spend(conn, user["tenant_id"], NODE, adapter, system=system_prompt(), messages=messages, tools=TOOLS, salesperson_id=user["salesperson_id"], max_tokens=MAX_TOKENS, observed_user=text[:2000])
+            turn = spend.converse_with_spend(conn, user["tenant_id"], NODE, adapter, system=system_prompt(), messages=messages, tools=visible_tools(), salesperson_id=user["salesperson_id"], max_tokens=MAX_TOKENS, observed_user=text[:2000])
             messages.append({"role": "assistant", "content": turn.content})
             calls = [block for block in turn.content if block.get("type") == "tool_use"]
             if not calls:
