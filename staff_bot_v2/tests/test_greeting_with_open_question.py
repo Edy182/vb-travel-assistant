@@ -61,7 +61,8 @@ def test_every_time_the_bot_says_what_it_can_do_it_is_the_same_list():
     from staff_bot_v2.contracts import Result, ResultType
     [unclear] = wording.result_messages(Result(type=ResultType.UNCLEAR, data={}))
     assert wording.CAPABILITIES in unclear.body and wording.CAPABILITIES in wording.GREETING_TEXT
-    assert wording.CAPABILITIES.count("\n") == 8 and all(line.startswith("• ") for line in wording.CAPABILITIES.split("\n"))     # nine items, one per line
+    assert wording.CAPABILITIES.count("\n") == 7 and all(line.startswith("• ") for line in wording.CAPABILITIES.split("\n"))     # eight items, one per line
+    assert "HotelDO" not in wording.CAPABILITIES and "HotelDO" not in wording.GREETING_TEXT and "HotelDO" not in unclear.body    # the portal price search is in development: the bot does not offer it on its own (2026-11-26, Edgar)
     assert "Puedo registrar una venta o cotización, consultar" not in unclear.body                                                # no second, prose version of it
 
 

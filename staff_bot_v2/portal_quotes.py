@@ -60,6 +60,14 @@ QUOTATION_URL = re.compile(r"https://([a-z0-9][a-z0-9-]*\.e-agencias\.com)/quota
 MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
 
+# The price search at the portals is PAUSED (2026-11-26, Edgar): the feature is still in development. While True, the agent's tools that START a search (`request_portal_quote`, `request_flight_fares`) answer that it is not available and create
+# no job, so nothing is opened, read or sent; what was already received (refining a stored result, the text for the client) keeps working. A constant in the code on purpose, not an environment switch (no new flags: the way back is a change that is
+# reviewed and deployed): to turn the search on again set it to False, put the line back in `wording.CAPABILITIES` and update `test_portal_search_paused.py`.
+SEARCH_PAUSED = True
+SEARCH_PAUSED_ERROR = ("searching HotelDO is paused for now: the feature is still in development. Tell the person in ONE short line that the price search is not available yet, and do not offer it again. "
+                       "Do not look the prices up anywhere else and do not state any.")
+
+
 class PortalQuoteError(Exception):
     """What the caller is told: a message in the person's words (or a short reason for the browser) and the HTTP status."""
 
